@@ -1,19 +1,14 @@
 {
   "test_case_id": "TC-PAY-03",
-  "endpoint": "https://ticketflow-backend.wittycliff-c9bcd275.uaenorth.azurecontainerapps.io/api/bookings/refund-webhook",
+  "url": "https://ticketflow-backend.wittycliff-c9bcd275.uaenorth.azurecontainerapps.io/api/bookings/refund-webhook",
   "method": "POST",
-  "request_body": {
-    "event": "refund.processed",
-    "payload": {}
-  },
-  "request_headers": null,
   "status_code": 500,
-  "latency_ms": 195,
-  "response_headers": {
+  "latency_ms": 711,
+  "headers": {
     "Content-Length": "61",
     "Connection": "close",
     "Content-Type": "application/json",
-    "Date": "Sun, 29 Nov 2026 03:42:55 GMT",
+    "Date": "Sun, 29 Nov 2026 06:36:32 GMT",
     "Server": "uvicorn",
     "Vary": "Origin"
   },

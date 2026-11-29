@@ -1,18 +1,16 @@
 {
   "test_case_id": "TC-SET-04",
-  "endpoint": "https://ticketflow-backend.wittycliff-c9bcd275.uaenorth.azurecontainerapps.io/api/seats/00000000-0000-0000-0000-000000000000/terms",
+  "url": "https://ticketflow-backend.wittycliff-c9bcd275.uaenorth.azurecontainerapps.io/api/seats/7f9150c5-cfaa-46d1-86c8-f310192431ee/terms",
   "method": "GET",
-  "request_body": null,
-  "request_headers": null,
-  "status_code": 404,
-  "latency_ms": 289,
-  "response_headers": {
-    "Content-Length": "27",
+  "status_code": 200,
+  "latency_ms": 250,
+  "headers": {
+    "Content-Length": "1602",
     "Connection": "close",
     "Content-Type": "application/json",
-    "Date": "Sun, 29 Nov 2026 03:42:52 GMT",
+    "Date": "Sun, 29 Nov 2026 06:36:27 GMT",
     "Server": "uvicorn",
     "Vary": "Origin"
   },
-  "response_body": "{\"detail\":\"Show not found\"}"
+  "response_body": "{\"show_id\":\"7f9150c5-cfaa-46d1-86c8-f310192431ee\",\"event_title\":\"Coldplay: Music of the Spheres World Tour\",\"venue_name\":\"Narendra Modi Stadium\",\"start_time\":\"2026-11-30T13:30:00+00:00\",\"terms_and_conditions\":\"1. Admission & Entry:\\n- Please carry a valid digital or printed copy of your ticket along with government-issued photo identification.\\n- Entry into the venue begins 45 minutes prior to the scheduled showtime. Late arrivals may be seated only during suitable pauses in performance.\\n\\n2. Seating & Zones:\\n- For reserved seating events, tickets are valid only for the designated section, row, and seat number specified.\\n- For General Admission (GA) and Standing Fan Pit zones, entry is unreserved and granted on a first-come, first-served basis within the allocated zone capacity.\\n\\n3. Age & Classification:\\n- Entry is subject to the age rating and certification specified for the event. Attendees must satisfy minimum age requirements upon entry.\\n\\n4. Cancellation & Refunds:\\n- Tickets once purchased are subject to the TicketFlow cancellation and refund policy.\\n- In case of event cancellation or rescheduling by the organizer, refunds will be initiated in accordance with standard platform guidelines.\\n\\n5. Safety & Conduct:\\n- Outside food, beverages, and recording equipment are prohibited inside the venue unless explicitly permitted.\\n- The venue management and organizers reserve the right of admission and may refuse entry or eject individuals displaying disruptive behavior.\",\"terms_hash\":\"41ff64c91848d07d3ba6093efd1ce04158dae2f666077c05678d4ee3a313ce29\",\"is_default\":true}"
 }

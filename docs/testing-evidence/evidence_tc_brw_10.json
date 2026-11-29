@@ -1,18 +1,16 @@
 {
   "test_case_id": "TC-BRW-10",
-  "endpoint": "https://ticketflow-backend.wittycliff-c9bcd275.uaenorth.azurecontainerapps.io/api/browse/shows/00000000-0000-0000-0000-000000000000",
+  "url": "https://ticketflow-backend.wittycliff-c9bcd275.uaenorth.azurecontainerapps.io/api/browse/shows/7f9150c5-cfaa-46d1-86c8-f310192431ee",
   "method": "GET",
-  "request_body": null,
-  "request_headers": null,
-  "status_code": 404,
-  "latency_ms": 367,
-  "response_headers": {
-    "Content-Length": "27",
+  "status_code": 200,
+  "latency_ms": 488,
+  "headers": {
+    "Content-Length": "3457",
     "Connection": "close",
     "Content-Type": "application/json",
-    "Date": "Sun, 29 Nov 2026 03:42:48 GMT",
+    "Date": "Sun, 29 Nov 2026 06:36:24 GMT",
     "Server": "uvicorn",
     "Vary": "Origin"
   },
-  "response_body": "{\"detail\":\"Show not found\"}"
+  "response_body": "{\"show_id\":\"7f9150c5-cfaa-46d1-86c8-f310192431ee\",\"start_time\":\"2026-11-30T13:30:00+00:00\",\"end_time\":\"2026-11-30T16:30:00+00:00\",\"base_price\":2200.0,\"show_status\":\"scheduled\",\"show_terms\":null,\"event_id\":\"5953dc5b-4634-4f91-aa14-815c7749bf53\",\"title\":\"Coldplay: Music of the Spheres World Tour\",\"event_type\":\"concert\",\"language\":\"English\",\"genre\":\"Rock / Pop\",\"duration_minutes\":180,\"poster_url\":\"https://images.unsplash.com/photo-1540039155733-5bb30b53aa14?auto=format&fit=crop&w=600&q=80\",\"backdrop_url\":null,\"description\":\"Experience the biggest live concert of the year with state-of-the-art stage visuals, immersive audio, and unreserved Fan Pits.\",\"cast_crew\":[],\"artists\":[],\"formats\":[\"2D\"],\"certificate\":\"UA\",\"release_date\":null,\"event_terms\":null,\"imdb_score\":8.2,\"metacritic_score\":71,\"age_rating\":\"7+\",\"match_rate\":94,\"organizer_name\":\"Skyline PVT LTD\",\"venue_id\":\"f10aadb6-722d-436c-800a-ff84b51e658d\",\"venue_name\":\"Narendra Modi Stadium\",\"city\":\"Ahmedabad\",\"address\":\"Sardar Vallabhbhai Patel Sports Enclave, Stadium Road, Motera, Ahmedabad, Gujarat 380005, India\",\"latitude\":null,\"longitude\":null,\"screen_id\":\"85e0f57d-a89b-4f7d-9ced-fbbd454b75b1\",\"screen_name\":\"Stage\",\"capacity\":10000,\"layout_type\":\"concert\",\"stage_position\":\"center\",\"layout_config\":null,\"available_seats\":2380,\"total_seats\":2600,\"current_price\":2200.0,\"price_change_pct\":0,\"pricing_reasons\":[],\"terms_and_conditions\":\"1. Admission & Entry:\\n- Please carry a valid digital or printed copy of your ticket along with government-issued photo identification.\\n- Entry into the venue begins 45 minutes prior to the scheduled showtime. Late arrivals may be seated only during suitable pauses in performance.\\n\\n2. Seating & Zones:\\n- For reserved seating events, tickets are valid only for the designated section, row, and seat number specified.\\n- For General Admission (GA) and Standing Fan Pit zones, entry is unreserved and granted on a first-come, first-served basis within the allocated zone capacity.\\n\\n3. Age & Classification:\\n- Entry is subject to the age rating and certification specified for the event. Attendees must satisfy minimum age requirements upon entry.\\n\\n4. Cancellation & Refunds:\\n- Tickets once purchased are subject to the TicketFlow cancellation and refund policy.\\n- In case of event cancellation or rescheduling by the organizer, refunds will be initiated in accordance with standard platform guidelines.\\n\\n5. Safety & Conduct:\\n- Outside food, beverages, and recording equipment are prohibited inside the venue unless explicitly permitted.\\n- The venue management and organizers reserve the right of admission and may refuse entry or eject individuals displaying disruptive behavior.\",\"terms_hash\":\"41ff64c91848d07d3ba6093efd1ce04158dae2f666077c05678d4ee3a313ce29\",\"is_default_terms\":true,\"review_count\":22,\"avg_rating\":8.4,\"zones\":[],\"upcoming_shows\":[{\"show_id\":\"7f9150c5-cfaa-46d1-86c8-f310192431ee\",\"start_time\":\"2026-11-30T13:30:00+00:00\",\"end_time\":\"2026-11-30T16:30:00+00:00\",\"base_price\":2200.0,\"show_status\":\"scheduled\",\"venue_id\":\"f10aadb6-722d-436c-800a-ff84b51e658d\",\"venue_name\":\"Narendra Modi Stadium\",\"city\":\"Ahmedabad\",\"address\":\"Sardar Vallabhbhai Patel Sports Enclave, Stadium Road, Motera, Ahmedabad, Gujarat 380005, India\",\"latitude\":null,\"longitude\":null,\"screen_id\":\"85e0f57d-a89b-4f7d-9ced-fbbd454b75b1\",\"screen_name\":\"Stage\",\"layout_type\":\"concert\",\"stage_position\":\"center\",\"available_seats\":2380,\"total_seats\":2600}]}"
 }

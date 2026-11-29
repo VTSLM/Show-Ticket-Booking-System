@@ -1,20 +1,17 @@
 {
   "test_case_id": "TC-PAY-01",
-  "endpoint": "https://ticketflow-backend.wittycliff-c9bcd275.uaenorth.azurecontainerapps.io/api/payments/create-order",
+  "url": "https://ticketflow-backend.wittycliff-c9bcd275.uaenorth.azurecontainerapps.io/api/payments/orders",
   "method": "POST",
-  "request_body": {
-    "booking_id": "00000000-0000-0000-0000-000000000000"
-  },
-  "request_headers": null,
-  "status_code": 404,
-  "latency_ms": 522,
-  "response_headers": {
-    "Content-Length": "22",
+  "status_code": 401,
+  "latency_ms": 426,
+  "headers": {
+    "Content-Length": "30",
     "Connection": "close",
     "Content-Type": "application/json",
-    "Date": "Sun, 29 Nov 2026 03:42:54 GMT",
+    "Date": "Sun, 29 Nov 2026 06:36:31 GMT",
     "Server": "uvicorn",
-    "Vary": "Origin"
+    "Vary": "Origin",
+    "WWW-Authenticate": "Bearer"
   },
-  "response_body": "{\"detail\":\"Not Found\"}"
+  "response_body": "{\"detail\":\"Not authenticated\"}"
 }

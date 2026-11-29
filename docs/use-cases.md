@@ -1,10 +1,4 @@
 # TicketFlow — Use Case Specifications and Scenarios
-**Course:** IT314 Software Engineering — DA-IICT  
-**Academic Reference:** Lecture 11: *Requirement Validation & System Level Test Cases from Use Cases*  
-**System:** TicketFlow (Show Ticket Booking System)  
-**Document Version:** 1.0.0  
-**Branch:** `docs/black-box-testing`
-
 ---
 
 ## 1. Actors and System Boundary

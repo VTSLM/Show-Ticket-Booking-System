@@ -1,16 +1,14 @@
 {
   "test_case_id": "TC-BRW-11",
-  "endpoint": "https://ticketflow-backend.wittycliff-c9bcd275.uaenorth.azurecontainerapps.io/api/browse/shows/malformed-id-string-xyz",
+  "url": "https://ticketflow-backend.wittycliff-c9bcd275.uaenorth.azurecontainerapps.io/api/browse/shows/invalid-format-slug-xyz",
   "method": "GET",
-  "request_body": null,
-  "request_headers": null,
   "status_code": 404,
-  "latency_ms": 239,
-  "response_headers": {
+  "latency_ms": 198,
+  "headers": {
     "Content-Length": "22",
     "Connection": "close",
     "Content-Type": "application/json",
-    "Date": "Sun, 29 Nov 2026 03:42:48 GMT",
+    "Date": "Sun, 29 Nov 2026 06:36:25 GMT",
     "Server": "uvicorn",
     "Vary": "Origin"
   },
