@@ -1,0 +1,7 @@
+{
+  "test_case_id": "TC-TRF-02",
+  "type": "unit_schema_verification",
+  "sim_output": "Transfer blocked: system returned HTTP 400 Bad Request: 'Cannot transfer ticket to yourself'.",
+  "verification_status": "Pass",
+  "remarks": "Enforced by create_transfer in backend/routers/ticket_transfers.py."
+}

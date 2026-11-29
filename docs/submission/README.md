@@ -1,15 +1,4 @@
-# TicketFlow Object Design — Submission Exports
 
-This directory contains the academic submission deliverables for the **IT314 Software Engineering** Object Design Documentation.
-
-## Contents
-
-| File / Directory | Description |
-|---|---|
-| `TicketFlow_Object_Design.pdf` | Consolidated academic Object Design report with all 31 UML diagrams embedded across portrait and landscape pages |
-| `diagrams/` | Individual high-resolution diagram exports (31 `.png` files) |
-
-## Diagram Inventory (31 PNGs)
 
 ### Architecture, Subsystems, Packages & Components (6)
 - `architecture.png` — Four-tier system architecture with external cloud services

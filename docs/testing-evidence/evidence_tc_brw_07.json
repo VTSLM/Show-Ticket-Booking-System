@@ -1,0 +1,16 @@
+{
+  "test_case_id": "TC-BRW-07",
+  "url": "https://ticketflow-backend.wittycliff-c9bcd275.uaenorth.azurecontainerapps.io/api/browse/event-types",
+  "method": "GET",
+  "status_code": 200,
+  "latency_ms": 239,
+  "headers": {
+    "Content-Length": "29",
+    "Connection": "close",
+    "Content-Type": "application/json",
+    "Date": "Sun, 29 Nov 2026 06:36:24 GMT",
+    "Server": "uvicorn",
+    "Vary": "Origin"
+  },
+  "response_body": "[\"concert\",\"other\",\"theatre\"]"
+}

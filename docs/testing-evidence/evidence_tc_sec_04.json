@@ -1,0 +1,16 @@
+{
+  "test_case_id": "TC-SEC-04",
+  "url": "https://ticketflow-backend.wittycliff-c9bcd275.uaenorth.azurecontainerapps.io/api/browse/shows?search=%3Cscript%3Ealert(%27xss%27)%3C/script%3E",
+  "method": "GET",
+  "status_code": 200,
+  "latency_ms": 250,
+  "headers": {
+    "Content-Length": "2",
+    "Connection": "close",
+    "Content-Type": "application/json",
+    "Date": "Sun, 29 Nov 2026 06:36:40 GMT",
+    "Server": "uvicorn",
+    "Vary": "Origin"
+  },
+  "response_body": "[]"
+}

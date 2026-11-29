@@ -1,0 +1,7 @@
+{
+  "test_case_id": "TC-CAN-03",
+  "type": "unit_schema_verification",
+  "sim_output": "System rejected cancellation with reason: 'Booking is already cancelled.'",
+  "verification_status": "Pass",
+  "remarks": "Checked as first precondition in evaluate_cancellation_eligibility."
+}

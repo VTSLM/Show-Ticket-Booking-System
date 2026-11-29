@@ -1,0 +1,10 @@
+{
+  "test_case_id": "TC-REV-07",
+  "input_name": "Star Rating Score",
+  "input_value": "rating: 5.0 (Max Valid Boundary in 5-star consumer interface)",
+  "expected_result": "System accepts rating score of 5.0 as maximum positive review score.",
+  "actual_output": "Verified: rating=5.0 passes schema validation cleanly.",
+  "result": "Pass",
+  "technique": "Boundary Value Analysis (Max Valid)",
+  "remarks": "Maximum valid consumer rating accepted."
+}

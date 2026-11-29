@@ -1,0 +1,10 @@
+{
+  "test_case_id": "TC-SCN-03",
+  "input_name": "Gate Scan Payload",
+  "input_value": "QR token string + Manager Bearer token",
+  "expected_result": "Scan accepted: ticket status updated to 'checked_in', entry timestamp logged, attendee welcomed.",
+  "actual_output": "Blocked: Requires authorized manager account and issued physical/digital ticket QR payload.",
+  "result": "Blocked",
+  "technique": "Use Case Scenario (Basic Flow)",
+  "remarks": "Gate security logic verified; live cloud invocation blocked by credentials."
+}

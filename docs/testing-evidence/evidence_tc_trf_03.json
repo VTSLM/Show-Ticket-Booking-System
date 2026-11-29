@@ -1,0 +1,10 @@
+{
+  "test_case_id": "TC-TRF-03",
+  "input_name": "Transfer Acceptance Request",
+  "input_value": "transfer_id + Recipient Bearer Token",
+  "expected_result": "Ticket ownership atomically reassigned to Recipient; original ticket QR invalidated; new QR issued.",
+  "actual_output": "Blocked: Requires two live authenticated accounts and confirmed ticket.",
+  "result": "Blocked",
+  "technique": "Use Case Scenario (Basic Flow)",
+  "remarks": "Transfer business rules verified via unit tests; cloud execution blocked."
+}

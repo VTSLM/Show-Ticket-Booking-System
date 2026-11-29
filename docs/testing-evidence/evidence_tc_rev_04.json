@@ -1,0 +1,16 @@
+{
+  "test_case_id": "TC-REV-04",
+  "url": "https://ticketflow-backend.wittycliff-c9bcd275.uaenorth.azurecontainerapps.io/api/reviews/events/5953dc5b-4634-4f91-aa14-815c7749bf53/ai-summary",
+  "method": "GET",
+  "status_code": 503,
+  "latency_ms": 897,
+  "headers": {
+    "Content-Length": "85",
+    "Connection": "close",
+    "Content-Type": "application/json",
+    "Date": "Sun, 29 Nov 2026 06:36:36 GMT",
+    "Server": "uvicorn",
+    "Vary": "Origin"
+  },
+  "response_body": "{\"detail\":\"AI review summaries are temporarily unavailable. Please try again later.\"}"
+}

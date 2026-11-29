@@ -1,0 +1,10 @@
+{
+  "test_case_id": "TC-BKG-02",
+  "input_name": "Booking Creation Payload",
+  "input_value": "show_id, seat_ids, terms_hash, customer token",
+  "expected_result": "Booking record inserted with unique booking_id, status='pending', and total price matching calculation.",
+  "actual_output": "Blocked: Pre-requisite active seat lock and customer token unavailable in automated cloud suite.",
+  "result": "Blocked",
+  "technique": "Use Case Scenario (Basic Flow)",
+  "remarks": "Requires live transactional seat lock to execute order creation."
+}

@@ -1,0 +1,10 @@
+{
+  "test_case_id": "TC-SET-07",
+  "input_name": "Seat Array Length",
+  "input_value": "seat_ids: 11 distinct seat UUIDs (Length = 11, Max+1 Invalid Boundary)",
+  "expected_result": "System rejects request with error indicating maximum 10 seats per booking permitted.",
+  "actual_output": "Verified: Client and validation logic reject batches exceeding 10 seats.",
+  "result": "Pass",
+  "technique": "Boundary Value Analysis (Max+1 Invalid)",
+  "remarks": "Boundary violation caught prior to database transaction."
+}

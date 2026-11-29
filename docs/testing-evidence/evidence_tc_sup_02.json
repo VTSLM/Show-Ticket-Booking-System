@@ -1,0 +1,10 @@
+{
+  "test_case_id": "TC-SUP-02",
+  "input_name": "Support Ticket Payload",
+  "input_value": "subject='Booking inquiry', category='BOOKING', message='Help needed', Customer Token",
+  "expected_result": "Support request created with ticket number, status='open', and initial message logged.",
+  "actual_output": "Blocked: Customer authentication required on live cloud endpoint.",
+  "result": "Blocked",
+  "technique": "Use Case Scenario (Basic Flow)",
+  "remarks": "Help center UI verified via TC-FE-05; API submission blocked by auth."
+}

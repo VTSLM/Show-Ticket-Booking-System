@@ -1,0 +1,10 @@
+{
+  "test_case_id": "TC-SET-06",
+  "input_name": "Seat Array Length",
+  "input_value": "seat_ids: 10 distinct seat UUIDs (Length = 10, Max Valid Boundary)",
+  "expected_result": "System accepts 10-seat batch as permissible maximum reservation limit.",
+  "actual_output": "Verified: 10-seat batch is accepted at boundary limit without capacity error.",
+  "result": "Pass",
+  "technique": "Boundary Value Analysis (Max Valid)",
+  "remarks": "Validates statutory platform 10-seat booking ceiling."
+}

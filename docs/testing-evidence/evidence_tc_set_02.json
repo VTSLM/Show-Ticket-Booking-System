@@ -1,0 +1,17 @@
+{
+  "test_case_id": "TC-SET-02",
+  "url": "https://ticketflow-backend.wittycliff-c9bcd275.uaenorth.azurecontainerapps.io/api/seats/7f9150c5-cfaa-46d1-86c8-f310192431ee/lock",
+  "method": "POST",
+  "status_code": 401,
+  "latency_ms": 180,
+  "headers": {
+    "Content-Length": "30",
+    "Connection": "close",
+    "Content-Type": "application/json",
+    "Date": "Sun, 29 Nov 2026 06:36:26 GMT",
+    "Server": "uvicorn",
+    "Vary": "Origin",
+    "WWW-Authenticate": "Bearer"
+  },
+  "response_body": "{\"detail\":\"Not authenticated\"}"
+}
