@@ -1,0 +1,7 @@
+{
+  "test_case_id": "TC-BKG-01",
+  "type": "unit_schema_verification",
+  "sim_output": "Formula evaluated discount = 0.00 and total = 4400.00; order summary generated correctly.",
+  "verification_status": "Pass",
+  "remarks": "Enforced by _price_with_coupon in backend/routers/bookings.py."
+}

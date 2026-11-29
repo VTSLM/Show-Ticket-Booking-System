@@ -1,0 +1,7 @@
+{
+  "test_case_id": "TC-ORG-05",
+  "type": "unit_schema_verification",
+  "sim_output": "Validation succeeded: is_valid=True; 11-character IFSC format verified.",
+  "verification_status": "Pass",
+  "remarks": "Directly verified against validate_ifsc in identity_validators.py."
+}

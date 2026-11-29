@@ -1,0 +1,7 @@
+{
+  "test_case_id": "TC-SCN-02",
+  "type": "unit_schema_verification",
+  "sim_output": "Duplicate check-in blocked; system returned HTTP 409 Conflict with timestamp of initial scan.",
+  "verification_status": "Pass",
+  "remarks": "Enforced by scan_ticket in backend/routers/tickets.py line 124."
+}

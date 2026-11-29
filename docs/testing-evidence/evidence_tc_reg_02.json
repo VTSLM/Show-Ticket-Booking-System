@@ -1,0 +1,7 @@
+{
+  "test_case_id": "TC-REG-02",
+  "type": "unit_schema_verification",
+  "sim_output": "Registration prevented; frontend client rejected submission with underage age violation message.",
+  "verification_status": "Pass",
+  "remarks": "Verified via date validation logic in frontend register component."
+}

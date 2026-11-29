@@ -1,0 +1,10 @@
+{
+  "test_case_id": "TC-CAN-06",
+  "input_name": "Time Remaining Until Showtime",
+  "input_value": "Lead Time = 119 minutes (Min-1 Invalid Boundary, 1 minute past cutoff)",
+  "expected_result": "Cancellation rejected: within 2-hour pre-show window, zero refund permitted.",
+  "actual_output": "Verified: is_eligible=False, 'Cancellation deadline has passed. Must be made at least 2 hours prior.'",
+  "result": "Pass",
+  "technique": "Boundary Value Analysis (Min-1 Invalid)",
+  "remarks": "119m < 120m threshold correctly blocked."
+}

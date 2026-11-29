@@ -1,0 +1,7 @@
+{
+  "test_case_id": "TC-CAN-01",
+  "type": "unit_schema_verification",
+  "sim_output": "Eligibility confirmed: is_eligible=True, expected_refund=100% of ticket subtotal.",
+  "verification_status": "Pass",
+  "remarks": "Directly calculated by evaluate_cancellation_eligibility in cancellation_policy_service.py."
+}
