@@ -1,0 +1,22 @@
+{
+  "test_case_id": "TC-SET-03",
+  "endpoint": "https://ticketflow-backend.wittycliff-c9bcd275.uaenorth.azurecontainerapps.io/api/seats/00000000-0000-0000-0000-000000000000/lock-zone",
+  "method": "POST",
+  "request_body": {
+    "zone_id": "pit-zone",
+    "quantity": 2
+  },
+  "request_headers": null,
+  "status_code": 401,
+  "latency_ms": 183,
+  "response_headers": {
+    "Content-Length": "30",
+    "Connection": "close",
+    "Content-Type": "application/json",
+    "Date": "Sun, 29 Nov 2026 03:42:52 GMT",
+    "Server": "uvicorn",
+    "Vary": "Origin",
+    "WWW-Authenticate": "Bearer"
+  },
+  "response_body": "{\"detail\":\"Not authenticated\"}"
+}

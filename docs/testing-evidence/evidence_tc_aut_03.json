@@ -1,0 +1,20 @@
+{
+  "test_case_id": "TC-AUT-03",
+  "endpoint": "https://ticketflow-backend.wittycliff-c9bcd275.uaenorth.azurecontainerapps.io/auth/me",
+  "method": "GET",
+  "request_body": null,
+  "request_headers": {
+    "Authorization": "Bearer eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.fake.signature"
+  },
+  "status_code": 401,
+  "latency_ms": 200,
+  "response_headers": {
+    "Content-Length": "37",
+    "Connection": "close",
+    "Content-Type": "application/json",
+    "Date": "Sun, 29 Nov 2026 03:42:49 GMT",
+    "Server": "uvicorn",
+    "Vary": "Origin"
+  },
+  "response_body": "{\"detail\":\"Invalid or expired token\"}"
+}

@@ -1,0 +1,22 @@
+{
+  "test_case_id": "TC-PAY-02",
+  "endpoint": "https://ticketflow-backend.wittycliff-c9bcd275.uaenorth.azurecontainerapps.io/api/payments/verify",
+  "method": "POST",
+  "request_body": {
+    "razorpay_order_id": "order_123",
+    "razorpay_payment_id": "pay_123",
+    "razorpay_signature": "sig_123"
+  },
+  "request_headers": null,
+  "status_code": 404,
+  "latency_ms": 189,
+  "response_headers": {
+    "Content-Length": "22",
+    "Connection": "close",
+    "Content-Type": "application/json",
+    "Date": "Sun, 29 Nov 2026 03:42:54 GMT",
+    "Server": "uvicorn",
+    "Vary": "Origin"
+  },
+  "response_body": "{\"detail\":\"Not Found\"}"
+}

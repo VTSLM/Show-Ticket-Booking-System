@@ -1,0 +1,20 @@
+{
+  "test_case_id": "TC-CHT-01",
+  "endpoint": "https://ticketflow-backend.wittycliff-c9bcd275.uaenorth.azurecontainerapps.io/api/chat",
+  "method": "POST",
+  "request_body": {
+    "message": "Find comedy shows"
+  },
+  "request_headers": null,
+  "status_code": 401,
+  "latency_ms": 219,
+  "response_headers": {
+    "Content-Length": "55",
+    "Connection": "close",
+    "Content-Type": "application/json",
+    "Date": "Sun, 29 Nov 2026 03:43:00 GMT",
+    "Server": "uvicorn",
+    "Vary": "Origin"
+  },
+  "response_body": "{\"detail\":\"Log in to use the TicketFlow AI Assistant.\"}"
+}

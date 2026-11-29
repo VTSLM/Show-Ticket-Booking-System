@@ -1,15 +1,41 @@
-# TicketFlow Object Design — Submission Exports
+# TicketFlow — Academic Submission Deliverables
+**Course:** IT314 Software Engineering — DA-IICT  
+**System:** TicketFlow (Show Ticket Booking System)  
+**Branch:** `docs/black-box-testing`
 
-This directory contains the academic submission deliverables for the **IT314 Software Engineering** Object Design Documentation.
+This directory houses the formal, consolidated PDF deliverables for IT314 academic evaluations:
 
-## Contents
+---
 
-| File / Directory | Description |
-|---|---|
-| `TicketFlow_Object_Design.pdf` | Consolidated academic Object Design report with all 31 UML diagrams embedded across portrait and landscape pages |
-| `diagrams/` | Individual high-resolution diagram exports (31 `.png` files) |
+## 1. Submission Deliverables Summary
 
-## Diagram Inventory (31 PNGs)
+| Deliverable | File Path | Description |
+|---|---|---|
+| **Black-Box Testing Report** | [`TicketFlow_Black_Box_Testing_Report.pdf`](TicketFlow_Black_Box_Testing_Report.pdf) | Complete specification-based functional testing report covering 54 test cases, ECP/BVA techniques, professor's execution result tables, 100% RTM traceability, and 8 defect reports. |
+| **Object Design Report** | [`TicketFlow_Object_Design.pdf`](TicketFlow_Object_Design.pdf) | Complete Object Design report with 31 UML diagrams embedded across portrait and landscape pages covering architecture, subsystems, classes, sequences, state machines, and activities. |
+| **UML Diagram Exports** | [`diagrams/`](diagrams/) | Directory containing all 31 individual high-resolution PNG diagram exports. |
+
+---
+
+## 2. Black-Box System Testing Documentation Inventory
+
+The complete documentation suite for black-box testing is organized across the `docs/` tree:
+
+| Documentation File | Location | Primary Purpose |
+|---|---|---|
+| **System Testing Master** | [`docs/system-testing.md`](../system-testing.md) | Central synthesis document detailing scope, academic methodology, execution summaries, and release verdict. |
+| **Master Test Plan** | [`docs/test-plan.md`](../test-plan.md) | Testing scope, ECP/BVA design rules, live cloud test environments, entry/exit criteria, defect severity standards. |
+| **Use Case Specifications** | [`docs/use-cases.md`](../use-cases.md) | Formal use cases (UC-GST-*, UC-REG-*, UC-ORG-*, UC-ADM-*, UC-SUP-*) with basic/alternative/error flows and derived scenarios. |
+| **Test Case Specifications** | [`docs/test-cases.csv`](../test-cases.csv) | Full catalog of 54 designed black-box test cases spanning all functional subsystems. |
+| **Execution Results Table** | [`docs/test-execution-results.csv`](../test-execution-results.csv) | Mandatory professor table: `TC ID \| Input Name \| Input Value \| Expected Result \| Actual Output \| Result` with actual live test outputs. |
+| **Requirements Traceability** | [`docs/requirements-traceability-matrix.csv`](../requirements-traceability-matrix.csv) | 100% bidirectional traceability mapping from 33 functional requirements down to test verification. |
+| **Defect Reports** | [`docs/defect-reports/defects.md`](../defect-reports/defects.md) | Technical investigation of 8 genuine implementation non-conformances discovered during live execution. |
+| **Test Execution Summary** | [`docs/test-execution-summary.md`](../test-execution-summary.md) | Quantitative summary metrics, pass rate analysis (85.2%), and subsystem breakdown. |
+| **Testing Evidence Archive** | [`docs/testing-evidence/`](../testing-evidence/) | 54 raw JSON HTTP request/response log files capturing latencies, headers, and payloads from live Azure/Vercel endpoints. |
+
+---
+
+## 3. Object Design Diagram Inventory (31 PNGs)
 
 ### Architecture, Subsystems, Packages & Components (6)
 - `architecture.png` — Four-tier system architecture with external cloud services

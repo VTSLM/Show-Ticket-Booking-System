@@ -1,0 +1,19 @@
+{
+  "test_case_id": "TC-SUP-02",
+  "endpoint": "https://ticketflow-backend.wittycliff-c9bcd275.uaenorth.azurecontainerapps.io/api/admin/support/requests",
+  "method": "GET",
+  "request_body": null,
+  "request_headers": null,
+  "status_code": 401,
+  "latency_ms": 245,
+  "response_headers": {
+    "Content-Length": "30",
+    "Connection": "close",
+    "Content-Type": "application/json",
+    "Date": "Sun, 29 Nov 2026 03:42:59 GMT",
+    "Server": "uvicorn",
+    "Vary": "Origin",
+    "WWW-Authenticate": "Bearer"
+  },
+  "response_body": "{\"detail\":\"Not authenticated\"}"
+}

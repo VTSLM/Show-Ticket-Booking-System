@@ -1,0 +1,18 @@
+{
+  "test_case_id": "TC-BRW-06",
+  "endpoint": "https://ticketflow-backend.wittycliff-c9bcd275.uaenorth.azurecontainerapps.io/api/browse/cities",
+  "method": "GET",
+  "request_body": null,
+  "request_headers": null,
+  "status_code": 200,
+  "latency_ms": 267,
+  "response_headers": {
+    "Content-Length": "24",
+    "Connection": "close",
+    "Content-Type": "application/json",
+    "Date": "Sun, 29 Nov 2026 03:42:46 GMT",
+    "Server": "uvicorn",
+    "Vary": "Origin"
+  },
+  "response_body": "[\"Ahmedabad\",\"Vadodara\"]"
+}

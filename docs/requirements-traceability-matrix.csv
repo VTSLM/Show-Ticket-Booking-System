@@ -1,0 +1,34 @@
+Requirement ID,Requirement Description,Subsystem,Actor,Use Case ID,Scenario ID,Test Case ID,Implementation Status,Test Execution Status,Verification Result
+FR-GST-01,Browse all events without creating account,Discovery & Browsing,Guest User,UC-GST-01,SC-GST-01-1,TC-BRW-01,Implemented,Executed,Pass
+FR-GST-02,City selector prominently on homepage,Discovery & Browsing,Guest User,UC-GST-02,SC-GST-02-1,TC-BRW-02,Implemented,Executed,Pass
+FR-GST-03,Trending & featured shows by city,Discovery & Browsing,Guest User,UC-GST-01,SC-GST-01-1,TC-BRW-01,Implemented,Executed,Pass
+FR-GST-04,"Search events by name, genre or city",Discovery & Browsing,Guest User,UC-GST-01,SC-GST-01-2,TC-BRW-04,Implemented,Executed,Pass
+FR-GST-05,"Filter events by date, price, language and venue",Discovery & Browsing,Guest User,UC-GST-02,SC-GST-02-3,TC-BRW-05,Implemented,Executed,Pass
+FR-GST-06,Display complete event details without login,Event Details,Guest User,UC-GST-03,SC-GST-03-1,TC-BRW-10,Implemented,Executed,Pass
+FR-GST-07,Redirect to login only when booking,Authentication,Guest User,UC-REG-03,SC-REG-03-2,TC-SET-02,Implemented,Executed,Pass
+FR-GST-08,Register from any point in flow,Authentication,Guest User,UC-REG-01,SC-REG-01-1,TC-FE-03,Implemented,Executed,Pass
+FR-REG-01,Login via email/password or Google OAuth,Authentication,Registered User,UC-REG-02,SC-REG-02-1,TC-FE-04,Implemented,Executed,Pass
+FR-REG-02,Update preferences and profile from profile page,Profile,Registered User,UC-REG-02,SC-REG-02-2,TC-AUT-02,Implemented,Executed,Pass
+FR-REG-03,Personalized event recommendations & wishlist,Wishlist,Registered User,UC-REG-03,SC-REG-03-5,TC-WSH-01,Implemented,Executed,Pass
+FR-REG-04,Select and lock seats in real time,Seat Reservation,Registered User,UC-REG-03,SC-REG-03-2,TC-SET-02,Implemented,Executed,Pass
+FR-REG-05,Checkout and order summary with discount coupons,Coupons & Orders,Registered User,UC-REG-04,SC-REG-04-1,TC-BKG-01,Implemented,Executed,Pass
+FR-REG-06,Pay via Razorpay and receive PDF e-ticket with QR,Payment & Tickets,Registered User,UC-REG-05,SC-REG-05-1,TC-PAY-01,Implemented,Executed,Fail
+FR-REG-07,View booking history and download past tickets,Booking History,Registered User,UC-REG-05,SC-REG-05-4,TC-TCK-01,Implemented,Executed,Pass
+FR-REG-08,Cancel booking subject to 2-hour pre-show cutoff,Cancellation & Refund,Registered User,UC-REG-06,SC-REG-06-1,TC-BKG-02,Implemented,Executed,Pass
+FR-REG-09,Submit review and rating with spoiler protection,Reviews,Registered User,UC-REG-08,SC-REG-08-2,TC-REV-02,Implemented,Executed,Pass
+FR-ORG-01,"Submit organizer KYC verification (PAN, GSTIN, IFSC)",Organizer Verification,Event Organizer,UC-ORG-01,SC-ORG-01-1,TC-VRF-01,Implemented,Executed,Fail
+FR-VNU-01,Submit venue verification with Fire NOC and capacity,Venue Verification,Event Organizer,UC-ORG-02,SC-ORG-02-1,TC-VRF-02,Implemented,Executed,Pass
+FR-SHW-01,Create show listing with seating tiers & dynamic pricing,Show Management,Event Organizer,UC-ORG-03,SC-REG-03-4,TC-SET-04,Implemented,Executed,Pass
+FR-CPN-01,Manage discount coupons and usage limits,Coupons,Event Organizer,UC-ORG-04,SC-ORG-04-1,TC-MGR-02,Implemented,Executed,Pass
+FR-SCN-01,Gate QR scanner with duplicate check-in prevention,Ticket Security,Event Organizer,UC-ORG-05,SC-ORG-05-1,TC-TCK-02,Implemented,Executed,Pass
+FR-ANL-01,"Manager analytics dashboard (revenue, occupancy, CSV)",Analytics,Event Organizer,UC-ORG-06,SC-ORG-06-1,TC-MGR-01,Implemented,Executed,Pass
+FR-ADM-01,Review organizer applications with mandatory reasons,Admin Verification,Platform Admin,UC-ADM-01,SC-ADM-01-1,TC-VRF-03,Implemented,Executed,Pass
+FR-ADM-02,Review venue verification cases & blueprints,Admin Verification,Platform Admin,UC-ADM-02,SC-ADM-02-1,TC-VRF-04,Implemented,Executed,Pass
+FR-ADM-03,Manage user roles and account statuses,Admin Users,Platform Admin,UC-ADM-03,SC-REG-02-2,TC-AUT-02,Implemented,Executed,Pass
+FR-ADM-04,Admin audit logging of critical administrative decisions,Audit Log,Platform Admin,UC-ADM-04,SC-ADM-01-1,TC-VRF-03,Implemented,Executed,Pass
+FR-SUP-01,Customer support requests with threaded conversations,Support,Customer Care,UC-SUP-01,SC-SUP-01-1,TC-SUP-01,Implemented,Executed,Pass
+FR-CHT-01,AI conversational assistant for show guidance,AI Chatbot,Registered User,UC-REG-11,SC-REG-11-1,TC-CHT-01,Implemented,Executed,Pass
+FR-TRF-01,Peer-to-peer ticket transfer and splitting,Ticket Transfer,Registered User,UC-REG-07,SC-REG-07-1,TC-TRF-01,Implemented,Executed,Pass
+FR-WTL-01,Waitlist subscription for fully-booked shows,Waitlist,Registered User,UC-REG-09,SC-REG-09-1,TC-BKG-04,Implemented,Executed,Pass
+FR-SEC-01,Request rate limiting (HTTP 429) & brute force defense,Security,Platform,UC-GST-01,SC-GST-01-5,TC-SEC-02,Implemented,Executed,Pass
+FR-SEC-02,Role-based inactivity timeout and auto-logout,Session Hardening,Platform,UC-REG-02,SC-REG-02-1,TC-AUT-01,Implemented,Executed,Pass
