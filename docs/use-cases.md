@@ -47,7 +47,7 @@
 
 ---
 
-## 3. Detailed Use Case Specifications (IT314 Lecture 11 Format)
+## 3. Detailed Use Case Specifications (Standard Scenario Format)
 
 ### UC-GST-01: Browse and Fuzzy-Search Shows
 - **Brief Description:** A guest user searches and browses shows across movies, concerts, and plays without requiring login or account registration.

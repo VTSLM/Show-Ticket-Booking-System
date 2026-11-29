@@ -1,15 +1,13 @@
 # TicketFlow — Use Case Scenarios Derivation
-**Course:** IT314 Software Engineering — DA-IICT  
-**Academic Reference:** Lecture 11: *System Level Test Cases from Use Cases*  
 **System:** TicketFlow (Show Ticket Booking System)  
 **Deliverable:** Specification-Based Scenario Generation Matrix  
 **Branch:** `docs/black-box-testing`
 
 ---
 
-## 1. Academic Derivation Methodology (Lecture 11)
+## 1. Scenario Derivation Methodology
 
-In Lecture 11 (*System Level Test Cases from Use Cases*), test scenarios are generated from fully detailed use cases via a formal three-step process:
+Test scenarios are generated from fully detailed use cases via a formal three-step process:
 1. **Scenario Generation:** For each use case, enumerate all paths through the flow of events (Basic Flow, Alternative Flows, Exception/Error Flows).
 2. **Test Case Identification:** For each scenario, identify the specific conditions and data inputs required to execute that execution path.
 3. **Data Value Assignment:** Assign concrete operational data values (valid and boundary inputs) to implement executable test cases.

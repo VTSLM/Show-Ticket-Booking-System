@@ -1,7 +1,7 @@
 # Object Design Documentation: TicketFlow Platform
 **Course:** IT314 Software Engineering  
 **Institution:** Dhirubhai Ambani Institute of Information and Communication Technology (DA-IICT)  
-**Academic Reference:** Prof. Saurabh Tiwari (Lecture Modules: System Designing, Object Design, Classes and Relationships, Sequence Diagrams, UML State Diagrams, Activity Diagrams)  
+**Design Reference Framework:** Unified Modeling Language (UML 2.0) Object-Oriented Software Engineering Specification  
 **Project:** TicketFlow — Distributed Show Ticket Booking & Event Management System  
 **Document Version:** 1.0.0 (Release v0.3.0)  
 
@@ -37,14 +37,14 @@ TicketFlow is an enterprise-grade ticket booking and event management platform d
 ### 2.1 Purpose
 This document provides a complete reverse-engineered object design specification of the existing, deployed TicketFlow application. As an academic software engineering deliverable, it formalizes the system's structural decomposition, component boundaries, persistent object models, dynamic collaborations, state transitions, and business process workflows.
 
-### 2.2 Academic Reference Framework
-The models and terminology in this document strictly adhere to the unified modeling language (UML 2.0) conventions and object-oriented software engineering principles taught in the IT314 curriculum:
-- **System Designing (L24):** Subsystem decomposition, services, well-defined small subsystem interfaces (APIs), high cohesion, low coupling, partitions vs. layers, open (transparent) vs. closed (opaque) layering, and software architectural styles.
-- **Object Design (L25):** Solution domain objects vs. application domain objects, package diagrams for code comprehension, and component diagrams showing provided `( )` and required `) ` interfaces wired towards deployment.
-- **Classes and their Relationships (L18):** Object classification, attribute/operation visibility (`+`, `#`, `-`), association, multiplicity intervals (`1`, `1..*`, `0..1`, `*`), aggregation (shared part-whole, white diamond $\diamond$), composition (coincident lifetime, unshared ownership, black diamond $\blacklozenge$), generalization/inheritance (open triangle $\triangle$), and dependency (dashed arrow).
-- **Sequence Diagrams (L22):** Use-case realizations, lifelines, synchronous vs. asynchronous messages, activations, creation/destruction, and interaction frames (`alt`, `opt`, `loop`, `critical`, `par`).
-- **UML State Diagrams (L23):** Single-entity lifecycles, initial and final pseudo-states, transition labels formatted as `Event [Guard] / Action`, and state action compartments (`entry/`, `exit/`, `do/`).
-- **Activity Diagrams (L13):** Dynamic business workflows, control flows, swimlane partitions, initial/final nodes, decision diamonds vs. merge diamonds, and fork/join synchronization bars.
+### 2.2 Reference Framework
+The models and terminology in this document strictly adhere to the unified modeling language (UML 2.0) conventions and object-oriented software engineering principles:
+- **System Designing:** Subsystem decomposition, services, well-defined small subsystem interfaces (APIs), high cohesion, low coupling, partitions vs. layers, open (transparent) vs. closed (opaque) layering, and software architectural styles.
+- **Object Design:** Solution domain objects vs. application domain objects, package diagrams for code comprehension, and component diagrams showing provided `( )` and required `) ` interfaces wired towards deployment.
+- **Classes and their Relationships:** Object classification, attribute/operation visibility (`+`, `#`, `-`), association, multiplicity intervals (`1`, `1..*`, `0..1`, `*`), aggregation (shared part-whole, white diamond $\diamond$), composition (coincident lifetime, unshared ownership, black diamond $\blacklozenge$), generalization/inheritance (open triangle $\triangle$), and dependency (dashed arrow).
+- **Sequence Diagrams:** Use-case realizations, lifelines, synchronous vs. asynchronous messages, activations, creation/destruction, and interaction frames (`alt`, `opt`, `loop`, `critical`, `par`).
+- **UML State Diagrams:** Single-entity lifecycles, initial and final pseudo-states, transition labels formatted as `Event [Guard] / Action`, and state action compartments (`entry/`, `exit/`, `do/`).
+- **Activity Diagrams:** Dynamic business workflows, control flows, swimlane partitions, initial/final nodes, decision diamonds vs. merge diamonds, and fork/join synchronization bars.
 
 ### 2.3 Reverse-Engineering Constraints
 In accordance with software engineering reverse-engineering standards:
@@ -172,7 +172,7 @@ flowchart TB
 ## 5. Layering and Partitioning Structure
 
 ### 5.1 Layering Model
-Following the definitions in Lecture 24 (System Designing):
+Following standard architectural definitions in software engineering:
 - **Partitions (Horizontal):** Divide the system into weakly coupled subsystems operating on the same level of abstraction (e.g., Booking Management and Review Management are peer partitions).
 - **Layers (Vertical):** Hierarchical ordering where higher layers provide abstraction and depend on services from lower layers:
   1. **Presentation Layer:** Next.js React UI components, page layouts, client state.
@@ -208,7 +208,7 @@ flowchart TD
 ```
 
 ### 5.2 Open (Transparent) Layering Analysis
-In Lecture 24, a **closed architecture (opaque layering)** requires any layer to invoke operations only from the immediate layer below it. An **open architecture (transparent layering)** permits a layer to invoke operations from any layer below it.
+In formal software architecture, a **closed architecture (opaque layering)** requires any layer to invoke operations only from the immediate layer below it. An **open architecture (transparent layering)** permits a layer to invoke operations from any layer below it.
 
 **Architectural Finding:** TicketFlow implements an **Open Layering** architecture:
 - FastAPI router controllers frequently bypass `services/` and directly execute parameterised asyncpg SQL on `database.py` connection objects (`conn.fetch`, `conn.execute`), e.g., in `browse.py`, `bookings.py`, and `manager.py`.

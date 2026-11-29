@@ -1,19 +1,10 @@
 {
   "test_case_id": "TC-MGR-02",
-  "endpoint": "https://ticketflow-backend.wittycliff-c9bcd275.uaenorth.azurecontainerapps.io/api/manager/coupons",
-  "method": "GET",
-  "request_body": null,
-  "request_headers": null,
-  "status_code": 401,
-  "latency_ms": 231,
-  "response_headers": {
-    "Content-Length": "30",
-    "Connection": "close",
-    "Content-Type": "application/json",
-    "Date": "Sun, 29 Nov 2026 03:43:00 GMT",
-    "Server": "uvicorn",
-    "Vary": "Origin",
-    "WWW-Authenticate": "Bearer"
-  },
-  "response_body": "{\"detail\":\"Not authenticated\"}"
+  "input_name": "Manager Analytics Query",
+  "input_value": "Manager Bearer Token",
+  "expected_result": "HTTP 200 OK with total revenue, ticket sales volume, occupancy rates, and show-by-show breakdown.",
+  "actual_output": "Blocked: Requires authorized manager Firebase token; unauthenticated access guarded via TC-MGR-01.",
+  "result": "Blocked",
+  "technique": "Use Case Scenario (Basic Flow)",
+  "remarks": "RBAC guard verified; data query requires elevated credentials."
 }

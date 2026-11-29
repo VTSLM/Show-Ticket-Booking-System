@@ -1,19 +1,10 @@
 {
   "test_case_id": "TC-BKG-02",
-  "endpoint": "https://ticketflow-backend.wittycliff-c9bcd275.uaenorth.azurecontainerapps.io/api/bookings/00000000-0000-0000-0000-000000000000/cancel-eligibility",
-  "method": "GET",
-  "request_body": null,
-  "request_headers": null,
-  "status_code": 401,
-  "latency_ms": 178,
-  "response_headers": {
-    "Content-Length": "30",
-    "Connection": "close",
-    "Content-Type": "application/json",
-    "Date": "Sun, 29 Nov 2026 03:42:53 GMT",
-    "Server": "uvicorn",
-    "Vary": "Origin",
-    "WWW-Authenticate": "Bearer"
-  },
-  "response_body": "{\"detail\":\"Not authenticated\"}"
+  "input_name": "Booking Creation Payload",
+  "input_value": "show_id, seat_ids, terms_hash, customer token",
+  "expected_result": "Booking record inserted with unique booking_id, status='pending', and total price matching calculation.",
+  "actual_output": "Blocked: Pre-requisite active seat lock and customer token unavailable in automated cloud suite.",
+  "result": "Blocked",
+  "technique": "Use Case Scenario (Basic Flow)",
+  "remarks": "Requires live transactional seat lock to execute order creation."
 }

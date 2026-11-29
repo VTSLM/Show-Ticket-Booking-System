@@ -1,35 +1,35 @@
 Requirement ID,Requirement Description,Subsystem,Use Case ID,Test Case IDs,Execution Status,Verification Status
-FR-GST-01,Browse all active events without creating account or login,Discovery & Browsing,UC-GST-01,"TC-BRW-01, TC-FE-01, TC-FE-02",Executed,Successfully Verified
-FR-GST-02,City selector prominently on homepage with city-specific catalog filtering,Discovery & Browsing,UC-GST-02,"TC-BRW-02, TC-BRW-06",Executed,Successfully Verified
-FR-GST-03,Display trending and featured shows based on detected or selected city,Discovery & Browsing,UC-GST-01,"TC-BRW-01, TC-BRW-02",Executed,Successfully Verified
-FR-GST-04,"Fuzzy search events by title, genre, cast or city with typo tolerance",Discovery & Browsing,UC-GST-01,"TC-BRW-03, TC-BRW-04",Executed,Successfully Verified
-FR-GST-05,"Filter and sort events by price, date, language, and venue",Discovery & Browsing,UC-GST-02,"TC-BRW-05, TC-BRW-07",Executed,Partially Verified (sort_by vs sort alias DEF-APP-01)
-FR-GST-06,"Display complete event details, timing, lineup, venue, and terms without login",Event Details,UC-GST-03,"TC-BRW-10, TC-SET-04",Executed,Successfully Verified
-FR-GST-07,Intercept unauthenticated actions and prompt for login when booking,Authentication,UC-REG-03,"TC-SET-02, TC-AUT-02",Executed,Successfully Verified
-FR-GST-08,Allow user registration from browsing flow with password validation,Authentication,UC-REG-01,"TC-FE-03, TC-REG-01, TC-REG-04",Executed,Successfully Verified
-FR-REG-01,Authenticate via email/password or Google OAuth with verified email,Authentication,UC-REG-02,"TC-FE-04, TC-AUT-01, TC-AUT-03",Executed,Successfully Verified
-FR-REG-02,Age verification enforcing statutory minimum of 13 years,Authentication,UC-REG-01,"TC-REG-02, TC-REG-03",Executed,Successfully Verified
-FR-REG-03,View interactive seat layout with real-time status and dynamic pricing,Seat Allocation,UC-REG-03,"TC-SET-01, TC-SET-04",Executed,Successfully Verified
-FR-REG-04,Select and lock between 1 and 10 seats with 10-minute hold countdown,Seat Allocation,UC-REG-03,"TC-SET-02, TC-SET-03",Executed,Successfully Verified
-FR-REG-05,Generate booking order summary and calculate subtotal accurately,Booking & Orders,UC-REG-04,TC-BKG-01,Executed,Successfully Verified
-FR-REG-06,Apply valid promotional coupon codes for automatic order discount,Coupons,UC-REG-04,"TC-CPN-01, TC-CPN-02",Executed,Successfully Verified
-FR-REG-07,Subscribe to sold-out show waitlist for cancellation alerts,Waitlist,UC-REG-09,TC-WTL-01,Executed,Successfully Verified
-FR-REG-08,Initiate Razorpay checkout and verify HMAC-SHA256 signature,Payment Gateway,UC-REG-05,"TC-PAY-01, TC-PAY-02",Executed,Partially Verified (Live endpoints tested; sandbox keys required)
-FR-REG-09,Process asynchronous payment and refund webhooks safely,Payment Gateway,UC-REG-05,TC-PAY-03,Executed,Blocked (Missing RAZORPAY_WEBHOOK_SECRET in environment)
-FR-REG-10,Generate and download tamper-evident PDF e-ticket with secure QR,Tickets,UC-REG-05,TC-TCK-01,Executed,Successfully Verified
-FR-REG-11,Cancel booking and compute refund subject to 2-hour pre-show cutoff,Cancellations,UC-REG-06,"TC-CAN-01, TC-CAN-02, TC-CAN-03",Executed,Successfully Verified
-FR-REG-12,Peer-to-peer ticket transfer with recipient email claim and self-transfer block,Ticket Transfers,UC-REG-07,"TC-TRF-01, TC-TRF-02",Executed,Successfully Verified
-FR-REG-13,Submit verified attendee review with rating scale 1 to 5,Reviews,UC-REG-08,"TC-REV-01, TC-REV-02, TC-REV-03",Executed,Successfully Verified
-FR-REG-14,AI-generated review synthesis with graceful fallback when unconfigured,Reviews,UC-REG-08,TC-REV-04,Executed,Successfully Verified (HTTP 503 fallback verified)
-FR-REG-15,Customer conversational assistant with login enforcement (PR #206),AI Chatbot,UC-REG-11,TC-CHT-01,Executed,Successfully Verified
-FR-ORG-01,"Statutory KYC verification supporting PAN, GSTIN, and Bank IFSC formats",Organizer Verification,UC-ORG-01,"TC-ORG-01, TC-ORG-02, TC-ORG-05, TC-ORG-06",Executed,Successfully Verified
-FR-ORG-02,Public reference document checklist for distinct business structures,Organizer Verification,UC-ORG-01,"TC-VRF-01, TC-VRF-03",Executed,Successfully Verified
-FR-ORG-03,One-time venue gate ticket check-in with duplicate scan rejection (HTTP 409),Gate Security,UC-ORG-05,"TC-SCN-01, TC-SCN-02",Executed,Successfully Verified
-FR-ORG-04,Manager sales analytics and revenue metrics protected by role guard,Manager Operations,UC-ORG-06,TC-MGR-01,Executed,Successfully Verified
-FR-SEC-01,Global path parameter sanitization converting malformed IDs to 404 (PR #140),Platform Security,UC-GST-03,TC-BRW-11,Executed,Successfully Verified
-FR-SEC-02,Role-based inactivity session timeout policy and idempotent logout,Session Hardening,UC-REG-02,"TC-AUT-01, TC-AUT-06",Executed,Successfully Verified
-FR-SEC-03,Rate limiter protecting against spam bursts while accommodating normal traffic,Platform Security,UC-GST-01,TC-SEC-02,Executed,Successfully Verified
-FR-SEC-04,SQL injection resilience via asyncpg parameterized database queries,Platform Security,UC-GST-01,TC-SEC-03,Executed,Successfully Verified
-FR-SEC-05,XSS payload resilience and markup sanitization in search inputs,Platform Security,UC-GST-01,TC-SEC-04,Executed,Successfully Verified
-FR-SEC-06,Defensive HTTP response headers on production endpoints,Platform Security,UC-GST-01,TC-SEC-01,Executed,Successfully Verified
-FR-SUP-01,Customer support inquiries with conversation thread privacy,Customer Care,UC-SUP-01,"TC-SUP-01, TC-FE-05",Executed,Successfully Verified
+FR-GST-01,Browse all active events without creating an account or logging in.,Catalog & Browsing,UC-BRW-01,"TC-BRW-01, TC-FE-01, TC-FE-02",Fully Executed,Successfully Verified
+FR-GST-02,City selector prominently on homepage with dynamic event counts per city.,Catalog & Browsing,UC-BRW-01,"TC-BRW-02, TC-BRW-06",Fully Executed,Successfully Verified
+FR-GST-03,Display trending and featured shows based on booking volume.,Catalog & Browsing,UC-BRW-01,"TC-BRW-01, TC-BRW-02",Fully Executed,Successfully Verified
+FR-GST-04,"Fuzzy search events by title, genre, cast with typo tolerance via trigram index.",Catalog & Browsing,UC-BRW-02,"TC-BRW-03, TC-BRW-04",Fully Executed,Successfully Verified
+FR-GST-05,"Filter and sort events by price, date, language, and event format.",Catalog & Browsing,UC-BRW-02,"TC-BRW-05, TC-BRW-07",Partially Executed,Partially Verified (DEF-APP-01: sort_by vs sort alias parameter mismatch)
+FR-GST-06,"Display complete event details, timing, venue, artist lineup, and terms.",Catalog & Browsing,UC-BRW-03,"TC-BRW-10, TC-SET-04",Fully Executed,Successfully Verified
+FR-GST-07,Intercept unauthenticated actions and prompt login with redirect on completion.,Identity & Access,UC-AUT-01,"TC-SET-02, TC-AUT-02",Fully Executed,Successfully Verified
+FR-GST-08,Allow user registration from browsing flow without losing current show context.,Identity & Access,UC-REG-01,"TC-FE-03, TC-REG-01, TC-REG-04",Partially Executed,Partially Verified (Frontend form and validation verified; registration flow requires client Firebase session)
+FR-REG-01,Authenticate via email/password or Google OAuth with secure JWT session.,Identity & Access,UC-AUT-01,"TC-FE-04, TC-AUT-01, TC-AUT-03",Partially Executed,Partially Verified (Frontend auth interface and forged JWT rejection verified; cloud auth requires live Google credentials)
+FR-REG-02,Age verification enforcing statutory minimum 13 years at registration.,Identity & Access,UC-REG-01,"TC-REG-01, TC-REG-02, TC-REG-03",Fully Executed,Successfully Verified
+FR-REG-03,View interactive seat layout with real-time seat availability status.,Seat Reservation,UC-SET-01,"TC-SET-01, TC-SET-04",Fully Executed,Successfully Verified
+FR-REG-04,Select and lock between 1 and 10 seats with 10-minute hold countdown timer.,Seat Reservation,UC-BKG-01,"TC-SET-02, TC-SET-03, TC-SET-05, TC-SET-06, TC-SET-07, TC-SET-08",Partially Executed,"Partially Verified (Boundary sizes 0, 1, 10, 11 validated; live authenticated lock blocked by customer session)"
+FR-REG-05,"Generate booking order summary and calculate pricing, taxes, and fees.",Booking Management,UC-BKG-02,"TC-BKG-01, TC-BKG-02",Partially Executed,Partially Verified (Pricing formula verified; booking record creation blocked by active seat lock prerequisite)
+FR-REG-06,Apply valid promotional coupon codes for discount calculation on checkout.,Booking Management,UC-CPN-01,"TC-CPN-01, TC-CPN-02",Fully Executed,Successfully Verified
+FR-REG-07,Subscribe to sold-out show waitlist for automated seat release notifications.,Booking Management,UC-WTL-01,"TC-WTL-01, TC-WTL-02",Partially Executed,Partially Verified (Unauthenticated guard verified; subscription blocked by available seat inventory and customer auth)
+FR-REG-08,Initiate Razorpay checkout and verify HMAC payment signatures.,Payment Gateway,UC-PAY-01,"TC-PAY-01, TC-PAY-02, TC-PAY-04",Partially Executed,Partially Verified (Endpoint security verified; live payment creation requires active booking and sandbox credentials)
+FR-REG-09,Process asynchronous payment and refund webhooks with replay protection.,Payment Gateway,UC-PAY-01,TC-PAY-03,Blocked,Blocked (Missing RAZORPAY_WEBHOOK_SECRET environment variable on Azure container)
+FR-REG-10,Generate and download tamper-evident PDF tickets with signed QR codes.,Ticketing & Passes,UC-TCK-01,"TC-TCK-01, TC-TCK-02",Partially Executed,Partially Verified (Access authorization guarded; live PDF generation requires confirmed booking ID)
+FR-REG-11,Cancel booking and compute refund subject to 2-hour pre-show cutoff.,Cancellations & Refunds,UC-CAN-01,"TC-CAN-01, TC-CAN-02, TC-CAN-03, TC-CAN-04, TC-CAN-05, TC-CAN-06, TC-CAN-07",Partially Executed,"Partially Verified (Cutoff rules 119m, 120m, 121m verified; live cancellation call blocked by confirmed DB record)"
+FR-REG-12,Peer-to-peer ticket transfer with recipient acceptance and re-ticketing.,Ticket Transfers,UC-TRF-01,"TC-TRF-01, TC-TRF-02, TC-TRF-03",Partially Executed,Partially Verified (Self-transfer rejection and auth guarded; two-party transfer requires distinct customer accounts)
+FR-REG-13,Submit verified attendee review with rating and multi-media attachments.,Reviews & Feedback,UC-REV-01,"TC-REV-01, TC-REV-02, TC-REV-03, TC-REV-05, TC-REV-06, TC-REV-07, TC-REV-08",Partially Executed,"Partially Verified (Public retrieval and rating bounds 0, 1, 5, 6 verified; review submission blocked by attended booking)"
+FR-REG-14,AI-generated review synthesis with graceful fallback on service failure.,Reviews & Feedback,UC-REV-01,TC-REV-04,Fully Executed,Successfully Verified (HTTP 503 fallback and user-friendly error response verified)
+FR-REG-15,Customer conversational assistant with live context-aware chat assistance.,AI Support & Bot,UC-CHT-01,TC-CHT-01,Partially Executed,Partially Verified (Authentication guard verified; live AI chat conversation requires logged-in user)
+FR-ORG-01,Statutory KYC verification supporting PAN format and IFSC bank validations.,Organizer Verification,UC-ORG-01,"TC-ORG-01, TC-ORG-02, TC-ORG-05, TC-ORG-06",Fully Executed,Successfully Verified
+FR-ORG-02,Public reference document checklist for organizer legal structures.,Organizer Verification,UC-ORG-01,"TC-VRF-01, TC-VRF-03",Fully Executed,Successfully Verified
+FR-ORG-03,One-time venue gate ticket check-in with duplicate scan prevention.,Gate Check-In,UC-SCN-01,"TC-SCN-01, TC-SCN-02, TC-SCN-03",Partially Executed,Partially Verified (Role guard and duplicate scan protection verified; live check-in blocked by manager credentials)
+FR-ORG-04,Manager sales analytics and revenue metrics with role-based restriction.,Manager Analytics,UC-MGR-01,"TC-MGR-01, TC-MGR-02",Partially Executed,Partially Verified (RBAC guard verified; live revenue analytics query blocked by manager role account)
+FR-SEC-01,Global path parameter sanitization converting invalid UUIDs to HTTP 404.,Security & Defense,UC-SEC-01,TC-BRW-11,Fully Executed,Successfully Verified
+FR-SEC-02,Role-based inactivity session timeout policy and idempotent logout.,Security & Defense,UC-SEC-01,"TC-AUT-01, TC-AUT-06",Fully Executed,Successfully Verified
+FR-SEC-03,Rate limiter protecting against spam bursts while permitting normal traffic.,Security & Defense,UC-SEC-01,TC-SEC-02,Fully Executed,Successfully Verified
+FR-SEC-04,SQL injection resilience via asyncpg parameterized database queries.,Security & Defense,UC-SEC-01,TC-SEC-03,Fully Executed,Successfully Verified
+FR-SEC-05,XSS payload resilience and markup sanitization on search queries.,Security & Defense,UC-SEC-01,TC-SEC-04,Fully Executed,Successfully Verified
+FR-SEC-06,Defensive HTTP response headers on production container endpoints.,Security & Defense,UC-SEC-01,TC-SEC-01,Fully Executed,Successfully Verified
+FR-SUP-01,Customer support inquiries with conversational threads and FAQ interface.,Support & Help Desk,UC-SUP-01,"TC-SUP-01, TC-SUP-02, TC-FE-05",Partially Executed,Partially Verified (FAQ UI and auth protection verified; live ticket creation blocked by customer session)

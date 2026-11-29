@@ -1,17 +1,13 @@
 # TicketFlow — Cause-Effect Graphing & Decision Table Analysis
-**Course:** IT314 Software Engineering — DA-IICT  
-**Academic Reference:** Lecture 31: *Black Box Testing (Cause-Effect Graphing & Decision Tables)*  
 **System:** TicketFlow (Show Ticket Booking System)  
 **Deliverable:** Specification-Based Cause-Effect and Decision Table Models  
 **Branch:** `docs/black-box-testing`
 
 ---
 
-## 1. Academic Principles of Cause-Effect Graphing (Lecture 31)
+## 1. Principles of Cause-Effect Graphing and Decision Tables
 
-Cause-Effect Graphing and Decision Tables provide a systematic formal method for designing test cases when **complex combinations of logical input conditions (Causes) govern multiple possible outcomes (Effects)**.
-
-As covered in IT314 Lecture 31:
+Cause-Effect Graphing and Decision Tables provide a systematic formal method for designing test cases when **complex combinations of logical input conditions (Causes) govern multiple possible outcomes (Effects)**:
 - A **Cause** represents a distinct input condition or state invariant.
 - An **Effect** represents an externally observable output action or state transition.
 - A **Decision Table** enumerates the combinations of conditions (True/False or Enum) and maps each rule directly to expected outcomes, guaranteeing complete combinatorial coverage without redundant tests.

@@ -11,7 +11,7 @@ This directory houses the formal, consolidated PDF deliverables for IT314 academ
 
 | Deliverable | File Path | Description |
 |---|---|---|
-| **Black-Box Testing Report** | [`TicketFlow_Black_Box_Testing_Report.pdf`](TicketFlow_Black_Box_Testing_Report.pdf) | Complete specification-based functional testing report covering 54 test cases, ECP/BVA techniques, professor's execution result tables, 100% RTM traceability, and 8 defect reports. |
+| **Black-Box Testing Report** | [`TicketFlow_Black_Box_Testing_Report.pdf`](TicketFlow_Black_Box_Testing_Report.pdf) | Complete specification-based functional testing report covering 78 test cases, ECP/BVA techniques, execution result tables, 100% RTM traceability, and defect audit. |
 | **Object Design Report** | [`TicketFlow_Object_Design.pdf`](TicketFlow_Object_Design.pdf) | Complete Object Design report with 31 UML diagrams embedded across portrait and landscape pages covering architecture, subsystems, classes, sequences, state machines, and activities. |
 | **UML Diagram Exports** | [`diagrams/`](diagrams/) | Directory containing all 31 individual high-resolution PNG diagram exports. |
 
@@ -23,15 +23,16 @@ The complete documentation suite for black-box testing is organized across the `
 
 | Documentation File | Location | Primary Purpose |
 |---|---|---|
-| **System Testing Master** | [`docs/system-testing.md`](../system-testing.md) | Central synthesis document detailing scope, academic methodology, execution summaries, and release verdict. |
-| **Master Test Plan** | [`docs/test-plan.md`](../test-plan.md) | Testing scope, ECP/BVA design rules, live cloud test environments, entry/exit criteria, defect severity standards. |
+| **System Testing Master** | [`docs/system-testing.md`](../system-testing.md) | Central synthesis document detailing scope, methodology, execution summaries, and release verdict. |
 | **Use Case Specifications** | [`docs/use-cases.md`](../use-cases.md) | Formal use cases (UC-GST-*, UC-REG-*, UC-ORG-*, UC-ADM-*, UC-SUP-*) with basic/alternative/error flows and derived scenarios. |
-| **Test Case Specifications** | [`docs/test-cases.csv`](../test-cases.csv) | Full catalog of 54 designed black-box test cases spanning all functional subsystems. |
-| **Execution Results Table** | [`docs/test-execution-results.csv`](../test-execution-results.csv) | Mandatory professor table: `TC ID \| Input Name \| Input Value \| Expected Result \| Actual Output \| Result` with actual live test outputs. |
-| **Requirements Traceability** | [`docs/requirements-traceability-matrix.csv`](../requirements-traceability-matrix.csv) | 100% bidirectional traceability mapping from 33 functional requirements down to test verification. |
-| **Defect Reports** | [`docs/defect-reports/defects.md`](../defect-reports/defects.md) | Technical investigation of 8 genuine implementation non-conformances discovered during live execution. |
-| **Test Execution Summary** | [`docs/test-execution-summary.md`](../test-execution-summary.md) | Quantitative summary metrics, pass rate analysis (85.2%), and subsystem breakdown. |
-| **Testing Evidence Archive** | [`docs/testing-evidence/`](../testing-evidence/) | 54 raw JSON HTTP request/response log files capturing latencies, headers, and payloads from live Azure/Vercel endpoints. |
+| **Test Scenarios Matrix** | [`docs/test-scenarios.md`](../test-scenarios.md) | Master scenario derivation matrix linking use case flow traversals to test cases. |
+| **Cause-Effect Analysis** | [`docs/cause-effect-analysis.md`](../cause-effect-analysis.md) | Combinatorial decision tables covering promotional coupon, cancellation rules, and gate check-in. |
+| **Test Case Specifications** | [`docs/test-cases.csv`](../test-cases.csv) | Full catalog of 78 designed black-box test cases spanning all functional subsystems. |
+| **Execution Results Table** | [`docs/test-execution-results.csv`](../test-execution-results.csv) | Standard reporting table: `TC ID \| Input Name \| Input Value \| Expected Result \| Actual Output \| Result` with actual live test outputs. |
+| **Requirements Traceability** | [`docs/requirements-traceability-matrix.csv`](../requirements-traceability-matrix.csv) | Bidirectional traceability mapping from 34 functional requirements down to test verification. |
+| **Defect Reports** | [`docs/defect-reports/defects.md`](../defect-reports/defects.md) | Technical investigation of defect audit and live implementation non-conformances. |
+| **Test Execution Summary** | [`docs/test-execution-summary.md`](../test-execution-summary.md) | Quantitative summary metrics, pass rate analysis, and subsystem breakdown. |
+| **Testing Evidence Archive** | [`docs/testing-evidence/`](../testing-evidence/) | 78 raw JSON HTTP request/response log files capturing latencies, headers, and payloads from live Azure/Vercel endpoints. |
 
 ---
 
