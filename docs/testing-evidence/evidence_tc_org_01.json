@@ -1,0 +1,7 @@
+{
+  "test_case_id": "TC-ORG-01",
+  "type": "unit_schema_verification",
+  "sim_output": "Validation succeeded: is_valid=True; PAN format and holder code matched INDIVIDUAL legal entity.",
+  "verification_status": "Pass",
+  "remarks": "Directly verified against identity_validators.py validate_pan."
+}

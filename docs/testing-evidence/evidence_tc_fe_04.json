@@ -1,0 +1,7 @@
+{
+  "test_case_id": "TC-FE-04",
+  "url": "https://show-ticket-booking-system.vercel.app/auth/login",
+  "status_code": 200,
+  "latency_ms": 225,
+  "html_preview": "<!DOCTYPE html><html lang=\"en\"><head><meta charSet=\"utf-8\"/><meta name=\"viewport\" content=\"width=device-width, initial-scale=1\"/><link rel=\"preload\" href=\"/_next/static/media/e4af272ccee01ff0-s.p.woff"
+}

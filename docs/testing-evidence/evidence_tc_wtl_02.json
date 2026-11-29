@@ -1,0 +1,10 @@
+{
+  "test_case_id": "TC-WTL-02",
+  "input_name": "Waitlist Subscription Request",
+  "input_value": "show_id (sold out) + Customer Token",
+  "expected_result": "Customer added to waitlist queue with timestamp; notification trigger armed.",
+  "actual_output": "Blocked: Active shows in database have available seats (>2500 available for Coldplay); customer token required.",
+  "result": "Blocked",
+  "technique": "Use Case Scenario (Basic Flow)",
+  "remarks": "Active catalog has ample seat inventory; sold-out show condition not present."
+}

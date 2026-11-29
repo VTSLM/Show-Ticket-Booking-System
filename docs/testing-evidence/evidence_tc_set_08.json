@@ -1,0 +1,10 @@
+{
+  "test_case_id": "TC-SET-08",
+  "input_name": "Seat Lock Request",
+  "input_value": "Bearer token + seat_ids: ['seat_uuid']",
+  "expected_result": "Seat lock acquired atomically; countdown timer begins; seat unavailable to other customers.",
+  "actual_output": "Blocked: Cloud environment lacks pre-authenticated Firebase customer credentials; unauthenticated call returns HTTP 401.",
+  "result": "Blocked",
+  "technique": "Use Case Scenario (Basic Flow)",
+  "remarks": "End-to-end test requires live Firebase customer session on cloud deployment."
+}

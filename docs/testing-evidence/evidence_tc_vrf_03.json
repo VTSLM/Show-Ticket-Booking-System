@@ -1,0 +1,16 @@
+{
+  "test_case_id": "TC-VRF-03",
+  "url": "https://ticketflow-backend.wittycliff-c9bcd275.uaenorth.azurecontainerapps.io/api/verification/organizer/checklist?business_type=INVALID_STRUCTURE",
+  "method": "GET",
+  "status_code": 422,
+  "latency_ms": 197,
+  "headers": {
+    "Content-Length": "255",
+    "Connection": "close",
+    "Content-Type": "application/json",
+    "Date": "Sun, 29 Nov 2026 06:36:37 GMT",
+    "Server": "uvicorn",
+    "Vary": "Origin"
+  },
+  "response_body": "{\"detail\":[{\"type\":\"enum\",\"loc\":[\"query\",\"business_type\"],\"msg\":\"Input should be 'INDIVIDUAL', 'SOLE_PROPRIETOR', 'COMPANY', 'LLP' or 'TRUST'\",\"input\":\"INVALID_STRUCTURE\",\"ctx\":{\"expected\":\"'INDIVIDUAL', 'SOLE_PROPRIETOR', 'COMPANY', 'LLP' or 'TRUST'\"}}]}"
+}

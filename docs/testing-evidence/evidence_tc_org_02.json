@@ -1,0 +1,7 @@
+{
+  "test_case_id": "TC-ORG-02",
+  "type": "unit_schema_verification",
+  "sim_output": "Validator returned is_valid=False: 'Invalid PAN structure. Expected 5 letters, 4 digits, and 1 letter.'",
+  "verification_status": "Pass",
+  "remarks": "Enforced by PAN_REGEX in identity_validators.py."
+}

@@ -1,0 +1,7 @@
+{
+  "test_case_id": "TC-CAN-02",
+  "type": "unit_schema_verification",
+  "sim_output": "System returned is_eligible=False: 'Cancellation deadline has passed. Cancellations must be made at least 2 hours prior to showtime.'",
+  "verification_status": "Pass",
+  "remarks": "Enforced by cutoff comparison in cancellation_policy_service.py."
+}

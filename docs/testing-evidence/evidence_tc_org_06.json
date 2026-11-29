@@ -1,0 +1,7 @@
+{
+  "test_case_id": "TC-ORG-06",
+  "type": "unit_schema_verification",
+  "sim_output": "Validator returned is_valid=False: 'Invalid IFSC: 5th character must strictly be the digit zero ('0')'.",
+  "verification_status": "Pass",
+  "remarks": "Enforced by validate_ifsc in identity_validators.py line 258."
+}
