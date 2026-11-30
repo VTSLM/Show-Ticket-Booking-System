@@ -31,6 +31,12 @@ from schemas.reviews import (
     CriticProfileOut,
     CriticReviewAnalyticsItem,
     CriticAnalyticsOut,
+    CriticListCreate,
+    CriticListUpdate,
+    CriticListItemCreate,
+    CriticListItemOut,
+    CriticListOut,
+    TopRatedByCriticsItem,
     normalize_rating,
 )
 
@@ -573,7 +579,6 @@ async def get_ai_review_summary(
         **ai,
     }
 
-
 # ─────────────────────────────────────────────────────────────────────────────
 # 1c. GET /api/reviews/critic/analytics — Critic Analytics Dashboard (FR-24)
 # ─────────────────────────────────────────────────────────────────────────────
@@ -675,6 +680,371 @@ async def get_critic_analytics(
         average_rating=avg_rating,
         reviews=items,
     )
+
+
+# ─────────────────────────────────────────────────────────────────────────────
+# 1d. Critic Ranked Lists & Top-Rated Leaderboard (FR-23)
+# ─────────────────────────────────────────────────────────────────────────────
+async def _fetch_critic_list_out(conn: asyncpg.Connection, list_row) -> CriticListOut:
+    item_rows = await conn.fetch(
+        """
+        SELECT cli.id, cli.event_id, cli.rank, cli.commentary,
+               e.title AS event_title, e.poster_url AS event_poster
+        FROM critic_list_items cli
+        JOIN events e ON e.id = cli.event_id
+        WHERE cli.list_id = $1
+        ORDER BY cli.rank ASC
+        """,
+        list_row["id"],
+    )
+    items = [
+        CriticListItemOut(
+            id=str(ir["id"]),
+            event_id=str(ir["event_id"]),
+            event_title=_row_get(ir, "event_title"),
+            event_poster=_row_get(ir, "event_poster"),
+            rank=int(ir["rank"]),
+            commentary=_row_get(ir, "commentary"),
+        )
+        for ir in item_rows
+    ]
+    return CriticListOut(
+        id=str(list_row["id"]),
+        user_id=str(list_row["user_id"]),
+        title=list_row["title"],
+        description=_row_get(list_row, "description"),
+        is_published=bool(list_row["is_published"]),
+        published_at=_row_get(list_row, "published_at"),
+        created_at=list_row["created_at"],
+        updated_at=list_row["updated_at"],
+        author_name=_row_get(list_row, "author_name"),
+        author_publication=_row_get(list_row, "author_publication"),
+        items=items,
+    )
+
+
+@router.get("/critics/top-rated", response_model=List[TopRatedByCriticsItem])
+async def get_top_rated_by_critics(
+    limit: int = Query(20, ge=1, le=50),
+    conn: asyncpg.Connection = Depends(get_conn),
+):
+    """Public leaderboard of published events ranked by average critic score (FR-23)."""
+    rows = await conn.fetch(
+        f"""
+        SELECT e.id AS event_id,
+               e.title AS event_title,
+               e.poster_url AS event_poster,
+               ROUND(AVG(r.rating)::numeric, 1) AS average_critic_score,
+               COUNT(*) AS total_critic_reviews,
+               SUM(CASE WHEN r.rating >= 6.0 THEN 1 ELSE 0 END) AS fresh_reviews
+        FROM reviews r
+        JOIN events e ON e.id = r.event_id
+        WHERE {PUBLIC_REVIEW_SQL}
+          AND e.status = 'published'
+          AND EXISTS (
+              SELECT 1 FROM user_roles ur
+              JOIN roles ro ON ro.id = ur.role_id
+              WHERE ur.user_id = r.user_id AND ro.code IN ('critic', 'admin')
+          )
+        GROUP BY e.id, e.title, e.poster_url
+        ORDER BY average_critic_score DESC, total_critic_reviews DESC, e.title ASC
+        LIMIT $1
+        """,
+        limit,
+    )
+    results: List[TopRatedByCriticsItem] = []
+    for row in rows:
+        total = int(row["total_critic_reviews"] or 0)
+        fresh = int(_row_get(row, "fresh_reviews", 0))
+        fresh_pct = int(round((fresh / total) * 100)) if total > 0 else 0
+        results.append(
+            TopRatedByCriticsItem(
+                event_id=str(row["event_id"]),
+                event_title=row["event_title"],
+                event_poster=_row_get(row, "event_poster"),
+                average_critic_score=float(row["average_critic_score"] or 0.0),
+                critic_fresh_percentage=fresh_pct,
+                total_critic_reviews=total,
+            )
+        )
+    return results
+
+
+@router.get("/critics/events")
+async def list_events_for_critic_lists(
+    conn: asyncpg.Connection = Depends(get_conn),
+):
+    """Return published events so critics can pick items for ranked lists."""
+    rows = await conn.fetch(
+        """
+        SELECT id, title, poster_url, genre, event_type
+        FROM events
+        WHERE status = 'published'
+        ORDER BY title ASC
+        """
+    )
+    return [
+        {
+            "id": str(r["id"]),
+            "title": r["title"],
+            "poster_url": _row_get(r, "poster_url"),
+            "genre": _row_get(r, "genre"),
+            "event_type": _row_get(r, "event_type"),
+        }
+        for r in rows
+    ]
+
+
+@router.get("/critics/lists", response_model=List[CriticListOut])
+async def get_critic_lists(
+    mine: bool = Query(False),
+    current_user: Optional[dict] = Depends(get_optional_user),
+    conn: asyncpg.Connection = Depends(get_conn),
+):
+    """List published curated critic lists, or the logged-in critic's own lists when `mine=true`."""
+    if mine:
+        if not current_user or not is_approved_critic(current_user):
+            raise HTTPException(status_code=403, detail="Only approved critics can view their private lists")
+        rows = await conn.fetch(
+            """
+            SELECT cl.*, u.name AS author_name, u.publication AS author_publication
+            FROM critic_lists cl
+            JOIN users u ON u.id = cl.user_id
+            WHERE cl.user_id = $1
+            ORDER BY cl.updated_at DESC
+            """,
+            current_user["id"],
+        )
+    else:
+        rows = await conn.fetch(
+            """
+            SELECT cl.*, u.name AS author_name, u.publication AS author_publication
+            FROM critic_lists cl
+            JOIN users u ON u.id = cl.user_id
+            WHERE cl.is_published = true AND u.status = 'active'
+            ORDER BY cl.published_at DESC NULLS LAST, cl.updated_at DESC
+            """
+        )
+
+    out: List[CriticListOut] = []
+    for row in rows:
+        out.append(await _fetch_critic_list_out(conn, row))
+    return out
+
+
+@router.get("/critics/lists/{list_id}", response_model=CriticListOut)
+async def get_critic_list_detail(
+    list_id: uuid_module.UUID,
+    current_user: Optional[dict] = Depends(get_optional_user),
+    conn: asyncpg.Connection = Depends(get_conn),
+):
+    """Get a single ranked list with its ranked items."""
+    row = await conn.fetchrow(
+        """
+        SELECT cl.*, u.name AS author_name, u.publication AS author_publication
+        FROM critic_lists cl
+        JOIN users u ON u.id = cl.user_id
+        WHERE cl.id = $1
+        """,
+        list_id,
+    )
+    if not row:
+        raise HTTPException(status_code=404, detail="Critic list not found")
+
+    if not row["is_published"]:
+        is_owner = current_user is not None and (
+            row["user_id"] == current_user["id"] or "admin" in (current_user.get("roles") or [])
+        )
+        if not is_owner:
+            raise HTTPException(status_code=404, detail="Critic list not found")
+
+    return await _fetch_critic_list_out(conn, row)
+
+
+@router.post("/critics/lists", response_model=CriticListOut, status_code=status.HTTP_201_CREATED)
+async def create_critic_list(
+    body: CriticListCreate,
+    current_user: dict = Depends(get_current_user),
+    conn: asyncpg.Connection = Depends(get_conn),
+):
+    """Create a new ranked list (approved critics only)."""
+    if not is_approved_critic(current_user):
+        raise HTTPException(status_code=403, detail="Only approved critics can create ranked lists")
+
+    title = body.title.strip()
+    if len(title) < 3:
+        raise HTTPException(status_code=400, detail="List title must be at least 3 characters")
+    desc = body.description.strip() if body.description else None
+
+    row = await conn.fetchrow(
+        """
+        INSERT INTO critic_lists (user_id, title, description, is_published)
+        VALUES ($1, $2, $3, false)
+        RETURNING *
+        """,
+        current_user["id"],
+        title,
+        desc or None,
+    )
+    return CriticListOut(
+        id=str(row["id"]),
+        user_id=str(row["user_id"]),
+        title=row["title"],
+        description=_row_get(row, "description"),
+        is_published=bool(row["is_published"]),
+        published_at=_row_get(row, "published_at"),
+        created_at=row["created_at"],
+        updated_at=row["updated_at"],
+        author_name=current_user.get("name"),
+        author_publication=current_user.get("publication"),
+        items=[],
+    )
+
+
+@router.patch("/critics/lists/{list_id}", response_model=CriticListOut)
+async def update_critic_list(
+    list_id: uuid_module.UUID,
+    body: CriticListUpdate,
+    current_user: dict = Depends(get_current_user),
+    conn: asyncpg.Connection = Depends(get_conn),
+):
+    """Update a ranked list's metadata or publish state (owner or admin)."""
+    if not is_approved_critic(current_user):
+        raise HTTPException(status_code=403, detail="Only approved critics can update ranked lists")
+
+    existing = await conn.fetchrow("SELECT * FROM critic_lists WHERE id = $1", list_id)
+    if not existing:
+        raise HTTPException(status_code=404, detail="Critic list not found")
+
+    roles = current_user.get("roles") or []
+    if existing["user_id"] != current_user["id"] and "admin" not in roles:
+        raise HTTPException(status_code=403, detail="Not authorized to update this list")
+
+    new_title = body.title.strip() if body.title is not None else existing["title"]
+    if len(new_title) < 3:
+        raise HTTPException(status_code=400, detail="List title must be at least 3 characters")
+    new_desc = (
+        (body.description.strip() or None)
+        if body.description is not None
+        else _row_get(existing, "description")
+    )
+    new_published = body.is_published if body.is_published is not None else bool(existing["is_published"])
+    new_published_at = _row_get(existing, "published_at")
+    if new_published and not new_published_at:
+        new_published_at = datetime.now(timezone.utc)
+
+    await conn.execute(
+        """
+        UPDATE critic_lists
+        SET title = $1, description = $2, is_published = $3, published_at = $4, updated_at = now()
+        WHERE id = $5
+        """,
+        new_title,
+        new_desc,
+        new_published,
+        new_published_at,
+        list_id,
+    )
+    updated_row = await conn.fetchrow(
+        """
+        SELECT cl.*, u.name AS author_name, u.publication AS author_publication
+        FROM critic_lists cl
+        JOIN users u ON u.id = cl.user_id
+        WHERE cl.id = $1
+        """,
+        list_id,
+    )
+    return await _fetch_critic_list_out(conn, updated_row)
+
+
+@router.delete("/critics/lists/{list_id}")
+async def delete_critic_list(
+    list_id: uuid_module.UUID,
+    current_user: dict = Depends(get_current_user),
+    conn: asyncpg.Connection = Depends(get_conn),
+):
+    """Delete a ranked list (owner or admin)."""
+    if not is_approved_critic(current_user):
+        raise HTTPException(status_code=403, detail="Only approved critics can delete ranked lists")
+
+    existing = await conn.fetchrow("SELECT id, user_id FROM critic_lists WHERE id = $1", list_id)
+    if not existing:
+        raise HTTPException(status_code=404, detail="Critic list not found")
+
+    roles = current_user.get("roles") or []
+    if existing["user_id"] != current_user["id"] and "admin" not in roles:
+        raise HTTPException(status_code=403, detail="Not authorized to delete this list")
+
+    await conn.execute("DELETE FROM critic_lists WHERE id = $1", list_id)
+    return {"deleted": True}
+
+
+@router.put("/critics/lists/{list_id}/items", response_model=CriticListOut)
+async def set_critic_list_items(
+    list_id: uuid_module.UUID,
+    items: List[CriticListItemCreate],
+    current_user: dict = Depends(get_current_user),
+    conn: asyncpg.Connection = Depends(get_conn),
+):
+    """Replace all ranked items in a critic list (owner or admin)."""
+    if not is_approved_critic(current_user):
+        raise HTTPException(status_code=403, detail="Only approved critics can edit ranked lists")
+
+    existing = await conn.fetchrow("SELECT * FROM critic_lists WHERE id = $1", list_id)
+    if not existing:
+        raise HTTPException(status_code=404, detail="Critic list not found")
+
+    roles = current_user.get("roles") or []
+    if existing["user_id"] != current_user["id"] and "admin" not in roles:
+        raise HTTPException(status_code=403, detail="Not authorized to edit this list")
+
+    seen_ranks = set()
+    seen_events = set()
+    for item in items:
+        if item.rank in seen_ranks:
+            raise HTTPException(status_code=400, detail=f"Duplicate rank #{item.rank} in list items")
+        if item.event_id in seen_events:
+            raise HTTPException(status_code=400, detail="Duplicate show/event in list items")
+        seen_ranks.add(item.rank)
+        seen_events.add(item.event_id)
+
+    if seen_events:
+        event_rows = await conn.fetch(
+            "SELECT id FROM events WHERE id = ANY($1)",
+            list(seen_events),
+        )
+        found_ids = {str(er["id"]) for er in event_rows}
+        missing = [str(eid) for eid in seen_events if str(eid) not in found_ids]
+        if missing:
+            raise HTTPException(status_code=404, detail="One or more selected events were not found")
+
+    async with conn.transaction():
+        await conn.execute("DELETE FROM critic_list_items WHERE list_id = $1", list_id)
+        for item in sorted(items, key=lambda x: x.rank):
+            commentary = item.commentary.strip() if item.commentary else None
+            await conn.execute(
+                """
+                INSERT INTO critic_list_items (list_id, event_id, rank, commentary)
+                VALUES ($1, $2, $3, $4)
+                """,
+                list_id,
+                item.event_id,
+                item.rank,
+                commentary or None,
+            )
+        await conn.execute("UPDATE critic_lists SET updated_at = now() WHERE id = $1", list_id)
+
+    updated_row = await conn.fetchrow(
+        """
+        SELECT cl.*, u.name AS author_name, u.publication AS author_publication
+        FROM critic_lists cl
+        JOIN users u ON u.id = cl.user_id
+        WHERE cl.id = $1
+        """,
+        list_id,
+    )
+    return await _fetch_critic_list_out(conn, updated_row)
+
 
 # ─────────────────────────────────────────────────────────────────────────────
 # 2. POST /api/reviews — Submit Review (FR-01, FR-06, FR-12)
@@ -966,7 +1336,7 @@ async def update_review(
         new_published_at = new_scheduled_for
 
     # A new version is recorded only when the text/rating actually changed
-        content_changed = (
+    content_changed = (
         new_rating != float(review["rating"])
         or new_rating_scale != existing_scale
         or new_display_rating != existing_display

@@ -11,8 +11,18 @@ from routers.reviews import (
     get_critic_analytics,
     record_review_view,
     record_review_share,
+    get_top_rated_by_critics,
+    create_critic_list,
+    update_critic_list,
+    set_critic_list_items,
+    get_critic_list_detail,
 )
-from schemas.reviews import CreateReviewRequest
+from schemas.reviews import (
+    CreateReviewRequest,
+    CriticListCreate,
+    CriticListUpdate,
+    CriticListItemCreate,
+)
 
 
 def _user(role="customer", is_verified=False):
@@ -395,3 +405,212 @@ async def test_record_view_and_share_counters():
     share_res = await record_review_share(review_id=rid, conn=conn)
     assert view_res == {"views_count": 11}
     assert share_res == {"shares_count": 4}
+
+
+@pytest.mark.asyncio
+async def test_top_rated_by_critics_returns_ranked_events():
+    conn = _conn()
+    ev1 = uuid.uuid4()
+    ev2 = uuid.uuid4()
+    conn.fetch.return_value = [
+        {
+            "event_id": ev1,
+            "event_title": "Oppenheimer",
+            "event_poster": "https://example.com/opp.jpg",
+            "average_critic_score": 9.4,
+            "total_critic_reviews": 5,
+            "fresh_reviews": 5,
+        },
+        {
+            "event_id": ev2,
+            "event_title": "Past Lives",
+            "event_poster": None,
+            "average_critic_score": 8.8,
+            "total_critic_reviews": 4,
+            "fresh_reviews": 3,
+        },
+    ]
+
+    res = await get_top_rated_by_critics(limit=20, conn=conn)
+    assert len(res) == 2
+    assert res[0].event_title == "Oppenheimer"
+    assert res[0].average_critic_score == 9.4
+    assert res[0].critic_fresh_percentage == 100
+    assert res[1].critic_fresh_percentage == 75
+
+
+@pytest.mark.asyncio
+async def test_create_critic_list_requires_critic_role():
+    conn = _conn()
+    customer = _user("customer")
+    body = CriticListCreate(title="My Top 5 Movies", description="Great picks")
+    with pytest.raises(HTTPException) as exc:
+        await create_critic_list(body=body, current_user=customer, conn=conn)
+    assert exc.value.status_code == 403
+
+
+@pytest.mark.asyncio
+async def test_create_and_publish_critic_list():
+    conn = _conn()
+    critic = _user("critic")
+    list_id = uuid.uuid4()
+    now = datetime.now(timezone.utc)
+
+    conn.fetchrow.return_value = {
+        "id": list_id,
+        "user_id": critic["id"],
+        "title": "Top Sci-Fi 2026",
+        "description": "Essential genre entries.",
+        "is_published": False,
+        "published_at": None,
+        "created_at": now,
+        "updated_at": now,
+    }
+
+    created = await create_critic_list(
+        body=CriticListCreate(title="Top Sci-Fi 2026", description="Essential genre entries."),
+        current_user=critic,
+        conn=conn,
+    )
+    assert created.id == str(list_id)
+    assert created.is_published is False
+    assert created.author_name == critic["name"]
+
+    # Now publish it
+    conn.fetchrow.side_effect = [
+        {
+            "id": list_id,
+            "user_id": critic["id"],
+            "title": "Top Sci-Fi 2026",
+            "description": "Essential genre entries.",
+            "is_published": False,
+            "published_at": None,
+        },
+        {
+            "id": list_id,
+            "user_id": critic["id"],
+            "title": "Top Sci-Fi 2026",
+            "description": "Essential genre entries.",
+            "is_published": True,
+            "published_at": now,
+            "created_at": now,
+            "updated_at": now,
+            "author_name": critic["name"],
+            "author_publication": critic["publication"],
+        },
+    ]
+    conn.fetch.return_value = []
+
+    updated = await update_critic_list(
+        list_id=list_id,
+        body=CriticListUpdate(is_published=True),
+        current_user=critic,
+        conn=conn,
+    )
+    assert updated.is_published is True
+    assert updated.published_at == now
+
+
+@pytest.mark.asyncio
+async def test_set_critic_list_items_rejects_duplicates():
+    conn = _conn()
+    critic = _user("critic")
+    list_id = uuid.uuid4()
+    ev1 = uuid.uuid4()
+    ev2 = uuid.uuid4()
+
+    conn.fetchrow.return_value = {"id": list_id, "user_id": critic["id"]}
+    # Duplicate rank
+    with pytest.raises(HTTPException) as exc:
+        await set_critic_list_items(
+            list_id=list_id,
+            items=[
+                CriticListItemCreate(event_id=ev1, rank=1),
+                CriticListItemCreate(event_id=ev2, rank=1),
+            ],
+            current_user=critic,
+            conn=conn,
+        )
+    assert exc.value.status_code == 400
+    assert "Duplicate rank" in exc.value.detail
+
+    # Duplicate event
+    with pytest.raises(HTTPException) as exc2:
+        await set_critic_list_items(
+            list_id=list_id,
+            items=[
+                CriticListItemCreate(event_id=ev1, rank=1),
+                CriticListItemCreate(event_id=ev1, rank=2),
+            ],
+            current_user=critic,
+            conn=conn,
+        )
+    assert exc2.value.status_code == 400
+    assert "Duplicate show/event" in exc2.value.detail
+
+
+@pytest.mark.asyncio
+async def test_set_critic_list_items_and_private_detail_visibility():
+    conn = _conn()
+    critic = _user("critic")
+    other_user = _user("customer")
+    list_id = uuid.uuid4()
+    ev1 = uuid.uuid4()
+    now = datetime.now(timezone.utc)
+
+    conn.fetchrow.side_effect = [
+        {"id": list_id, "user_id": critic["id"]},
+        {
+            "id": list_id,
+            "user_id": critic["id"],
+            "title": "Hidden Draft List",
+            "description": None,
+            "is_published": False,
+            "published_at": None,
+            "created_at": now,
+            "updated_at": now,
+            "author_name": critic["name"],
+            "author_publication": critic["publication"],
+        },
+    ]
+    conn.fetch.side_effect = [
+        [{"id": ev1}],  # event check
+        [               # _fetch_critic_list_out items query
+            {
+                "id": uuid.uuid4(),
+                "event_id": ev1,
+                "rank": 1,
+                "commentary": "Unmissable.",
+                "event_title": "Dune Part Two",
+                "event_poster": None,
+            }
+        ],
+    ]
+
+    updated = await set_critic_list_items(
+        list_id=list_id,
+        items=[CriticListItemCreate(event_id=ev1, rank=1, commentary="Unmissable.")],
+        current_user=critic,
+        conn=conn,
+    )
+    assert len(updated.items) == 1
+    assert updated.items[0].rank == 1
+    assert updated.items[0].event_title == "Dune Part Two"
+
+    # Non-owner cannot view unpublished draft list
+    conn.fetchrow.side_effect = None
+    conn.fetchrow.return_value = {
+        "id": list_id,
+        "user_id": critic["id"],
+        "title": "Hidden Draft List",
+        "description": None,
+        "is_published": False,
+        "published_at": None,
+        "created_at": now,
+        "updated_at": now,
+        "author_name": critic["name"],
+        "author_publication": critic["publication"],
+    }
+    with pytest.raises(HTTPException) as exc:
+        await get_critic_list_detail(list_id=list_id, current_user=other_user, conn=conn)
+    assert exc.value.status_code == 404

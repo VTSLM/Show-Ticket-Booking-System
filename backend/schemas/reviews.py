@@ -205,3 +205,54 @@ class CriticAnalyticsOut(BaseModel):
     total_comments: int = 0
     average_rating: float = 0.0
     reviews: List[CriticReviewAnalyticsItem] = Field(default_factory=list)
+
+
+# ── FR-23  Critic Ranked Lists ──────────────────────────────────────────────
+
+class CriticListCreate(BaseModel):
+    title: str = Field(min_length=3, max_length=255)
+    description: Optional[str] = Field(None, max_length=2000)
+
+
+class CriticListUpdate(BaseModel):
+    title: Optional[str] = Field(None, min_length=3, max_length=255)
+    description: Optional[str] = Field(None, max_length=2000)
+    is_published: Optional[bool] = None
+
+
+class CriticListItemCreate(BaseModel):
+    event_id: uuid_module.UUID
+    rank: int = Field(ge=1)
+    commentary: Optional[str] = Field(None, max_length=1000)
+
+
+class CriticListItemOut(BaseModel):
+    id: str
+    event_id: str
+    event_title: Optional[str] = None
+    event_poster: Optional[str] = None
+    rank: int
+    commentary: Optional[str] = None
+
+
+class CriticListOut(BaseModel):
+    id: str
+    user_id: str
+    title: str
+    description: Optional[str] = None
+    is_published: bool = False
+    published_at: Optional[datetime] = None
+    created_at: datetime
+    updated_at: datetime
+    author_name: Optional[str] = None
+    author_publication: Optional[str] = None
+    items: List[CriticListItemOut] = Field(default_factory=list)
+
+
+class TopRatedByCriticsItem(BaseModel):
+    event_id: str
+    event_title: str
+    event_poster: Optional[str] = None
+    average_critic_score: float = 0.0
+    critic_fresh_percentage: int = 0
+    total_critic_reviews: int = 0

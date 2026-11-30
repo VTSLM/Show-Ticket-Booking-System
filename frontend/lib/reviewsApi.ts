@@ -116,6 +116,46 @@ export interface CriticAnalytics {
   reviews: CriticReviewAnalyticsItem[];
 }
 
+export interface CriticListItem {
+  id: string;
+  event_id: string;
+  event_title?: string | null;
+  event_poster?: string | null;
+  rank: number;
+  commentary?: string | null;
+}
+
+export interface CriticList {
+  id: string;
+  user_id: string;
+  title: string;
+  description?: string | null;
+  is_published: boolean;
+  published_at?: string | null;
+  created_at: string;
+  updated_at: string;
+  author_name?: string | null;
+  author_publication?: string | null;
+  items: CriticListItem[];
+}
+
+export interface TopRatedByCriticsItem {
+  event_id: string;
+  event_title: string;
+  event_poster?: string | null;
+  average_critic_score: number;
+  critic_fresh_percentage: number;
+  total_critic_reviews: number;
+}
+
+export interface CriticEventOption {
+  id: string;
+  title: string;
+  poster_url?: string | null;
+  genre?: string | null;
+  event_type?: string | null;
+}
+
 export interface Aggregates {
   average_critic_score: number;
   critic_fresh_percentage: number;
@@ -328,6 +368,58 @@ export const reviewsApi = {
 
   recordShare(reviewId: string) {
     return request<{ shares_count: number }>(`/${reviewId}/share`, { method: "POST" });
+  },
+
+  topRatedByCritics(limit = 20) {
+    return request<TopRatedByCriticsItem[]>(`/critics/top-rated?limit=${limit}`);
+  },
+
+  listEventsForLists() {
+    return request<CriticEventOption[]>("/critics/events");
+  },
+
+  criticLists(opts: { mine?: boolean; token?: string | null } = {}) {
+    const qs = opts.mine ? "?mine=true" : "";
+    return request<CriticList[]>(`/critics/lists${qs}`, { token: opts.token });
+  },
+
+  criticList(listId: string, token?: string | null) {
+    return request<CriticList>(`/critics/lists/${listId}`, { token });
+  },
+
+  createCriticList(token: string, body: { title: string; description?: string }) {
+    return request<CriticList>("/critics/lists", { method: "POST", token, body });
+  },
+
+  updateCriticList(
+    token: string,
+    listId: string,
+    body: { title?: string; description?: string; is_published?: boolean }
+  ) {
+    return request<CriticList>(`/critics/lists/${listId}`, {
+      method: "PATCH",
+      token,
+      body,
+    });
+  },
+
+  deleteCriticList(token: string, listId: string) {
+    return request<{ deleted: boolean }>(`/critics/lists/${listId}`, {
+      method: "DELETE",
+      token,
+    });
+  },
+
+  setCriticListItems(
+    token: string,
+    listId: string,
+    items: { event_id: string; rank: number; commentary?: string }[]
+  ) {
+    return request<CriticList>(`/critics/lists/${listId}/items`, {
+      method: "PUT",
+      token,
+      body: items,
+    });
   },
 
   remove(token: string, reviewId: string) {

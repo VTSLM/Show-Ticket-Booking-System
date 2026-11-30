@@ -36,6 +36,9 @@ export default function Navbar() {
         <Link href="/browse" className="transition-colors hover:text-red-300">
           Browse Shows
         </Link>
+        <Link href="/critics/lists" className="transition-colors hover:text-red-300">
+          Critic Lists
+        </Link>
         <Link href="/help" className="transition-colors hover:text-red-300">
           Help
         </Link>
