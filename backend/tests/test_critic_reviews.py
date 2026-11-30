@@ -8,6 +8,9 @@ from fastapi import HTTPException
 from routers.reviews import (
     submit_review,
     get_critic_profile,
+    get_critic_analytics,
+    record_review_view,
+    record_review_share,
 )
 from schemas.reviews import CreateReviewRequest
 
@@ -321,3 +324,74 @@ def test_invalid_rating_for_scale_rejected():
             headline="Too high",
             content="This rating exceeds five stars on the five star scale.",
         )
+
+
+@pytest.mark.asyncio
+async def test_critic_analytics_requires_critic_role():
+    conn = _conn()
+    customer = _user("customer")
+    with pytest.raises(HTTPException) as exc:
+        await get_critic_analytics(current_user=customer, conn=conn)
+    assert exc.value.status_code == 403
+
+
+@pytest.mark.asyncio
+async def test_critic_analytics_aggregates_engagement():
+    conn = _conn()
+    critic = _user("critic")
+    now = datetime.now(timezone.utc)
+    conn.fetch.return_value = [
+        {
+            "id": uuid.uuid4(),
+            "event_id": uuid.uuid4(),
+            "event_title": "Dune Part Two",
+            "headline": "Monumental sci-fi",
+            "rating": 9.0,
+            "rating_scale": "out_of_5",
+            "display_rating": 4.5,
+            "is_draft": False,
+            "scheduled_for": None,
+            "published_at": now,
+            "views_count": 120,
+            "shares_count": 15,
+            "upvotes_count": 34,
+            "comments_count": 8,
+        },
+        {
+            "id": uuid.uuid4(),
+            "event_id": uuid.uuid4(),
+            "event_title": "Upcoming Indie",
+            "headline": "Draft notes",
+            "rating": 7.0,
+            "rating_scale": "out_of_10",
+            "display_rating": 7.0,
+            "is_draft": True,
+            "scheduled_for": None,
+            "published_at": now,
+            "views_count": 0,
+            "shares_count": 0,
+            "upvotes_count": 0,
+            "comments_count": 0,
+        },
+    ]
+
+    res = await get_critic_analytics(current_user=critic, conn=conn)
+    assert res.total_reviews == 2
+    assert res.published_count == 1
+    assert res.draft_count == 1
+    assert res.total_views == 120
+    assert res.total_upvotes == 34
+    assert res.total_shares == 15
+    assert res.total_comments == 8
+    assert res.average_rating == 8.0
+
+
+@pytest.mark.asyncio
+async def test_record_view_and_share_counters():
+    conn = _conn()
+    rid = uuid.uuid4()
+    conn.fetchrow.side_effect = [{"views_count": 11}, {"shares_count": 4}]
+    view_res = await record_review_view(review_id=rid, conn=conn)
+    share_res = await record_review_share(review_id=rid, conn=conn)
+    assert view_res == {"views_count": 11}
+    assert share_res == {"shares_count": 4}

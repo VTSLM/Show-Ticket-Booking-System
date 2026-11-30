@@ -7,7 +7,7 @@ import NotificationBell from "@/components/NotificationBell";
 import { useLocation } from "@/contexts/LocationContext";
 
 export default function Navbar() {
-  const { profile, loading, logout, isManager, isAdmin } = useAuth();
+  const { profile, loading, logout, isManager, isAdmin, isCritic } = useAuth();
   const router = useRouter();
   const { location, openPicker } = useLocation();
 
@@ -56,6 +56,12 @@ export default function Navbar() {
             </Link>
 
             <NotificationBell />
+
+            {isCritic && (
+              <Link href="/critics/dashboard" className="hover:text-red-300">
+                Critic Dashboard
+              </Link>
+            )}
 
             {isManager && !isAdmin && (
               <>

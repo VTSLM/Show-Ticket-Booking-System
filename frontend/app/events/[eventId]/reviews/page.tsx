@@ -286,8 +286,22 @@ function ReviewCard({
     </div>
   );
 
+  const shareReview = async () => {
+    const shareUrl = `${window.location.origin}/events/${review.event_id}/reviews#review-${review.id}`;
+    try {
+      if (navigator.clipboard?.writeText) {
+        await navigator.clipboard.writeText(shareUrl);
+      }
+      const res = await reviewsApi.recordShare(review.id);
+      onChange({ ...review, shares_count: res.shares_count });
+      toast.success("Review link copied");
+    } catch {
+      toast.success("Link ready to share");
+    }
+  };
+
   return (
-    <article className="card">
+    <article id={`review-${review.id}`} className="card">
       <div className="flex items-start justify-between gap-4">
         <div>
           <p className="font-semibold text-white">
@@ -384,7 +398,7 @@ function ReviewCard({
         </div>
       )}
 
-      <div className="mt-4 flex items-center gap-4 border-t border-slate-800 pt-3 text-sm">
+      <div className="mt-4 flex flex-wrap items-center gap-4 border-t border-slate-800 pt-3 text-sm">
         <button
           onClick={upvote}
           className={review.has_upvoted ? "font-semibold text-blue-400" : "text-slate-400 hover:text-white"}
@@ -397,6 +411,16 @@ function ReviewCard({
         >
           💬 Comments ({review.comments_count})
         </button>
+        <button
+          type="button"
+          onClick={shareReview}
+          className="text-slate-400 hover:text-white"
+        >
+          🔗 Share ({review.shares_count ?? 0})
+        </button>
+        <span className="text-xs text-slate-500" title="Total views">
+          👁 {review.views_count ?? 0}
+        </span>
         {!isMine && (
           <button
             onClick={() => {
@@ -581,6 +605,30 @@ export default function EventReviewsPage() {
   useEffect(() => {
     load();
   }, [load]);
+
+  // Record a single view per review per browser session for analytics (FR-24)
+  useEffect(() => {
+    if (!data?.reviews?.length || typeof window === "undefined") return;
+    const key = "tf_viewed_reviews";
+    let seen: string[] = [];
+    try {
+      seen = JSON.parse(sessionStorage.getItem(key) || "[]");
+    } catch {
+      seen = [];
+    }
+    const seenSet = new Set(seen);
+    const unseen = data.reviews.filter((r) => !seenSet.has(r.id));
+    if (unseen.length === 0) return;
+
+    unseen.forEach((r) => seenSet.add(r.id));
+    try {
+      sessionStorage.setItem(key, JSON.stringify(Array.from(seenSet).slice(-200)));
+    } catch {}
+
+    unseen.forEach((r) => {
+      reviewsApi.recordView(r.id).catch(() => {});
+    });
+  }, [data?.reviews]);
 
   // The logged-in user's own review for this event (one review per user)
   const loadMine = useCallback(async () => {

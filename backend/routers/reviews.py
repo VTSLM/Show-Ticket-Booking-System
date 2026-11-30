@@ -29,6 +29,8 @@ from schemas.reviews import (
     MovieAggregatesOut,
     EventReviewsResponse,
     CriticProfileOut,
+    CriticReviewAnalyticsItem,
+    CriticAnalyticsOut,
     normalize_rating,
 )
 
@@ -230,6 +232,7 @@ async def get_event_reviews(
     SELECT r.id, r.event_id, r.user_id, r.rating, r.rating_scale, r.display_rating,
            r.headline, r.content,
            r.sections_json, r.media_url, r.is_spoiler, r.is_draft, r.version,
+           r.views_count, r.shares_count,
            r.published_at, r.updated_at,
            u.name as author_name, u.email as author_email, u.is_verified as author_verified,
            u.publication as author_publication, u.avatar_url as author_avatar, u.bio as author_bio,
@@ -370,7 +373,9 @@ async def get_event_reviews(
             watched_city=r["watched_city"],
             comments_count=len(comments_by_review.get(rid_str, [])),
             comments=comments_by_review.get(rid_str, []),
-            versions_count=r["versions_count"]
+            versions_count=r["versions_count"],
+            views_count=int(_row_get(r, "views_count", 0)),
+            shares_count=int(_row_get(r, "shares_count", 0)),
         )
         reviews_out.append(review_item)
 
@@ -567,6 +572,109 @@ async def get_ai_review_summary(
         "overall_rating": overall_rating,
         **ai,
     }
+
+
+# ─────────────────────────────────────────────────────────────────────────────
+# 1c. GET /api/reviews/critic/analytics — Critic Analytics Dashboard (FR-24)
+# ─────────────────────────────────────────────────────────────────────────────
+@router.get("/critic/analytics", response_model=CriticAnalyticsOut)
+async def get_critic_analytics(
+    current_user: dict = Depends(get_current_user),
+    conn: asyncpg.Connection = Depends(get_conn),
+):
+    """Return views, helpful votes, shares, and comments across the critic's reviews."""
+    if not is_approved_critic(current_user):
+        raise HTTPException(status_code=403, detail="Only approved critics can access critic analytics")
+
+    rows = await conn.fetch(
+        """
+        SELECT r.id, r.event_id, e.title AS event_title, r.headline,
+               r.rating, r.rating_scale, r.display_rating,
+               r.is_draft, r.scheduled_for, r.published_at,
+               r.views_count, r.shares_count,
+               COUNT(DISTINCT up.user_id) AS upvotes_count,
+               COUNT(DISTINCT c.id) AS comments_count
+        FROM reviews r
+        JOIN events e ON e.id = r.event_id
+        LEFT JOIN review_upvotes up ON up.review_id = r.id
+        LEFT JOIN review_comments c ON c.review_id = r.id
+        WHERE r.user_id = $1
+        GROUP BY r.id, e.id
+        ORDER BY r.updated_at DESC
+        """,
+        current_user["id"],
+    )
+
+    now = datetime.now(timezone.utc)
+    items: List[CriticReviewAnalyticsItem] = []
+    published_count = 0
+    draft_count = 0
+    scheduled_count = 0
+    total_views = 0
+    total_upvotes = 0
+    total_shares = 0
+    total_comments = 0
+    ratings: List[float] = []
+
+    for r in rows:
+        sched = r["scheduled_for"]
+        if sched and sched.tzinfo is None:
+            sched = sched.replace(tzinfo=timezone.utc)
+
+        if r["is_draft"]:
+            review_status = "draft"
+            draft_count += 1
+        elif sched and sched > now:
+            review_status = "scheduled"
+            scheduled_count += 1
+        else:
+            review_status = "published"
+            published_count += 1
+
+        views = int(_row_get(r, "views_count", 0))
+        upvotes = int(_row_get(r, "upvotes_count", 0))
+        shares = int(_row_get(r, "shares_count", 0))
+        comments = int(_row_get(r, "comments_count", 0))
+        rating_val = float(r["rating"])
+
+        total_views += views
+        total_upvotes += upvotes
+        total_shares += shares
+        total_comments += comments
+        ratings.append(rating_val)
+
+        items.append(
+            CriticReviewAnalyticsItem(
+                id=str(r["id"]),
+                event_id=str(r["event_id"]),
+                event_title=r["event_title"],
+                headline=r["headline"],
+                rating=rating_val,
+                rating_scale=_row_get(r, "rating_scale", "out_of_10"),
+                display_rating=float(_row_get(r, "display_rating", rating_val)),
+                status=review_status,
+                published_at=r["published_at"],
+                scheduled_for=r["scheduled_for"],
+                views_count=views,
+                upvotes_count=upvotes,
+                shares_count=shares,
+                comments_count=comments,
+            )
+        )
+
+    avg_rating = round(sum(ratings) / len(ratings), 1) if ratings else 0.0
+    return CriticAnalyticsOut(
+        total_reviews=len(items),
+        published_count=published_count,
+        draft_count=draft_count,
+        scheduled_count=scheduled_count,
+        total_views=total_views,
+        total_upvotes=total_upvotes,
+        total_shares=total_shares,
+        total_comments=total_comments,
+        average_rating=avg_rating,
+        reviews=items,
+    )
 
 # ─────────────────────────────────────────────────────────────────────────────
 # 2. POST /api/reviews — Submit Review (FR-01, FR-06, FR-12)
@@ -925,7 +1033,9 @@ async def update_review(
         has_upvoted=False,
         comments_count=0,
         comments=[],
-        versions_count=new_version
+        versions_count=new_version,
+        views_count=int(_row_get(row, "views_count", 0)),
+        shares_count=int(_row_get(row, "shares_count", 0)),
     )
 
 
@@ -1030,6 +1140,46 @@ async def toggle_upvote(
 
     count = await conn.fetchval("SELECT COUNT(*) FROM review_upvotes WHERE review_id=$1", review_id)
     return {"upvoted": upvoted, "upvotes_count": count}
+
+
+@router.post("/{review_id}/view")
+async def record_review_view(
+    review_id: uuid_module.UUID,
+    conn: asyncpg.Connection = Depends(get_conn),
+):
+    """Increment the view counter for a public review (FR-24)."""
+    row = await conn.fetchrow(
+        f"""
+        UPDATE reviews r
+        SET views_count = views_count + 1
+        WHERE r.id = $1 AND {PUBLIC_REVIEW_SQL}
+        RETURNING r.views_count
+        """,
+        review_id,
+    )
+    if not row:
+        raise HTTPException(status_code=404, detail="Review not found")
+    return {"views_count": int(row["views_count"])}
+
+
+@router.post("/{review_id}/share")
+async def record_review_share(
+    review_id: uuid_module.UUID,
+    conn: asyncpg.Connection = Depends(get_conn),
+):
+    """Increment the share counter for a public review (FR-24)."""
+    row = await conn.fetchrow(
+        f"""
+        UPDATE reviews r
+        SET shares_count = shares_count + 1
+        WHERE r.id = $1 AND {PUBLIC_REVIEW_SQL}
+        RETURNING r.shares_count
+        """,
+        review_id,
+    )
+    if not row:
+        raise HTTPException(status_code=404, detail="Review not found")
+    return {"shares_count": int(row["shares_count"])}
 
 
 # ─────────────────────────────────────────────────────────────────────────────

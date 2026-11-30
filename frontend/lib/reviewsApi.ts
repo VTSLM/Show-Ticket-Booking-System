@@ -81,7 +81,39 @@ export interface Review {
   comments_count: number;
   comments: ReviewComment[];
   versions_count: number;
+  views_count?: number;
+  shares_count?: number;
   scheduled_for?: string | null;
+}
+
+export interface CriticReviewAnalyticsItem {
+  id: string;
+  event_id: string;
+  event_title: string;
+  headline: string;
+  rating: number;
+  rating_scale: RatingScale;
+  display_rating: number;
+  status: "published" | "draft" | "scheduled";
+  published_at: string;
+  scheduled_for?: string | null;
+  views_count: number;
+  upvotes_count: number;
+  shares_count: number;
+  comments_count: number;
+}
+
+export interface CriticAnalytics {
+  total_reviews: number;
+  published_count: number;
+  draft_count: number;
+  scheduled_count: number;
+  total_views: number;
+  total_upvotes: number;
+  total_shares: number;
+  total_comments: number;
+  average_rating: number;
+  reviews: CriticReviewAnalyticsItem[];
 }
 
 export interface Aggregates {
@@ -284,6 +316,18 @@ export const reviewsApi = {
 
   criticProfile(criticId: string) {
     return request<CriticProfile>(`/critics/${criticId}`);
+  },
+
+  criticAnalytics(token: string) {
+    return request<CriticAnalytics>("/critic/analytics", { token });
+  },
+
+  recordView(reviewId: string) {
+    return request<{ views_count: number }>(`/${reviewId}/view`, { method: "POST" });
+  },
+
+  recordShare(reviewId: string) {
+    return request<{ shares_count: number }>(`/${reviewId}/share`, { method: "POST" });
   },
 
   remove(token: string, reviewId: string) {

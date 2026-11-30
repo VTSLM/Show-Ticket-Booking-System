@@ -144,6 +144,8 @@ class ReviewOut(ReviewBase):
     comments_count: int = 0
     comments: List[CommentOut] = Field(default_factory=list)
     versions_count: int = 0
+    views_count: int = 0
+    shares_count: int = 0
 
 
 class MovieAggregatesOut(BaseModel):
@@ -173,3 +175,33 @@ class CriticProfileOut(BaseModel):
     fresh_percentage: int = 0
     rating_history: Dict[str, int] = Field(default_factory=dict)
     reviews: List[dict] = Field(default_factory=list)
+
+
+class CriticReviewAnalyticsItem(BaseModel):
+    id: str
+    event_id: str
+    event_title: str
+    headline: str
+    rating: float
+    rating_scale: RatingScale = "out_of_10"
+    display_rating: float
+    status: Literal["published", "draft", "scheduled"]
+    published_at: datetime
+    scheduled_for: Optional[datetime] = None
+    views_count: int = 0
+    upvotes_count: int = 0
+    shares_count: int = 0
+    comments_count: int = 0
+
+
+class CriticAnalyticsOut(BaseModel):
+    total_reviews: int = 0
+    published_count: int = 0
+    draft_count: int = 0
+    scheduled_count: int = 0
+    total_views: int = 0
+    total_upvotes: int = 0
+    total_shares: int = 0
+    total_comments: int = 0
+    average_rating: float = 0.0
+    reviews: List[CriticReviewAnalyticsItem] = Field(default_factory=list)
