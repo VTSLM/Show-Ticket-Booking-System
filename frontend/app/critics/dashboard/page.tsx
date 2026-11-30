@@ -4,6 +4,7 @@ import { useEffect, useState } from "react";
 import Link from "next/link";
 import { useAuth } from "@/contexts/AuthContext";
 import { CriticAnalytics, formatCriticRating, reviewsApi } from "@/lib/reviewsApi";
+import { profileApi, TwoFAStatus } from "@/lib/profileApi";
 
 const fmtDate = (d: string) =>
   new Date(d).toLocaleDateString("en-IN", { dateStyle: "medium" });
@@ -17,6 +18,7 @@ const STATUS_BADGE: Record<string, string> = {
 export default function CriticDashboardPage() {
   const { user, profile, isCritic, loading: authLoading } = useAuth();
   const [data, setData] = useState<CriticAnalytics | null>(null);
+  const [twofa, setTwofa] = useState<TwoFAStatus | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [statusFilter, setStatusFilter] = useState<"all" | "published" | "draft" | "scheduled">("all");
@@ -32,10 +34,16 @@ export default function CriticDashboardPage() {
     setError(null);
     user
       .getIdToken()
-      .then((token: string) => reviewsApi.criticAnalytics(token))
-      .then((res: CriticAnalytics) => {
+      .then((token: string) =>
+        Promise.all([
+          reviewsApi.criticAnalytics(token),
+          profileApi.twofaStatus().catch(() => null),
+        ])
+      )
+      .then(([res, twofaRes]: [CriticAnalytics, TwoFAStatus | null]) => {
         if (active) {
           setData(res);
+          setTwofa(twofaRes);
         }
       })
       .catch((err: any) => {
@@ -95,6 +103,34 @@ export default function CriticDashboardPage() {
           </Link>
         </div>
       </div>
+
+      {twofa && !twofa.is_2fa_enabled && (
+        <div className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-amber-500/40 bg-amber-950/25 p-4 text-sm text-amber-200">
+          <div>
+            <p className="font-semibold">Protect your critic account with Email OTP 2FA</p>
+            <p className="text-xs text-amber-300/80">
+              Enable two-factor authentication via email OTP so review and list publishing stays verified.
+            </p>
+          </div>
+          <Link href="/profile#twofa" className="btn-secondary text-xs">
+            Enable 2FA →
+          </Link>
+        </div>
+      )}
+
+      {twofa && twofa.is_2fa_enabled && !twofa.session_verified && (
+        <div className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-blue-500/40 bg-blue-950/25 p-4 text-sm text-blue-200">
+          <div>
+            <p className="font-semibold">Email OTP verification required to publish</p>
+            <p className="text-xs text-blue-300/80">
+              2FA is active on your account. Verify your session with a 6-digit email code before publishing reviews or lists.
+            </p>
+          </div>
+          <Link href="/profile#twofa" className="btn-primary text-xs">
+            Verify OTP →
+          </Link>
+        </div>
+      )}
 
       {error && (
         <div className="rounded-lg border border-red-500/40 bg-red-950/30 p-4 text-sm text-red-300">

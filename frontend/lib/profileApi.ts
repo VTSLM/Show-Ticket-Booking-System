@@ -25,10 +25,35 @@ export interface ProfileUpdate {
   bio?: string;
 }
 
+export type TwoFAPurpose =
+  | "critic_2fa_enable"
+  | "critic_2fa_disable"
+  | "critic_2fa_challenge";
+
+export interface TwoFAStatus {
+  is_2fa_enabled: boolean;
+  twofa_verified_at: string | null;
+  session_verified: boolean;
+  is_critic: boolean;
+}
+
 export const profileApi = {
   get: () => api.get<MyProfile>("/api/profile"),
   update: (body: ProfileUpdate) => api.patch<MyProfile>("/api/profile", body),
   removePhoto: () => api.delete<MyProfile>("/api/profile/photo"),
+  twofaStatus: () => api.get<TwoFAStatus>("/api/profile/2fa/status"),
+  requestTwofaOtp: (purpose: TwoFAPurpose) =>
+    api.post<{ sent: boolean; email: string; expires_in_minutes: number }>(
+      "/api/profile/2fa/request-otp",
+      { purpose }
+    ),
+  verifyTwofaOtp: (code: string, purpose: TwoFAPurpose) =>
+    api.post<{
+      verified: boolean;
+      is_2fa_enabled: boolean;
+      twofa_verified_at: string | null;
+      session_verified: boolean;
+    }>("/api/profile/2fa/verify", { code, purpose }),
 
   // Multipart upload (the shared api helper always sends JSON)
   uploadPhoto: async (file: File): Promise<MyProfile> => {

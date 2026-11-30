@@ -30,6 +30,7 @@ async def get_current_user(
         """
         SELECT u.id, u.firebase_uid, u.name, u.email, u.phone, u.birthdate, u.status,
                u.is_verified, u.publication, u.avatar_url, u.bio,
+               u.is_2fa_enabled, u.twofa_verified_at,
                array_agg(r.code) FILTER (WHERE r.code IS NOT NULL) AS roles
         FROM users u
         LEFT JOIN user_roles ur ON ur.user_id = u.id

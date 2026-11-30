@@ -18,6 +18,7 @@ from database import get_conn
 from dependencies import get_current_user
 from firebase_admin_setup import is_email_verified, verify_firebase_token
 from services.ai_review_summary_service import generate_summary
+from services.otp_email_service import require_critic_2fa_verified
 from schemas.reviews import (
     CreateReviewRequest,
     UpdateReviewRequest,
@@ -929,6 +930,8 @@ async def update_critic_list(
         else _row_get(existing, "description")
     )
     new_published = body.is_published if body.is_published is not None else bool(existing["is_published"])
+    if new_published:
+        require_critic_2fa_verified(current_user)
     new_published_at = _row_get(existing, "published_at")
     if new_published and not new_published_at:
         new_published_at = datetime.now(timezone.utc)
@@ -1101,6 +1104,8 @@ async def submit_review(
                 status_code=400,
                 detail="Media attachment must be a valid URL starting with http:// or https://"
             )
+        if not body.is_draft:
+            require_critic_2fa_verified(current_user)
 
     sections_json_str = json.dumps(body.sections) if body.sections else None
 
@@ -1334,6 +1339,9 @@ async def update_review(
         new_is_draft = False
         new_scheduled_for = validate_schedule(body.scheduled_for)
         new_published_at = new_scheduled_for
+
+    if user_critic and not new_is_draft:
+        require_critic_2fa_verified(current_user)
 
     # A new version is recorded only when the text/rating actually changed
     content_changed = (
