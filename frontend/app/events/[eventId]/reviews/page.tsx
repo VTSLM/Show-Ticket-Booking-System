@@ -97,6 +97,12 @@ const countWords = (text: string, secs?: Record<string, string>) => {
   return count;
 };
 
+const formatReadingTime = (words: number) => {
+  if (words <= 0) return "0 min read";
+  if (words < 100) return "< 1 min read";
+  return `~${Math.ceil(words / 200)} min read`;
+};
+
 function ScoreCard({
   label,
   score,
@@ -1063,21 +1069,30 @@ export default function EventReviewsPage() {
             onChange={(e) => setForm({ ...form, content: e.target.value })}
           />
 
-          {isCritic && (
-            <div className="text-right text-xs text-slate-400">
-              Total words:{" "}
-              <span
-                className={
-                  countWords(form.content, form.sections) < 10 || countWords(form.content, form.sections) > 1000
-                    ? "font-semibold text-amber-400"
-                    : "font-semibold text-emerald-400"
-                }
-              >
-                {countWords(form.content, form.sections)}
-              </span>{" "}
-              (10–1000 words required for critics)
-            </div>
-          )}
+          {isCritic && (() => {
+            const totalWords = countWords(form.content, form.sections);
+            return (
+              <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-slate-400">
+                <span>
+                  Estimated reading time:{" "}
+                  <span className="font-semibold text-blue-300">{formatReadingTime(totalWords)}</span>
+                </span>
+                <span>
+                  Total words:{" "}
+                  <span
+                    className={
+                      totalWords < 10 || totalWords > 1000
+                        ? "font-semibold text-amber-400"
+                        : "font-semibold text-emerald-400"
+                    }
+                  >
+                    {totalWords}
+                  </span>{" "}
+                  (10–1000 words required for critics)
+                </span>
+              </div>
+            );
+          })()}
 
           {isCritic && (
             <div className="space-y-3 rounded-lg border border-slate-800 bg-slate-900/60 p-3">
