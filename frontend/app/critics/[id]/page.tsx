@@ -3,7 +3,7 @@
 import { useEffect, useState } from "react";
 import Link from "next/link";
 import { useParams } from "next/navigation";
-import { CriticProfile, reviewsApi } from "@/lib/reviewsApi";
+import { CriticProfile, formatCriticRating, reviewsApi } from "@/lib/reviewsApi";
 
 const fmtDate = (d: string) =>
   new Date(d).toLocaleDateString("en-IN", { dateStyle: "medium" });
@@ -144,9 +144,17 @@ export default function CriticProfilePage() {
                   )}
                   <p className="text-xs text-slate-500">{fmtDate(rev.published_at)}</p>
                 </div>
-                <div className="shrink-0 rounded-xl border border-blue-500/40 bg-blue-950/40 px-3 py-1 text-lg font-bold text-blue-400">
-                  {rev.rating.toFixed(1)}/10
-                </div>
+                {(() => {
+                  const fmt = formatCriticRating(rev.rating, rev.rating_scale, rev.display_rating);
+                  return (
+                    <div className="shrink-0 rounded-xl border border-blue-500/40 bg-blue-950/40 px-3 py-1 text-right">
+                      <div className="text-lg font-bold text-blue-400">{fmt.primary}</div>
+                      {fmt.normalized && (
+                        <div className="text-[11px] text-slate-400">{fmt.normalized}</div>
+                      )}
+                    </div>
+                  );
+                })()}
               </div>
 
               <h3 className="font-semibold text-slate-200">{rev.headline}</h3>

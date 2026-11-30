@@ -1,10 +1,33 @@
 """
 TicketFlow — Pydantic Schemas for Critics & Reviews Module
 """
-from typing import Optional, List, Dict
+from typing import Optional, List, Dict, Literal
 from datetime import datetime
-from pydantic import BaseModel, Field, field_validator
+from pydantic import BaseModel, Field, field_validator, model_validator
 import uuid as uuid_module
+
+
+RatingScale = Literal["out_of_5", "out_of_10", "percentage"]
+
+
+def normalize_rating(scale: RatingScale, value: float) -> tuple[float, float]:
+    """Validate `value` against `scale` and return `(normalized_10, display_rating)`."""
+    if scale == "out_of_5":
+        if value < 0.5 or value > 5.0:
+            raise ValueError("Rating for 'out_of_5' scale must be between 0.5 and 5.0")
+        display = round(float(value), 1)
+        normalized = max(1.0, min(10.0, round(display * 2.0, 1)))
+        return normalized, display
+    if scale == "percentage":
+        if value < 0.0 or value > 100.0:
+            raise ValueError("Rating for 'percentage' scale must be between 0 and 100")
+        display = round(float(value), 1)
+        normalized = max(1.0, min(10.0, round(display / 10.0, 1)))
+        return normalized, display
+    if value < 1.0 or value > 10.0:
+        raise ValueError("Rating for 'out_of_10' scale must be between 1.0 and 10.0")
+    display = round(float(value), 1)
+    return display, display
 
 
 class ReviewAuthor(BaseModel):
@@ -50,6 +73,8 @@ class ReviewVersionOut(BaseModel):
     review_id: str
     version_number: int
     rating: float
+    rating_scale: RatingScale = "out_of_10"
+    display_rating: Optional[float] = None
     headline: str
     content: str
     sections_json: Optional[Dict[str, str]] = None
@@ -59,7 +84,9 @@ class ReviewVersionOut(BaseModel):
 
 
 class ReviewBase(BaseModel):
-    rating: float = Field(ge=1.0, le=10.0, description="Score on 1.0 to 10.0 scale")
+    rating: Optional[float] = Field(default=None, description="Normalized score on 1.0 to 10.0 scale")
+    rating_scale: RatingScale = Field(default="out_of_10", description="Critic rating scale format (FR-08)")
+    display_rating: Optional[float] = Field(default=None, description="Score in the chosen rating_scale")
     headline: str = Field(min_length=3, max_length=255, description="One-line summary or verdict (FR-11)")
     content: str = Field(min_length=10, description="Full critique body")
     sections: Optional[Dict[str, str]] = None  # Story, Direction, Performances, etc. (FR-09)
@@ -68,13 +95,25 @@ class ReviewBase(BaseModel):
     is_draft: bool = False                     # Draft state (FR-02)
     scheduled_for: Optional[datetime] = None   # Scheduled publish date (FR-03)
 
+    @model_validator(mode="after")
+    def validate_and_normalize_rating(self):
+        raw = self.display_rating if self.display_rating is not None else self.rating
+        if raw is None:
+            raise ValueError("rating or display_rating is required")
+        normalized, display = normalize_rating(self.rating_scale, float(raw))
+        self.rating = normalized
+        self.display_rating = display
+        return self
+
 
 class CreateReviewRequest(ReviewBase):
     event_id: uuid_module.UUID
 
 
 class UpdateReviewRequest(BaseModel):
-    rating: Optional[float] = Field(None, ge=1.0, le=10.0)
+    rating: Optional[float] = None
+    rating_scale: Optional[RatingScale] = None
+    display_rating: Optional[float] = None
     headline: Optional[str] = Field(None, min_length=3, max_length=255)
     content: Optional[str] = Field(None, min_length=10)
     sections: Optional[Dict[str, str]] = None
@@ -87,6 +126,7 @@ class UpdateReviewRequest(BaseModel):
 
 
 class ReviewOut(ReviewBase):
+    rating: float
     id: str
     event_id: str
     user_id: str

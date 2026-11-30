@@ -2,6 +2,33 @@ import { friendlyApiMessage, friendlyNetworkMessage } from "./errorMessages";
 
 const API_URL = process.env.NEXT_PUBLIC_API_URL || "http://localhost:8000";
 
+export type RatingScale = "out_of_5" | "out_of_10" | "percentage";
+
+export function formatCriticRating(
+  rating: number,
+  scale?: RatingScale | null,
+  displayRating?: number | null
+): { primary: string; normalized: string | null } {
+  const effectiveScale = scale || "out_of_10";
+  const raw = displayRating ?? rating;
+  if (effectiveScale === "out_of_5") {
+    return {
+      primary: `${Number(raw).toFixed(1)}/5`,
+      normalized: `${rating.toFixed(1)}/10`,
+    };
+  }
+  if (effectiveScale === "percentage") {
+    return {
+      primary: `${Math.round(Number(raw))}%`,
+      normalized: `${rating.toFixed(1)}/10`,
+    };
+  }
+  return {
+    primary: `${rating.toFixed(1)}/10`,
+    normalized: null,
+  };
+}
+
 export interface ReviewAuthor {
   id: string;
   name: string;
@@ -32,6 +59,8 @@ export interface Review {
   event_id: string;
   user_id: string;
   rating: number;
+  rating_scale?: RatingScale;
+  display_rating?: number;
   headline: string;
   content: string;
   sections?: Record<string, string> | null;
@@ -105,6 +134,8 @@ export interface CriticProfile {
     event_poster?: string | null;
     event_genre?: string | null;
     rating: number;
+    rating_scale?: RatingScale;
+    display_rating?: number;
     headline: string;
     content: string;
     sections?: Record<string, string> | null;
@@ -118,6 +149,8 @@ export interface CriticProfile {
 export interface MyReview {
   id: string;
   rating: number;
+  rating_scale?: RatingScale;
+  display_rating?: number;
   headline: string;
   content: string;
   sections?: Record<string, string> | null;
@@ -214,7 +247,9 @@ export const reviewsApi = {
     token: string,
     body: {
       event_id: string;
-      rating: number;
+      rating?: number;
+      rating_scale?: RatingScale;
+      display_rating?: number;
       headline: string;
       content: string;
       sections?: Record<string, string> | null;
@@ -232,6 +267,8 @@ export const reviewsApi = {
     reviewId: string,
     body: {
       rating?: number;
+      rating_scale?: RatingScale;
+      display_rating?: number;
       headline?: string;
       content?: string;
       sections?: Record<string, string> | null;

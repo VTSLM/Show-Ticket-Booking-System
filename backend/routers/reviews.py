@@ -29,6 +29,7 @@ from schemas.reviews import (
     MovieAggregatesOut,
     EventReviewsResponse,
     CriticProfileOut,
+    normalize_rating,
 )
 
 router = APIRouter(prefix="/api/reviews", tags=["reviews"])
@@ -37,6 +38,14 @@ optional_security = HTTPBearer(auto_error=False)
 
 CRITIC_MIN_WORDS = int(os.getenv("CRITIC_MIN_WORDS", "10"))
 CRITIC_MAX_WORDS = int(os.getenv("CRITIC_MAX_WORDS", "1000"))
+
+
+def _row_get(row, key: str, default=None):
+    try:
+        val = row[key]
+        return default if val is None else val
+    except (KeyError, IndexError, TypeError):
+        return default
 
 
 def is_approved_critic(user: Optional[dict]) -> bool:
@@ -218,7 +227,8 @@ async def get_event_reviews(
 
     # Query with aggregated counts
     sql = f"""
-    SELECT r.id, r.event_id, r.user_id, r.rating, r.headline, r.content,
+    SELECT r.id, r.event_id, r.user_id, r.rating, r.rating_scale, r.display_rating,
+           r.headline, r.content,
            r.sections_json, r.media_url, r.is_spoiler, r.is_draft, r.version,
            r.published_at, r.updated_at,
            u.name as author_name, u.email as author_email, u.is_verified as author_verified,
@@ -339,6 +349,8 @@ async def get_event_reviews(
             event_id=str(r["event_id"]),
             user_id=str(r["user_id"]),
             rating=float(r["rating"]),
+            rating_scale=_row_get(r, "rating_scale", "out_of_10"),
+            display_rating=float(_row_get(r, "display_rating", r["rating"])),
             headline=r["headline"],
             content=r["content"],
             sections=sections_dict,
@@ -380,7 +392,8 @@ async def get_my_review(
 ):
     row = await conn.fetchrow(
         """
-        SELECT id, rating, headline, content, is_spoiler, is_draft, version, scheduled_for,
+        SELECT id, rating, rating_scale, display_rating, headline, content, sections_json, media_url,
+               is_spoiler, is_draft, version, scheduled_for,
                (is_draft = false AND scheduled_for IS NOT NULL AND scheduled_for > now()) AS is_scheduled
         FROM reviews WHERE event_id=$1 AND user_id=$2
         """,
@@ -388,11 +401,21 @@ async def get_my_review(
     )
     if not row:
         return {"review": None}
+    sections_dict = None
+    if row["sections_json"]:
+        try:
+            sections_dict = json.loads(row["sections_json"]) if isinstance(row["sections_json"], str) else row["sections_json"]
+        except Exception:
+            sections_dict = None
     return {"review": {
         "id": str(row["id"]),
         "rating": float(row["rating"]),
+        "rating_scale": _row_get(row, "rating_scale", "out_of_10"),
+        "display_rating": float(_row_get(row, "display_rating", row["rating"])),
         "headline": row["headline"],
         "content": row["content"],
+        "sections": sections_dict,
+        "media_url": row["media_url"],
         "is_spoiler": row["is_spoiler"],
         "is_draft": row["is_draft"],
         "version": row["version"],
@@ -562,6 +585,11 @@ async def submit_review(
     user_critic = is_approved_critic(current_user)
 
     if not user_critic:
+        if body.rating_scale != "out_of_10":
+            raise HTTPException(
+                status_code=403,
+                detail="Only approved critics can choose a custom rating scale."
+            )
         if body.sections:
             raise HTTPException(
                 status_code=403,
@@ -622,21 +650,23 @@ async def submit_review(
             # Create brand new review
             row = await conn.fetchrow(
                 """
-                INSERT INTO reviews (event_id, user_id, rating, headline, content, sections_json, media_url, is_spoiler, is_draft, scheduled_for, published_at, version)
-                VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, COALESCE($10, now()), 1)
+                INSERT INTO reviews (event_id, user_id, rating, rating_scale, display_rating, headline, content, sections_json, media_url, is_spoiler, is_draft, scheduled_for, published_at, version)
+                VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, COALESCE($12, now()), 1)
                 RETURNING *
                 """,
-                body.event_id, user_id, body.rating, body.headline, body.content,
-                sections_json_str, body.media_url, body.is_spoiler, body.is_draft, scheduled_for
+                body.event_id, user_id, body.rating, body.rating_scale, body.display_rating,
+                body.headline, body.content, sections_json_str, body.media_url,
+                body.is_spoiler, body.is_draft, scheduled_for
             )
 
             # Record initial version 1
             await conn.execute(
                 """
-                INSERT INTO review_versions (review_id, version_number, rating, headline, content, sections_json, is_spoiler, change_summary)
-                VALUES ($1, 1, $2, $3, $4, $5, $6, 'Initial critique submission')
+                INSERT INTO review_versions (review_id, version_number, rating, rating_scale, display_rating, headline, content, sections_json, is_spoiler, change_summary)
+                VALUES ($1, 1, $2, $3, $4, $5, $6, $7, $8, 'Initial critique submission')
                 """,
-                row["id"], body.rating, body.headline, body.content, sections_json_str, body.is_spoiler
+                row["id"], body.rating, body.rating_scale, body.display_rating,
+                body.headline, body.content, sections_json_str, body.is_spoiler
             )
 
     except asyncpg.UniqueViolationError:
@@ -663,6 +693,8 @@ async def submit_review(
         event_id=str(row["event_id"]),
         user_id=str(user_id),
         rating=float(row["rating"]),
+        rating_scale=_row_get(row, "rating_scale", body.rating_scale),
+        display_rating=float(_row_get(row, "display_rating", body.display_rating)),
         headline=row["headline"],
         content=row["content"],
         sections=body.sections,
@@ -709,6 +741,11 @@ async def update_review(
 
     user_critic = is_approved_critic(current_user)
     if not user_critic:
+        if body.rating_scale is not None and body.rating_scale != "out_of_10":
+            raise HTTPException(
+                status_code=403,
+                detail="Only approved critics can choose a custom rating scale."
+            )
         if body.sections is not None:
             raise HTTPException(
                 status_code=403,
@@ -725,7 +762,35 @@ async def update_review(
                 detail="Only approved critics can schedule reviews for future publishing."
             )
 
-    new_rating = body.rating if body.rating is not None else float(review["rating"])
+    existing_scale = _row_get(review, "rating_scale", "out_of_10")
+    existing_display = float(_row_get(review, "display_rating", review["rating"]))
+    new_rating_scale = body.rating_scale if body.rating_scale is not None else existing_scale
+
+    if body.display_rating is not None or body.rating is not None or (
+        body.rating_scale is not None and body.rating_scale != existing_scale
+    ):
+        raw_rating = (
+            body.display_rating
+            if body.display_rating is not None
+            else (
+                body.rating
+                if body.rating is not None
+                else (existing_display if new_rating_scale == existing_scale else None)
+            )
+        )
+        if raw_rating is None:
+            raise HTTPException(
+                status_code=400,
+                detail="Provide display_rating or rating when changing rating_scale."
+            )
+        try:
+            new_rating, new_display_rating = normalize_rating(new_rating_scale, float(raw_rating))
+        except ValueError as exc:
+            raise HTTPException(status_code=400, detail=str(exc))
+    else:
+        new_rating = float(review["rating"])
+        new_display_rating = existing_display
+
     new_headline = body.headline if body.headline is not None else review["headline"]
     new_content = body.content if body.content is not None else review["content"]
     new_sections_json = json.dumps(body.sections) if body.sections is not None else review["sections_json"]
@@ -795,6 +860,8 @@ async def update_review(
     # A new version is recorded only when the text/rating actually changed
         content_changed = (
         new_rating != float(review["rating"])
+        or new_rating_scale != existing_scale
+        or new_display_rating != existing_display
         or new_headline != review["headline"]
         or new_content != review["content"]
         or new_sections_json != review["sections_json"]
@@ -807,22 +874,22 @@ async def update_review(
         # Record historical version in review_versions (FR-28, NFR-16)
         await conn.execute(
             """
-            INSERT INTO review_versions (review_id, version_number, rating, headline, content, sections_json, is_spoiler, change_summary)
-            VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
+            INSERT INTO review_versions (review_id, version_number, rating, rating_scale, display_rating, headline, content, sections_json, is_spoiler, change_summary)
+            VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)
             """,
-            review_id, new_version, new_rating, new_headline, new_content, new_sections_json, new_spoiler,
+            review_id, new_version, new_rating, new_rating_scale, new_display_rating, new_headline, new_content, new_sections_json, new_spoiler,
             body.change_summary or f"Updated on {datetime.utcnow().strftime('%b %d, %Y')}"
         )
 
     row = await conn.fetchrow(
         """
         UPDATE reviews
-        SET rating=$1, headline=$2, content=$3, sections_json=$4, is_spoiler=$5, version=$6,
-            is_draft=$7, scheduled_for=$8, published_at=$9, media_url=$10, updated_at=now()
-        WHERE id=$11
+        SET rating=$1, rating_scale=$2, display_rating=$3, headline=$4, content=$5, sections_json=$6, is_spoiler=$7, version=$8,
+            is_draft=$9, scheduled_for=$10, published_at=$11, media_url=$12, updated_at=now()
+        WHERE id=$13
         RETURNING *
         """,
-        new_rating, new_headline, new_content, new_sections_json, new_spoiler, new_version,
+        new_rating, new_rating_scale, new_display_rating, new_headline, new_content, new_sections_json, new_spoiler, new_version,
         new_is_draft, new_scheduled_for, new_published_at, new_media_url, review_id
     )
 
@@ -841,6 +908,8 @@ async def update_review(
         event_id=str(row["event_id"]),
         user_id=str(user_id),
         rating=float(row["rating"]),
+        rating_scale=_row_get(row, "rating_scale", new_rating_scale),
+        display_rating=float(_row_get(row, "display_rating", new_display_rating)),
         headline=row["headline"],
         content=row["content"],
         sections=body.sections,
@@ -889,7 +958,7 @@ async def delete_review(
         # Snapshot everything before the CASCADE wipes it
         versions = await conn.fetch(
             """
-            SELECT version_number, rating, headline, content, sections_json,
+            SELECT version_number, rating, rating_scale, display_rating, headline, content, sections_json,
                    is_spoiler, change_summary, created_at
             FROM review_versions WHERE review_id=$1 ORDER BY version_number
             """,
@@ -909,12 +978,14 @@ async def delete_review(
         await conn.execute(
             """
             INSERT INTO review_deletions
-                (review_id, event_id, user_id, rating, headline, content, sections_json,
+                (review_id, event_id, user_id, rating, rating_scale, display_rating, headline, content, sections_json,
                  media_url, is_spoiler, version, published_at, last_updated_at,
                  versions_snapshot, comments_snapshot, upvotes_count, deleted_by)
-            VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16)
+            VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18)
             """,
             review["id"], review["event_id"], review["user_id"], review["rating"],
+            _row_get(review, "rating_scale", "out_of_10"),
+            _row_get(review, "display_rating", review["rating"]),
             review["headline"], review["content"], review["sections_json"],
             review["media_url"], review["is_spoiler"], review["version"],
             review["published_at"], review["updated_at"],
@@ -993,6 +1064,8 @@ async def list_review_versions(
             review_id=str(r["review_id"]),
             version_number=r["version_number"],
             rating=float(r["rating"]),
+            rating_scale=_row_get(r, "rating_scale", "out_of_10"),
+            display_rating=float(_row_get(r, "display_rating", r["rating"])),
             headline=r["headline"],
             content=r["content"],
             sections_json=json.loads(r["sections_json"]) if r["sections_json"] else None,
@@ -1027,22 +1100,24 @@ async def revert_review_version(
         raise HTTPException(status_code=404, detail="Version not found")
 
     new_version = review["version"] + 1
+    ver_scale = _row_get(target_ver, "rating_scale", "out_of_10")
+    ver_display = _row_get(target_ver, "display_rating", target_ver["rating"])
     await conn.execute(
         """
-        INSERT INTO review_versions (review_id, version_number, rating, headline, content, sections_json, is_spoiler, change_summary)
-        VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
+        INSERT INTO review_versions (review_id, version_number, rating, rating_scale, display_rating, headline, content, sections_json, is_spoiler, change_summary)
+        VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)
         """,
-        review_id, new_version, target_ver["rating"], target_ver["headline"], target_ver["content"],
+        review_id, new_version, target_ver["rating"], ver_scale, ver_display, target_ver["headline"], target_ver["content"],
         target_ver["sections_json"], target_ver["is_spoiler"], f"Reverted to Version {target_ver['version_number']}"
     )
 
     await conn.execute(
         """
         UPDATE reviews
-        SET rating=$1, headline=$2, content=$3, sections_json=$4, is_spoiler=$5, version=$6, updated_at=now()
-        WHERE id=$7
+        SET rating=$1, rating_scale=$2, display_rating=$3, headline=$4, content=$5, sections_json=$6, is_spoiler=$7, version=$8, updated_at=now()
+        WHERE id=$9
         """,
-        target_ver["rating"], target_ver["headline"], target_ver["content"],
+        target_ver["rating"], ver_scale, ver_display, target_ver["headline"], target_ver["content"],
         target_ver["sections_json"], target_ver["is_spoiler"], new_version, review_id
     )
     return {"message": f"Successfully reverted to Version {target_ver['version_number']}"}
@@ -1154,10 +1229,18 @@ async def export_review(
         raise HTTPException(status_code=404, detail="Review not found")
 
     pub_name = row["publication"] or "Independent Film Critic"
+    scale = _row_get(row, "rating_scale", "out_of_10")
+    disp = float(_row_get(row, "display_rating", row["rating"]))
+    if scale == "out_of_5":
+        rating_str = f"{disp:g}/5 ({float(row['rating']):.1f}/10)"
+    elif scale == "percentage":
+        rating_str = f"{int(round(disp))}% ({float(row['rating']):.1f}/10)"
+    else:
+        rating_str = f"{float(row['rating']):.1f}/10"
     text = f"""# {row['event_title']} — Film Critique
 By {row['author_name']} ({pub_name})
 Published: {row['published_at'].strftime('%B %d, %Y')}
-Rating: {row['rating']}/10 ({'Certified Fresh' if float(row['rating']) >= 6.0 else 'Rotten'})
+Rating: {rating_str} ({'Certified Fresh' if float(row['rating']) >= 6.0 else 'Rotten'})
 
 ## Headline / Verdict
 "{row['headline']}"
@@ -1335,7 +1418,7 @@ async def get_critic_profile(
     # Fetch published critic reviews with event info
     review_rows = await conn.fetch(
         f"""
-        SELECT r.id, r.event_id, r.rating, r.headline, r.content, r.sections_json,
+        SELECT r.id, r.event_id, r.rating, r.rating_scale, r.display_rating, r.headline, r.content, r.sections_json,
                r.media_url, r.is_spoiler, r.version, r.published_at, r.updated_at,
                e.title as event_title, e.poster_url as event_poster, e.genre as event_genre,
                COUNT(DISTINCT up.user_id) as upvotes_count
@@ -1376,6 +1459,8 @@ async def get_critic_profile(
             "event_poster": r["event_poster"],
             "event_genre": r["event_genre"],
             "rating": float(r["rating"]),
+            "rating_scale": _row_get(r, "rating_scale", "out_of_10"),
+            "display_rating": float(_row_get(r, "display_rating", r["rating"])),
             "headline": r["headline"],
             "content": r["content"],
             "sections": sections_dict,

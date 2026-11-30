@@ -231,3 +231,93 @@ async def test_public_critic_profile_404_for_non_critic():
         await get_critic_profile(critic_id=user_id, conn=conn)
     assert exc.value.status_code == 404
     assert "not an approved critic" in exc.value.detail
+
+
+@pytest.mark.asyncio
+async def test_critic_rating_scale_out_of_5_normalizes():
+    conn = _conn()
+    event_id = uuid.uuid4()
+    critic = _user("critic")
+    rev_id = str(uuid.uuid4())
+    now = datetime.now(timezone.utc)
+
+    conn.fetchrow.side_effect = [
+        {"id": event_id},
+        None,
+        {
+            "id": rev_id,
+            "event_id": str(event_id),
+            "user_id": critic["id"],
+            "rating": 9.0,
+            "rating_scale": "out_of_5",
+            "display_rating": 4.5,
+            "headline": "Sharp and gripping",
+            "content": "A focused thriller with standout lead performances and crisp pacing.",
+            "sections_json": None,
+            "media_url": None,
+            "is_spoiler": False,
+            "is_draft": False,
+            "scheduled_for": None,
+            "version": 1,
+            "published_at": now,
+            "updated_at": now,
+        },
+    ]
+
+    req = CreateReviewRequest(
+        event_id=event_id,
+        rating_scale="out_of_5",
+        display_rating=4.5,
+        headline="Sharp and gripping",
+        content="A focused thriller with standout lead performances and crisp pacing.",
+    )
+    assert req.rating == 9.0
+    assert req.display_rating == 4.5
+
+    res = await submit_review(body=req, current_user=critic, conn=conn)
+    assert res.rating == 9.0
+    assert res.rating_scale == "out_of_5"
+    assert res.display_rating == 4.5
+
+
+@pytest.mark.asyncio
+async def test_critic_rating_scale_percentage_normalizes():
+    req = CreateReviewRequest(
+        event_id=uuid.uuid4(),
+        rating_scale="percentage",
+        display_rating=85,
+        headline="Impressive spectacle",
+        content="Great visuals and an unforgettable score throughout the runtime.",
+    )
+    assert req.rating == 8.5
+    assert req.display_rating == 85.0
+
+
+@pytest.mark.asyncio
+async def test_regular_user_cannot_use_custom_rating_scale():
+    conn = _conn()
+    conn.fetchrow.return_value = {"id": str(uuid.uuid4())}
+    user = _user("customer")
+    req = CreateReviewRequest(
+        event_id=uuid.uuid4(),
+        rating_scale="out_of_5",
+        display_rating=4.0,
+        headline="Loved this show",
+        content="Really enjoyed the show from beginning to end with friends.",
+    )
+    with pytest.raises(HTTPException) as exc:
+        await submit_review(body=req, current_user=user, conn=conn)
+    assert exc.value.status_code == 403
+    assert "custom rating scale" in exc.value.detail
+
+
+def test_invalid_rating_for_scale_rejected():
+    from pydantic import ValidationError
+    with pytest.raises(ValidationError):
+        CreateReviewRequest(
+            event_id=uuid.uuid4(),
+            rating_scale="out_of_5",
+            display_rating=6.0,
+            headline="Too high",
+            content="This rating exceeds five stars on the five star scale.",
+        )
