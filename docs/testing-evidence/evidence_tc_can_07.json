@@ -1,0 +1,10 @@
+{
+  "test_case_id": "TC-CAN-07",
+  "input_name": "Cancellation Request",
+  "input_value": "booking_id + customer authentication",
+  "expected_result": "Booking cancelled; seats immediately revert to 'available'; refund record queued.",
+  "actual_output": "Blocked: Pre-existing confirmed booking required on live cloud backend.",
+  "result": "Blocked",
+  "technique": "Use Case Scenario (Basic Flow)",
+  "remarks": "Calculation verified via TC-CAN-01; live execution blocked by DB state."
+}

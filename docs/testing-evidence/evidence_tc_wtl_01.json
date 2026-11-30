@@ -1,0 +1,17 @@
+{
+  "test_case_id": "TC-WTL-01",
+  "url": "https://ticketflow-backend.wittycliff-c9bcd275.uaenorth.azurecontainerapps.io/api/bookings/waitlist/7f9150c5-cfaa-46d1-86c8-f310192431ee",
+  "method": "POST",
+  "status_code": 401,
+  "latency_ms": 3298,
+  "headers": {
+    "Content-Length": "30",
+    "Connection": "close",
+    "Content-Type": "application/json",
+    "Date": "Sun, 29 Nov 2026 06:36:31 GMT",
+    "Server": "uvicorn",
+    "Vary": "Origin",
+    "WWW-Authenticate": "Bearer"
+  },
+  "response_body": "{\"detail\":\"Not authenticated\"}"
+}

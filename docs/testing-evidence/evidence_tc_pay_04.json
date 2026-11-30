@@ -1,0 +1,10 @@
+{
+  "test_case_id": "TC-PAY-04",
+  "input_name": "Payment Verification Payload",
+  "input_value": "razorpay_order_id, razorpay_payment_id, razorpay_signature",
+  "expected_result": "Payment signature verified; booking transitions to 'confirmed'; payment record stored.",
+  "actual_output": "Blocked: Razorpay test credentials and active pending booking required; real payments prohibited.",
+  "result": "Blocked",
+  "technique": "Use Case Scenario (Basic Flow)",
+  "remarks": "Safety rule strictly prohibits real financial transactions."
+}

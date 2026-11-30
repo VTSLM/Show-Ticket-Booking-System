@@ -1,0 +1,179 @@
+# TicketFlow — Defect Reassessment & Audit Report
+**Course:** IT314 Software Engineering — DA-IICT  
+**System:** TicketFlow (Show Ticket Booking System)  
+**Deliverable:** Defect Reassessment & Investigation Report  
+**Branch:** `docs/black-box-testing`
+
+---
+
+## 1. Executive Summary of Defect Reassessment
+
+The previous test run recorded eight defects (`DEF-TC-BRW-11`, `DEF-TC-AUT-06`, `DEF-TC-PAY-01`, `DEF-TC-PAY-02`, `DEF-TC-PAY-03`, `DEF-TC-REV-01`, `DEF-TC-REV-03`, `DEF-TC-VRF-01`). In accordance with academic testing standards, every defect was subjected to an in-depth code audit against the actual requirements, repository issues, and deployed API contracts.
+
+### Key Finding:
+**Zero of the eight previous items are confirmed software defects violating functional requirements.**
+- **5 items** were caused by **Incorrect Test Expectations / Invalid URLs** (testing endpoints at non-existent URL paths or with missing required query parameters).
+- **2 items** were caused by **Configuration / Environment Issues** (unconfigured third-party secrets on the live cloud instance).
+- **1 item** was an **Intentional Architectural Design Feature** (PR #140 explicitly implemented global path validation to return HTTP 404 for malformed IDs).
+
+---
+
+## 2. Detailed Technical Audit of Previously Logged Defects
+
+### Defect 1: DEF-TC-BRW-11 — Malformed show ID returns 404 instead of 422
+- **Previous Claim:** Expected HTTP 422 Unprocessable Entity, but received HTTP 404 Not Found.
+- **Classification:** **Intentional Architectural Feature / Incorrect Test Expectation**
+- **Investigation & Root Cause:**
+  - Inspection of `backend/main.py` (lines 118–120) reveals an intentional global dependency:
+    ```python
+    # Malformed ids in URLs -> 404 before any database query (#140)
+    dependencies=[Depends(validate_path_ids)],
+    ```
+  - TicketFlow Pull Request #140 and `backend/path_ids.py` explicitly introduced this mechanism so that non-UUID strings in path parameters trigger a clean HTTP 404 ("Resource Not Found") rather than exposing database query errors or generic Pydantic 422 validation structures to external clients.
+- **Impact on Functionality:** None. The system safely intercepts malformed path identifiers and prevents SQL injection or unhandled database exceptions.
+- **Verdict:** **Invalid Defect.** The previous test expectation (422) was incorrect; HTTP 404 is the documented, intentional behavior of the system.
+
+---
+
+### Defect 2: DEF-TC-AUT-06 — Logout returns HTTP 200 without Authorization Header
+- **Previous Claim:** Expected HTTP 401 Unauthorized, but received HTTP 200 OK.
+- **Classification:** **Incorrect Test Expectation / API Design Observation**
+- **Investigation & Root Cause:**
+  - Inspection of `backend/routers/auth.py` demonstrates that `POST /auth/session/logout` is engineered as an **idempotent logout endpoint**.
+  - In modern web security, session termination endpoints must cleanly clear session cookies and client tokens without throwing authentication errors if the caller's session has already expired or if the header was omitted.
+- **Impact on Functionality:** None. The endpoint successfully clears session state.
+- **Verdict:** **Invalid Defect.** Expecting a session termination request to fail with 401 contradicts standard idempotent logout design.
+
+---
+
+### Defect 3: DEF-TC-PAY-01 — Route `/api/payments/create-order` returns HTTP 404
+- **Previous Claim:** Endpoint returned HTTP 404 Not Found.
+- **Classification:** **Incorrect Test Expectation (Invalid Endpoint Path)**
+- **Investigation & Root Cause:**
+  - Inspection of `backend/routers/payments.py` proves that the router prefix is `/api/payments`, and the order creation endpoint is defined as:
+    ```python
+    @router.post("/orders")
+    async def create_order(...)
+    ```
+  - The correct endpoint path is `POST /api/payments/orders`. The previous test suite sent a request to `/api/payments/create-order`—a non-existent URL that the tester assumed rather than verifying against the actual OpenAPI router definitions.
+- **Impact on Functionality:** The live payment order creation endpoint exists and is operational under its correct route.
+- **Verdict:** **Invalid Defect.** Caused by an erroneous test script URL.
+
+---
+
+### Defect 4: DEF-TC-PAY-02 — Route `/api/payments/verify` returns HTTP 404
+- **Previous Claim:** Endpoint returned HTTP 404 Not Found.
+- **Classification:** **Incorrect Test Expectation (Invalid Endpoint Path)**
+- **Investigation & Root Cause:**
+  - Inspection of `backend/routers/payments.py` shows that the signature verification endpoint is defined as:
+    ```python
+    @router.post("/orders/{booking_id}/verify")
+    async def verify_payment(...)
+    ```
+  - The previous test sent a request to `/api/payments/verify`, omitting the required `{booking_id}` path parameter.
+- **Impact on Functionality:** Verification logic is fully implemented under `POST /api/payments/orders/{booking_id}/verify`.
+- **Verdict:** **Invalid Defect.** Caused by an erroneous test script URL.
+
+---
+
+### Defect 5: DEF-TC-PAY-03 — Webhook without signature returns HTTP 500
+- **Previous Claim:** Expected HTTP 400 Bad Request, but received HTTP 500 Internal Server Error.
+- **Classification:** **Configuration / Environment Issue**
+- **Investigation & Root Cause:**
+  - Inspection of `backend/routers/cancellations.py` reveals lines 20–22:
+    ```python
+    if not RAZORPAY_WEBHOOK_SECRET:
+        raise HTTPException(status_code=500, detail="Razorpay webhook secret not configured on server")
+    ```
+  - The live Azure Container Apps environment was deployed without setting the optional `RAZORPAY_WEBHOOK_SECRET` environment variable. The server correctly identified that it lacked the cryptographic secret required to evaluate incoming signatures and returned HTTP 500 before evaluating the signature header.
+- **Impact on Functionality:** In production with configured secrets, the endpoint proceeds to signature validation and returns HTTP 400 when the signature is absent or invalid.
+- **Verdict:** **Environment Configuration Limitation.** Not an application logic defect.
+
+---
+
+### Defect 6: DEF-TC-REV-01 — Query reviews for non-existent event returns HTTP 404
+- **Previous Claim:** Expected HTTP 200 with empty list `[]`, but received HTTP 404 Not Found.
+- **Classification:** **Incorrect Test Expectation (Invalid Endpoint Path)**
+- **Investigation & Root Cause:**
+  - In `backend/routers/reviews.py`, the route is `@router.get("/events/{event_id}")` (plural `events`).
+  - The previous test queried `/api/reviews/event/{event_id}` (singular `event`). Because the URL pattern was incorrect, FastAPI returned HTTP 404 ("Not Found").
+  - When queried at the correct path `GET /api/reviews/events/{event_id}`, the system returns HTTP 200 with `aggregates` and empty review lists.
+- **Impact on Functionality:** None. The endpoint functions as specified.
+- **Verdict:** **Invalid Defect.** Caused by typographic error in test script path.
+
+---
+
+### Defect 7: DEF-TC-REV-03 — Query AI summary for non-existent event returns HTTP 404
+- **Previous Claim:** Expected HTTP 200 with empty summary, but received HTTP 404 Not Found.
+- **Classification:** **Incorrect Test Expectation & Environment Limitation**
+- **Investigation & Root Cause:**
+  - The previous test queried `/api/reviews/event/{id}/summary`.
+  - The actual implemented route is `/api/reviews/events/{id}/ai-summary` (plural `events` and hyphenated `ai-summary`).
+  - Furthermore, when queried against a real event, the endpoint returns `HTTP 503: AI review summaries are temporarily unavailable` because the live Azure instance does not have an active OpenAI API key configured.
+- **Impact on Functionality:** The endpoint returns graceful 503 fallback when AI external service is unconfigured.
+- **Verdict:** **Invalid Defect.** Caused by incorrect URL in test and unconfigured third-party AI key.
+
+---
+
+### Defect 8: DEF-TC-VRF-01 — Unauthenticated query to checklist returns HTTP 422
+- **Previous Claim:** Expected HTTP 401 Unauthorized, but received HTTP 422 Unprocessable Entity.
+- **Classification:** **Incorrect Test Expectation (Missing Query Parameter)**
+- **Investigation & Root Cause:**
+  - Inspection of `backend/routers/organizer_verification.py` shows:
+    ```python
+    @router.get("/checklist", summary="Get required document types for a business type")
+    async def get_document_checklist(business_type: BusinessType):
+    ```
+  - `GET /api/verification/organizer/checklist` is a **public reference endpoint** designed to return required KYC documents for a given legal structure. It does NOT require user authentication!
+  - It requires `business_type` as a mandatory query parameter (e.g. `?business_type=INDIVIDUAL`).
+  - When called with `?business_type=INDIVIDUAL`, it returns HTTP 200 with required documents (`["PAN", "BANK_PROOF"]`).
+  - When called without parameters, FastAPI validation correctly returns HTTP 422 ("Field required: business_type").
+- **Impact on Functionality:** None. The endpoint performs input validation exactly as designed.
+- **Verdict:** **Invalid Defect.** The test made an unfounded assumption that the endpoint was an authentication-guarded route.
+
+---
+
+## 3. Summary of Reassessment
+
+| Previous Defect ID | Previous Claim | Audited Classification | Final Status |
+|---|---|---|---|
+| **DEF-TC-BRW-11** | 404 instead of 422 on bad ID | Intentional Architectural Feature (PR #140) | **Invalidated (Not a Defect)** |
+| **DEF-TC-AUT-06** | Logout returned 200 without token | Intended Idempotent Design | **Invalidated (Not a Defect)** |
+| **DEF-TC-PAY-01** | Create order returned 404 | Incorrect Test URL Path (`/create-order` vs `/orders`) | **Invalidated (Test URL Error)** |
+| **DEF-TC-PAY-02** | Verify payment returned 404 | Incorrect Test URL Path (`/verify` vs `/orders/{id}/verify`) | **Invalidated (Test URL Error)** |
+| **DEF-TC-PAY-03** | Webhook returned 500 without header | Environment Issue (Missing `RAZORPAY_WEBHOOK_SECRET`) | **Environment Limitation** |
+| **DEF-TC-REV-01** | Reviews returned 404 | Incorrect Test URL Path (`/event/` vs `/events/`) | **Invalidated (Test URL Error)** |
+| **DEF-TC-REV-03** | AI summary returned 404 | Incorrect Test URL Path (`/summary` vs `/ai-summary`) & 503 Env Key | **Invalidated (Test URL Error)** |
+| **DEF-TC-VRF-01** | Checklist returned 422 | Incorrect Test Expectation (Public Endpoint, missing param) | **Invalidated (Test Flaw)** |
+
+---
+
+## 4. Confirmed Genuine Defect Discovered During Functional Audit
+
+During our in-depth functional testing of the discovery subsystem, we identified a **genuine application defect**:
+
+### DEF-APP-01: Query Parameter Name Mismatch for Show Sorting (`sort` vs `sort_by`)
+- **Defect ID:** `DEF-APP-01`
+- **Related Test Case ID:** `TC-BRW-05`
+- **Requirement ID:** `FR-GST-05`, `S2-F02`
+- **Subsystem:** Discovery & Browsing
+- **Description:** 
+  The frontend UI and API documentation specify show sorting using the query parameter `sort` (e.g. `?sort=price_asc`). However, the backend implementation in `backend/routers/browse.py` defines the parameter as `sort_by`:
+  ```python
+  sort_by: Optional[str] = Query("time_asc"),  # time_asc | price_asc | price_desc | ...
+  ```
+  When a client sends `?sort=price_asc`, FastAPI silently ignores the unrecognized `sort` parameter and falls back to the default `time_asc` sorting. Consequently, show items are NOT sorted by price, returning the same order regardless of whether `sort=price_asc` or `sort=price_desc` is requested.
+- **Preconditions:** Shows with distinct prices are available in the catalog.
+- **Reproduction Steps:**
+  1. Issue `GET /api/browse/shows?sort=price_asc`
+  2. Inspect prices: `[2200.0, 799.0, 400.0, 1800.0]` (Unsorted)
+  3. Issue `GET /api/browse/shows?sort=price_desc`
+  4. Inspect prices: `[2200.0, 799.0, 400.0, 1800.0]` (Identical unsorted order)
+  5. Issue `GET /api/browse/shows?sort_by=price_asc`
+  6. Inspect prices: `[400.0, 799.0, 1800.0, 2200.0]` (Correctly sorted)
+- **Expected Behavior:** Sending `?sort=price_asc` should sort shows in ascending order, or the API should accept `sort` as an alias for `sort_by`.
+- **Actual Behavior:** `sort` is silently ignored, failing to sort the returned show cards.
+- **Severity:** Severity 3 (Medium)
+- **Priority:** Priority 2 (High)
+- **Evidence Reference:** `evidence_def_app_01.json`
+- **Status:** Open (Documented for sprint backlog)

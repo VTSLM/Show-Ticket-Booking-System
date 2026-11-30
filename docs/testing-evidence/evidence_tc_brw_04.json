@@ -1,0 +1,16 @@
+{
+  "test_case_id": "TC-BRW-04",
+  "url": "https://ticketflow-backend.wittycliff-c9bcd275.uaenorth.azurecontainerapps.io/api/browse/shows?search=Coldply",
+  "method": "GET",
+  "status_code": 200,
+  "latency_ms": 245,
+  "headers": {
+    "Content-Length": "1948",
+    "Connection": "close",
+    "Content-Type": "application/json",
+    "Date": "Sun, 29 Nov 2026 06:36:22 GMT",
+    "Server": "uvicorn",
+    "Vary": "Origin"
+  },
+  "response_body": "[{\"event_id\":\"5953dc5b-4634-4f91-aa14-815c7749bf53\",\"show_id\":\"7f9150c5-cfaa-46d1-86c8-f310192431ee\",\"start_time\":\"2026-11-30T13:30:00+00:00\",\"base_price\":2200.0,\"show_status\":\"scheduled\",\"title\":\"Coldplay: Music of the Spheres World Tour\",\"event_type\":\"concert\",\"language\":\"English\",\"genre\":\"Rock / Pop\",\"duration_minutes\":180,\"poster_url\":\"https://images.unsplash.com/photo-1540039155733-5bb30b53aa14?auto=format&fit=crop&w=600&q=80\",\"backdrop_url\":null,\"description\":\"Experience the biggest live concert of the year with state-of-the-art stage visuals, immersive audio, and unreserved Fan Pits.\",\"organizer_name\":\"Skyline PVT LTD\",\"theatres_count\":1,\"shows_count\":1,\"venue_name\":\"Narendra Modi Stadium\",\"city\":\"Ahmedabad\",\"address\":\"Sardar Vallabhbhai Patel Sports Enclave, Stadium Road, Motera, Ahmedabad, Gujarat 380005, India\",\"screen_name\":\"Stage\",\"capacity\":10000,\"available_seats\":2380,\"total_seats\":2600,\"current_price\":2200.0,\"price_change_pct\":0,\"pricing_reasons\":[],\"relevance\":0.933,\"avg_rating\":8.4,\"review_count\":22},{\"event_id\":\"731c200a-55cf-4b12-9509-27d6345322ca\",\"show_id\":\"27bc748e-82f0-498e-957f-7851587b1672\",\"start_time\":\"2026-12-06T13:30:00+00:00\",\"base_price\":799.0,\"show_status\":\"scheduled\",\"title\":\"The Royal Shakespeare Company: Hamlet\",\"event_type\":\"theatre\",\"language\":\"English\",\"genre\":\"Drama / Tragedy\",\"duration_minutes\":150,\"poster_url\":\"https://images.unsplash.com/photo-1507676184212-d03ab07a01bf?auto=format&fit=crop&w=600&q=80\",\"backdrop_url\":null,\"description\":\"A magnificent theatre play on the grand proscenium stage with stalls and dress circle seating.\",\"organizer_name\":\"Skyline PVT LTD\",\"theatres_count\":1,\"shows_count\":1,\"venue_name\":\"PVR\",\"city\":\"Vadodara\",\"address\":\"NIlamber\",\"screen_name\":\"Screen 1\",\"capacity\":100,\"available_seats\":75,\"total_seats\":100,\"current_price\":799.0,\"price_change_pct\":0,\"pricing_reasons\":[\"Early-bird\",\"Peak time\"],\"relevance\":0.571,\"avg_rating\":7.7,\"review_count\":16}]"
+}

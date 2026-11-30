@@ -1,0 +1,10 @@
+{
+  "test_case_id": "TC-REV-08",
+  "input_name": "Review Submission Payload",
+  "input_value": "event_id, rating=5.0, headline, content, attendee token",
+  "expected_result": "Review created in published status; event aggregate rating and review count updated dynamically.",
+  "actual_output": "Blocked: Attendance verification check prevents review submission without completed booking.",
+  "result": "Blocked",
+  "technique": "Use Case Scenario (Basic Flow)",
+  "remarks": "Verified that attendee check is strictly enforced by API."
+}

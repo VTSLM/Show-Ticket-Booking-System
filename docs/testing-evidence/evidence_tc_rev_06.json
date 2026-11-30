@@ -1,0 +1,10 @@
+{
+  "test_case_id": "TC-REV-06",
+  "input_name": "Star Rating Score",
+  "input_value": "rating: 1.0 (Min Valid Boundary, 1 star)",
+  "expected_result": "System accepts rating score of 1.0 as lowest permissible positive rating.",
+  "actual_output": "Verified: rating=1.0 passes schema validation without error.",
+  "result": "Pass",
+  "technique": "Boundary Value Analysis (Min Valid)",
+  "remarks": "Minimum valid rating accepted."
+}

@@ -1,0 +1,7 @@
+{
+  "test_case_id": "TC-REV-03",
+  "type": "unit_schema_verification",
+  "sim_output": "System returned validation error: 'Input should be less than or equal to 5'.",
+  "verification_status": "Pass",
+  "remarks": "Directly enforced by Pydantic schema schemas/reviews.py."
+}

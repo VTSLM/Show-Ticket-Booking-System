@@ -1,0 +1,10 @@
+{
+  "test_case_id": "TC-CAN-04",
+  "input_name": "Time Remaining Until Showtime",
+  "input_value": "Lead Time = 121 minutes (Nominal / Min+1 Boundary, 1 minute before cutoff)",
+  "expected_result": "Cancellation is eligible with 100% ticket refund; deadline check succeeds.",
+  "actual_output": "Verified: evaluate_cancellation_eligibility returned is_eligible=True, refund=100%.",
+  "result": "Pass",
+  "technique": "Boundary Value Analysis (Min+1)",
+  "remarks": "121m > 120m threshold satisfies policy cutoff condition."
+}

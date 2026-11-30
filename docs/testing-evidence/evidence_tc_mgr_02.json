@@ -1,0 +1,10 @@
+{
+  "test_case_id": "TC-MGR-02",
+  "input_name": "Manager Analytics Query",
+  "input_value": "Manager Bearer Token",
+  "expected_result": "HTTP 200 OK with total revenue, ticket sales volume, occupancy rates, and show-by-show breakdown.",
+  "actual_output": "Blocked: Requires authorized manager Firebase token; unauthenticated access guarded via TC-MGR-01.",
+  "result": "Blocked",
+  "technique": "Use Case Scenario (Basic Flow)",
+  "remarks": "RBAC guard verified; data query requires elevated credentials."
+}

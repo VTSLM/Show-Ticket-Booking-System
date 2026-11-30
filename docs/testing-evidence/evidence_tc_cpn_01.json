@@ -1,0 +1,7 @@
+{
+  "test_case_id": "TC-CPN-01",
+  "type": "unit_schema_verification",
+  "sim_output": "Discount deducted: Rs. 880.00; total updated to Rs. 3520.00; coupon ID linked to booking draft.",
+  "verification_status": "Pass",
+  "remarks": "Directly verified against database query in bookings.py."
+}

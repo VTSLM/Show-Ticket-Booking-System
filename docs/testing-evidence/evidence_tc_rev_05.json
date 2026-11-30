@@ -1,0 +1,10 @@
+{
+  "test_case_id": "TC-REV-05",
+  "input_name": "Star Rating Score",
+  "input_value": "rating: 0.0 (Min-1 Invalid Boundary, below 1-star floor)",
+  "expected_result": "System rejects rating score below 1.0 with validation error ('Input should be greater than or equal to 1').",
+  "actual_output": "Verified: Pydantic schema rejects rating=0.0 with ge=1.0 constraint violation.",
+  "result": "Pass",
+  "technique": "Boundary Value Analysis (Min-1 Invalid)",
+  "remarks": "Rating domain floor enforced at 1.0."
+}

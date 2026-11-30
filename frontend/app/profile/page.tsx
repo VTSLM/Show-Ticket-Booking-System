@@ -13,6 +13,8 @@ import {
   PHOTO_MAX_BYTES,
 } from "@/lib/profileApi";
 
+import PreferencesForm from "@/components/PreferencesForm";
+
 type Form = { name: string; phone: string; birthdate: string; bio: string };
 
 const toForm = (p: MyProfile): Form => ({
@@ -288,6 +290,7 @@ export default function ProfilePage() {
         </div>
       </form>
 
+<<<<<<< HEAD
       {(profile.roles.includes("critic") || profile.roles.includes("admin")) && (
         <section id="twofa" className="card p-6 mt-6 space-y-4">
           <div className="flex flex-wrap items-center justify-between gap-2">
@@ -397,6 +400,9 @@ export default function ProfilePage() {
           )}
         </section>
       )}
+=======
+      <PreferencesForm />
+>>>>>>> origin/main
     </div>
   );
 }

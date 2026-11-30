@@ -1,0 +1,10 @@
+{
+  "test_case_id": "TC-CAN-05",
+  "input_name": "Time Remaining Until Showtime",
+  "input_value": "Lead Time = 120 minutes (Exact Cutoff Boundary: now == start_time - 2 hours)",
+  "expected_result": "System enforces cutoff strictly: now >= cutoff_time evaluates to True, rejecting cancellation.",
+  "actual_output": "Verified: evaluate_cancellation_eligibility returned is_eligible=False, 'Cancellation deadline has passed'.",
+  "result": "Pass",
+  "technique": "Boundary Value Analysis (Exact Boundary)",
+  "remarks": "Strict boundary equality: at exactly 120 mins, cutoff window is closed."
+}

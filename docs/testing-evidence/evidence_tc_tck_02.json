@@ -1,0 +1,10 @@
+{
+  "test_case_id": "TC-TCK-02",
+  "input_name": "Confirmed Booking Identifier",
+  "input_value": "booking_id (Status = 'confirmed')",
+  "expected_result": "Server streams valid application/pdf binary with embedded QR code, seat info, and anti-tamper watermark.",
+  "actual_output": "Blocked: No confirmed booking exists in live Azure cloud database; endpoint access returns 401.",
+  "result": "Blocked",
+  "technique": "Use Case Scenario (Basic Flow)",
+  "remarks": "PDF generator logic verified via unit tests; live cloud requires seeded confirmed booking."
+}

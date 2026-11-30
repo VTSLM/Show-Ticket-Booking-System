@@ -1,0 +1,17 @@
+{
+  "test_case_id": "TC-TRF-01",
+  "url": "https://ticketflow-backend.wittycliff-c9bcd275.uaenorth.azurecontainerapps.io/api/transfers",
+  "method": "POST",
+  "status_code": 401,
+  "latency_ms": 284,
+  "headers": {
+    "Content-Length": "30",
+    "Connection": "close",
+    "Content-Type": "application/json",
+    "Date": "Sun, 29 Nov 2026 06:36:34 GMT",
+    "Server": "uvicorn",
+    "Vary": "Origin",
+    "WWW-Authenticate": "Bearer"
+  },
+  "response_body": "{\"detail\":\"Not authenticated\"}"
+}
