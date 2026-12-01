@@ -197,7 +197,7 @@ async def create_booking(
     seats = await conn.fetch(
         """SELECT ss.id, COALESCE(ss.locked_price, ss.price) AS price, ss.status, ss.locked_by
            FROM show_seats ss
-           WHERE ss.id=ANY($1::uuid[]) AND ss.show_id=$2""",
+           WHERE ss.id=ANY($1::uuid[]) AND ss.show_id=$2 AND ss.payment_booking_id IS NULL""",
         req.seat_ids, req.show_id
     )
     if len(seats) != len(req.seat_ids):
