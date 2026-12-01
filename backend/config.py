@@ -45,6 +45,10 @@ EMAIL_VERIFICATION_REQUIRED = os.getenv(
     "on",
 }
 
+# Critic Email OTP 2FA (NFR-12)
+OTP_EXPIRY_MINUTES = int(os.getenv("OTP_EXPIRY_MINUTES", "10"))
+CRITIC_2FA_SESSION_HOURS = int(os.getenv("CRITIC_2FA_SESSION_HOURS", "12"))
+
 # Document Vault configuration (Sprint 2 - A-03)
 VERIFICATION_DOCUMENTS_BUCKET = os.getenv(
     "VERIFICATION_DOCUMENTS_BUCKET",

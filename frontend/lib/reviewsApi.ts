@@ -2,6 +2,33 @@ import { friendlyApiMessage, friendlyNetworkMessage } from "./errorMessages";
 
 const API_URL = process.env.NEXT_PUBLIC_API_URL || "http://localhost:8000";
 
+export type RatingScale = "out_of_5" | "out_of_10" | "percentage";
+
+export function formatCriticRating(
+  rating: number,
+  scale?: RatingScale | null,
+  displayRating?: number | null
+): { primary: string; normalized: string | null } {
+  const effectiveScale = scale || "out_of_10";
+  const raw = displayRating ?? rating;
+  if (effectiveScale === "out_of_5") {
+    return {
+      primary: `${Number(raw).toFixed(1)}/5`,
+      normalized: `${rating.toFixed(1)}/10`,
+    };
+  }
+  if (effectiveScale === "percentage") {
+    return {
+      primary: `${Math.round(Number(raw))}%`,
+      normalized: `${rating.toFixed(1)}/10`,
+    };
+  }
+  return {
+    primary: `${rating.toFixed(1)}/10`,
+    normalized: null,
+  };
+}
+
 export interface ReviewAuthor {
   id: string;
   name: string;
@@ -32,6 +59,8 @@ export interface Review {
   event_id: string;
   user_id: string;
   rating: number;
+  rating_scale?: RatingScale;
+  display_rating?: number;
   headline: string;
   content: string;
   sections?: Record<string, string> | null;
@@ -52,7 +81,79 @@ export interface Review {
   comments_count: number;
   comments: ReviewComment[];
   versions_count: number;
+  views_count?: number;
+  shares_count?: number;
   scheduled_for?: string | null;
+}
+
+export interface CriticReviewAnalyticsItem {
+  id: string;
+  event_id: string;
+  event_title: string;
+  headline: string;
+  rating: number;
+  rating_scale: RatingScale;
+  display_rating: number;
+  status: "published" | "draft" | "scheduled";
+  published_at: string;
+  scheduled_for?: string | null;
+  views_count: number;
+  upvotes_count: number;
+  shares_count: number;
+  comments_count: number;
+}
+
+export interface CriticAnalytics {
+  total_reviews: number;
+  published_count: number;
+  draft_count: number;
+  scheduled_count: number;
+  total_views: number;
+  total_upvotes: number;
+  total_shares: number;
+  total_comments: number;
+  average_rating: number;
+  reviews: CriticReviewAnalyticsItem[];
+}
+
+export interface CriticListItem {
+  id: string;
+  event_id: string;
+  event_title?: string | null;
+  event_poster?: string | null;
+  rank: number;
+  commentary?: string | null;
+}
+
+export interface CriticList {
+  id: string;
+  user_id: string;
+  title: string;
+  description?: string | null;
+  is_published: boolean;
+  published_at?: string | null;
+  created_at: string;
+  updated_at: string;
+  author_name?: string | null;
+  author_publication?: string | null;
+  items: CriticListItem[];
+}
+
+export interface TopRatedByCriticsItem {
+  event_id: string;
+  event_title: string;
+  event_poster?: string | null;
+  average_critic_score: number;
+  critic_fresh_percentage: number;
+  total_critic_reviews: number;
+}
+
+export interface CriticEventOption {
+  id: string;
+  title: string;
+  poster_url?: string | null;
+  genre?: string | null;
+  event_type?: string | null;
 }
 
 export interface Aggregates {
@@ -105,6 +206,8 @@ export interface CriticProfile {
     event_poster?: string | null;
     event_genre?: string | null;
     rating: number;
+    rating_scale?: RatingScale;
+    display_rating?: number;
     headline: string;
     content: string;
     sections?: Record<string, string> | null;
@@ -118,6 +221,8 @@ export interface CriticProfile {
 export interface MyReview {
   id: string;
   rating: number;
+  rating_scale?: RatingScale;
+  display_rating?: number;
   headline: string;
   content: string;
   sections?: Record<string, string> | null;
@@ -214,7 +319,9 @@ export const reviewsApi = {
     token: string,
     body: {
       event_id: string;
-      rating: number;
+      rating?: number;
+      rating_scale?: RatingScale;
+      display_rating?: number;
       headline: string;
       content: string;
       sections?: Record<string, string> | null;
@@ -232,6 +339,8 @@ export const reviewsApi = {
     reviewId: string,
     body: {
       rating?: number;
+      rating_scale?: RatingScale;
+      display_rating?: number;
       headline?: string;
       content?: string;
       sections?: Record<string, string> | null;
@@ -247,6 +356,70 @@ export const reviewsApi = {
 
   criticProfile(criticId: string) {
     return request<CriticProfile>(`/critics/${criticId}`);
+  },
+
+  criticAnalytics(token: string) {
+    return request<CriticAnalytics>("/critic/analytics", { token });
+  },
+
+  recordView(reviewId: string) {
+    return request<{ views_count: number }>(`/${reviewId}/view`, { method: "POST" });
+  },
+
+  recordShare(reviewId: string) {
+    return request<{ shares_count: number }>(`/${reviewId}/share`, { method: "POST" });
+  },
+
+  topRatedByCritics(limit = 20) {
+    return request<TopRatedByCriticsItem[]>(`/critics/top-rated?limit=${limit}`);
+  },
+
+  listEventsForLists() {
+    return request<CriticEventOption[]>("/critics/events");
+  },
+
+  criticLists(opts: { mine?: boolean; token?: string | null } = {}) {
+    const qs = opts.mine ? "?mine=true" : "";
+    return request<CriticList[]>(`/critics/lists${qs}`, { token: opts.token });
+  },
+
+  criticList(listId: string, token?: string | null) {
+    return request<CriticList>(`/critics/lists/${listId}`, { token });
+  },
+
+  createCriticList(token: string, body: { title: string; description?: string }) {
+    return request<CriticList>("/critics/lists", { method: "POST", token, body });
+  },
+
+  updateCriticList(
+    token: string,
+    listId: string,
+    body: { title?: string; description?: string; is_published?: boolean }
+  ) {
+    return request<CriticList>(`/critics/lists/${listId}`, {
+      method: "PATCH",
+      token,
+      body,
+    });
+  },
+
+  deleteCriticList(token: string, listId: string) {
+    return request<{ deleted: boolean }>(`/critics/lists/${listId}`, {
+      method: "DELETE",
+      token,
+    });
+  },
+
+  setCriticListItems(
+    token: string,
+    listId: string,
+    items: { event_id: string; rank: number; commentary?: string }[]
+  ) {
+    return request<CriticList>(`/critics/lists/${listId}/items`, {
+      method: "PUT",
+      token,
+      body: items,
+    });
   },
 
   remove(token: string, reviewId: string) {

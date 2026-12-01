@@ -18,6 +18,7 @@ from database import get_conn
 from dependencies import get_current_user
 from firebase_admin_setup import is_email_verified, verify_firebase_token
 from services.ai_review_summary_service import generate_summary
+from services.otp_email_service import require_critic_2fa_verified
 from schemas.reviews import (
     CreateReviewRequest,
     UpdateReviewRequest,
@@ -29,6 +30,15 @@ from schemas.reviews import (
     MovieAggregatesOut,
     EventReviewsResponse,
     CriticProfileOut,
+    CriticReviewAnalyticsItem,
+    CriticAnalyticsOut,
+    CriticListCreate,
+    CriticListUpdate,
+    CriticListItemCreate,
+    CriticListItemOut,
+    CriticListOut,
+    TopRatedByCriticsItem,
+    normalize_rating,
 )
 
 router = APIRouter(prefix="/api/reviews", tags=["reviews"])
@@ -37,6 +47,14 @@ optional_security = HTTPBearer(auto_error=False)
 
 CRITIC_MIN_WORDS = int(os.getenv("CRITIC_MIN_WORDS", "10"))
 CRITIC_MAX_WORDS = int(os.getenv("CRITIC_MAX_WORDS", "1000"))
+
+
+def _row_get(row, key: str, default=None):
+    try:
+        val = row[key]
+        return default if val is None else val
+    except (KeyError, IndexError, TypeError):
+        return default
 
 
 def is_approved_critic(user: Optional[dict]) -> bool:
@@ -218,8 +236,10 @@ async def get_event_reviews(
 
     # Query with aggregated counts
     sql = f"""
-    SELECT r.id, r.event_id, r.user_id, r.rating, r.headline, r.content,
+    SELECT r.id, r.event_id, r.user_id, r.rating, r.rating_scale, r.display_rating,
+           r.headline, r.content,
            r.sections_json, r.media_url, r.is_spoiler, r.is_draft, r.version,
+           r.views_count, r.shares_count,
            r.published_at, r.updated_at,
            u.name as author_name, u.email as author_email, u.is_verified as author_verified,
            u.publication as author_publication, u.avatar_url as author_avatar, u.bio as author_bio,
@@ -339,6 +359,8 @@ async def get_event_reviews(
             event_id=str(r["event_id"]),
             user_id=str(r["user_id"]),
             rating=float(r["rating"]),
+            rating_scale=_row_get(r, "rating_scale", "out_of_10"),
+            display_rating=float(_row_get(r, "display_rating", r["rating"])),
             headline=r["headline"],
             content=r["content"],
             sections=sections_dict,
@@ -358,7 +380,9 @@ async def get_event_reviews(
             watched_city=r["watched_city"],
             comments_count=len(comments_by_review.get(rid_str, [])),
             comments=comments_by_review.get(rid_str, []),
-            versions_count=r["versions_count"]
+            versions_count=r["versions_count"],
+            views_count=int(_row_get(r, "views_count", 0)),
+            shares_count=int(_row_get(r, "shares_count", 0)),
         )
         reviews_out.append(review_item)
 
@@ -380,7 +404,8 @@ async def get_my_review(
 ):
     row = await conn.fetchrow(
         """
-        SELECT id, rating, headline, content, is_spoiler, is_draft, version, scheduled_for,
+        SELECT id, rating, rating_scale, display_rating, headline, content, sections_json, media_url,
+               is_spoiler, is_draft, version, scheduled_for,
                (is_draft = false AND scheduled_for IS NOT NULL AND scheduled_for > now()) AS is_scheduled
         FROM reviews WHERE event_id=$1 AND user_id=$2
         """,
@@ -388,11 +413,21 @@ async def get_my_review(
     )
     if not row:
         return {"review": None}
+    sections_dict = None
+    if row["sections_json"]:
+        try:
+            sections_dict = json.loads(row["sections_json"]) if isinstance(row["sections_json"], str) else row["sections_json"]
+        except Exception:
+            sections_dict = None
     return {"review": {
         "id": str(row["id"]),
         "rating": float(row["rating"]),
+        "rating_scale": _row_get(row, "rating_scale", "out_of_10"),
+        "display_rating": float(_row_get(row, "display_rating", row["rating"])),
         "headline": row["headline"],
         "content": row["content"],
+        "sections": sections_dict,
+        "media_url": row["media_url"],
         "is_spoiler": row["is_spoiler"],
         "is_draft": row["is_draft"],
         "version": row["version"],
@@ -546,6 +581,475 @@ async def get_ai_review_summary(
     }
 
 # ─────────────────────────────────────────────────────────────────────────────
+# 1c. GET /api/reviews/critic/analytics — Critic Analytics Dashboard (FR-24)
+# ─────────────────────────────────────────────────────────────────────────────
+@router.get("/critic/analytics", response_model=CriticAnalyticsOut)
+async def get_critic_analytics(
+    current_user: dict = Depends(get_current_user),
+    conn: asyncpg.Connection = Depends(get_conn),
+):
+    """Return views, helpful votes, shares, and comments across the critic's reviews."""
+    if not is_approved_critic(current_user):
+        raise HTTPException(status_code=403, detail="Only approved critics can access critic analytics")
+
+    rows = await conn.fetch(
+        """
+        SELECT r.id, r.event_id, e.title AS event_title, r.headline,
+               r.rating, r.rating_scale, r.display_rating,
+               r.is_draft, r.scheduled_for, r.published_at,
+               r.views_count, r.shares_count,
+               COUNT(DISTINCT up.user_id) AS upvotes_count,
+               COUNT(DISTINCT c.id) AS comments_count
+        FROM reviews r
+        JOIN events e ON e.id = r.event_id
+        LEFT JOIN review_upvotes up ON up.review_id = r.id
+        LEFT JOIN review_comments c ON c.review_id = r.id
+        WHERE r.user_id = $1
+        GROUP BY r.id, e.id
+        ORDER BY r.updated_at DESC
+        """,
+        current_user["id"],
+    )
+
+    now = datetime.now(timezone.utc)
+    items: List[CriticReviewAnalyticsItem] = []
+    published_count = 0
+    draft_count = 0
+    scheduled_count = 0
+    total_views = 0
+    total_upvotes = 0
+    total_shares = 0
+    total_comments = 0
+    ratings: List[float] = []
+
+    for r in rows:
+        sched = r["scheduled_for"]
+        if sched and sched.tzinfo is None:
+            sched = sched.replace(tzinfo=timezone.utc)
+
+        if r["is_draft"]:
+            review_status = "draft"
+            draft_count += 1
+        elif sched and sched > now:
+            review_status = "scheduled"
+            scheduled_count += 1
+        else:
+            review_status = "published"
+            published_count += 1
+
+        views = int(_row_get(r, "views_count", 0))
+        upvotes = int(_row_get(r, "upvotes_count", 0))
+        shares = int(_row_get(r, "shares_count", 0))
+        comments = int(_row_get(r, "comments_count", 0))
+        rating_val = float(r["rating"])
+
+        total_views += views
+        total_upvotes += upvotes
+        total_shares += shares
+        total_comments += comments
+        ratings.append(rating_val)
+
+        items.append(
+            CriticReviewAnalyticsItem(
+                id=str(r["id"]),
+                event_id=str(r["event_id"]),
+                event_title=r["event_title"],
+                headline=r["headline"],
+                rating=rating_val,
+                rating_scale=_row_get(r, "rating_scale", "out_of_10"),
+                display_rating=float(_row_get(r, "display_rating", rating_val)),
+                status=review_status,
+                published_at=r["published_at"],
+                scheduled_for=r["scheduled_for"],
+                views_count=views,
+                upvotes_count=upvotes,
+                shares_count=shares,
+                comments_count=comments,
+            )
+        )
+
+    avg_rating = round(sum(ratings) / len(ratings), 1) if ratings else 0.0
+    return CriticAnalyticsOut(
+        total_reviews=len(items),
+        published_count=published_count,
+        draft_count=draft_count,
+        scheduled_count=scheduled_count,
+        total_views=total_views,
+        total_upvotes=total_upvotes,
+        total_shares=total_shares,
+        total_comments=total_comments,
+        average_rating=avg_rating,
+        reviews=items,
+    )
+
+
+# ─────────────────────────────────────────────────────────────────────────────
+# 1d. Critic Ranked Lists & Top-Rated Leaderboard (FR-23)
+# ─────────────────────────────────────────────────────────────────────────────
+async def _fetch_critic_list_out(conn: asyncpg.Connection, list_row) -> CriticListOut:
+    item_rows = await conn.fetch(
+        """
+        SELECT cli.id, cli.event_id, cli.rank, cli.commentary,
+               e.title AS event_title, e.poster_url AS event_poster
+        FROM critic_list_items cli
+        JOIN events e ON e.id = cli.event_id
+        WHERE cli.list_id = $1
+        ORDER BY cli.rank ASC
+        """,
+        list_row["id"],
+    )
+    items = [
+        CriticListItemOut(
+            id=str(ir["id"]),
+            event_id=str(ir["event_id"]),
+            event_title=_row_get(ir, "event_title"),
+            event_poster=_row_get(ir, "event_poster"),
+            rank=int(ir["rank"]),
+            commentary=_row_get(ir, "commentary"),
+        )
+        for ir in item_rows
+    ]
+    return CriticListOut(
+        id=str(list_row["id"]),
+        user_id=str(list_row["user_id"]),
+        title=list_row["title"],
+        description=_row_get(list_row, "description"),
+        is_published=bool(list_row["is_published"]),
+        published_at=_row_get(list_row, "published_at"),
+        created_at=list_row["created_at"],
+        updated_at=list_row["updated_at"],
+        author_name=_row_get(list_row, "author_name"),
+        author_publication=_row_get(list_row, "author_publication"),
+        items=items,
+    )
+
+
+@router.get("/critics/top-rated", response_model=List[TopRatedByCriticsItem])
+async def get_top_rated_by_critics(
+    limit: int = Query(20, ge=1, le=50),
+    conn: asyncpg.Connection = Depends(get_conn),
+):
+    """Public leaderboard of published events ranked by average critic score (FR-23)."""
+    rows = await conn.fetch(
+        f"""
+        SELECT e.id AS event_id,
+               e.title AS event_title,
+               e.poster_url AS event_poster,
+               ROUND(AVG(r.rating)::numeric, 1) AS average_critic_score,
+               COUNT(*) AS total_critic_reviews,
+               SUM(CASE WHEN r.rating >= 6.0 THEN 1 ELSE 0 END) AS fresh_reviews
+        FROM reviews r
+        JOIN events e ON e.id = r.event_id
+        WHERE {PUBLIC_REVIEW_SQL}
+          AND e.status = 'published'
+          AND EXISTS (
+              SELECT 1 FROM user_roles ur
+              JOIN roles ro ON ro.id = ur.role_id
+              WHERE ur.user_id = r.user_id AND ro.code IN ('critic', 'admin')
+          )
+        GROUP BY e.id, e.title, e.poster_url
+        ORDER BY average_critic_score DESC, total_critic_reviews DESC, e.title ASC
+        LIMIT $1
+        """,
+        limit,
+    )
+    results: List[TopRatedByCriticsItem] = []
+    for row in rows:
+        total = int(row["total_critic_reviews"] or 0)
+        fresh = int(_row_get(row, "fresh_reviews", 0))
+        fresh_pct = int(round((fresh / total) * 100)) if total > 0 else 0
+        results.append(
+            TopRatedByCriticsItem(
+                event_id=str(row["event_id"]),
+                event_title=row["event_title"],
+                event_poster=_row_get(row, "event_poster"),
+                average_critic_score=float(row["average_critic_score"] or 0.0),
+                critic_fresh_percentage=fresh_pct,
+                total_critic_reviews=total,
+            )
+        )
+    return results
+
+
+@router.get("/critics/events")
+async def list_events_for_critic_lists(
+    conn: asyncpg.Connection = Depends(get_conn),
+):
+    """Return published events so critics can pick items for ranked lists."""
+    rows = await conn.fetch(
+        """
+        SELECT id, title, poster_url, genre, event_type
+        FROM events
+        WHERE status = 'published'
+        ORDER BY title ASC
+        """
+    )
+    return [
+        {
+            "id": str(r["id"]),
+            "title": r["title"],
+            "poster_url": _row_get(r, "poster_url"),
+            "genre": _row_get(r, "genre"),
+            "event_type": _row_get(r, "event_type"),
+        }
+        for r in rows
+    ]
+
+
+@router.get("/critics/lists", response_model=List[CriticListOut])
+async def get_critic_lists(
+    mine: bool = Query(False),
+    current_user: Optional[dict] = Depends(get_optional_user),
+    conn: asyncpg.Connection = Depends(get_conn),
+):
+    """List published curated critic lists, or the logged-in critic's own lists when `mine=true`."""
+    if mine:
+        if not current_user or not is_approved_critic(current_user):
+            raise HTTPException(status_code=403, detail="Only approved critics can view their private lists")
+        rows = await conn.fetch(
+            """
+            SELECT cl.*, u.name AS author_name, u.publication AS author_publication
+            FROM critic_lists cl
+            JOIN users u ON u.id = cl.user_id
+            WHERE cl.user_id = $1
+            ORDER BY cl.updated_at DESC
+            """,
+            current_user["id"],
+        )
+    else:
+        rows = await conn.fetch(
+            """
+            SELECT cl.*, u.name AS author_name, u.publication AS author_publication
+            FROM critic_lists cl
+            JOIN users u ON u.id = cl.user_id
+            WHERE cl.is_published = true AND u.status = 'active'
+            ORDER BY cl.published_at DESC NULLS LAST, cl.updated_at DESC
+            """
+        )
+
+    out: List[CriticListOut] = []
+    for row in rows:
+        out.append(await _fetch_critic_list_out(conn, row))
+    return out
+
+
+@router.get("/critics/lists/{list_id}", response_model=CriticListOut)
+async def get_critic_list_detail(
+    list_id: uuid_module.UUID,
+    current_user: Optional[dict] = Depends(get_optional_user),
+    conn: asyncpg.Connection = Depends(get_conn),
+):
+    """Get a single ranked list with its ranked items."""
+    row = await conn.fetchrow(
+        """
+        SELECT cl.*, u.name AS author_name, u.publication AS author_publication
+        FROM critic_lists cl
+        JOIN users u ON u.id = cl.user_id
+        WHERE cl.id = $1
+        """,
+        list_id,
+    )
+    if not row:
+        raise HTTPException(status_code=404, detail="Critic list not found")
+
+    if not row["is_published"]:
+        is_owner = current_user is not None and (
+            row["user_id"] == current_user["id"] or "admin" in (current_user.get("roles") or [])
+        )
+        if not is_owner:
+            raise HTTPException(status_code=404, detail="Critic list not found")
+
+    return await _fetch_critic_list_out(conn, row)
+
+
+@router.post("/critics/lists", response_model=CriticListOut, status_code=status.HTTP_201_CREATED)
+async def create_critic_list(
+    body: CriticListCreate,
+    current_user: dict = Depends(get_current_user),
+    conn: asyncpg.Connection = Depends(get_conn),
+):
+    """Create a new ranked list (approved critics only)."""
+    if not is_approved_critic(current_user):
+        raise HTTPException(status_code=403, detail="Only approved critics can create ranked lists")
+
+    title = body.title.strip()
+    if len(title) < 3:
+        raise HTTPException(status_code=400, detail="List title must be at least 3 characters")
+    desc = body.description.strip() if body.description else None
+
+    row = await conn.fetchrow(
+        """
+        INSERT INTO critic_lists (user_id, title, description, is_published)
+        VALUES ($1, $2, $3, false)
+        RETURNING *
+        """,
+        current_user["id"],
+        title,
+        desc or None,
+    )
+    return CriticListOut(
+        id=str(row["id"]),
+        user_id=str(row["user_id"]),
+        title=row["title"],
+        description=_row_get(row, "description"),
+        is_published=bool(row["is_published"]),
+        published_at=_row_get(row, "published_at"),
+        created_at=row["created_at"],
+        updated_at=row["updated_at"],
+        author_name=current_user.get("name"),
+        author_publication=current_user.get("publication"),
+        items=[],
+    )
+
+
+@router.patch("/critics/lists/{list_id}", response_model=CriticListOut)
+async def update_critic_list(
+    list_id: uuid_module.UUID,
+    body: CriticListUpdate,
+    current_user: dict = Depends(get_current_user),
+    conn: asyncpg.Connection = Depends(get_conn),
+):
+    """Update a ranked list's metadata or publish state (owner or admin)."""
+    if not is_approved_critic(current_user):
+        raise HTTPException(status_code=403, detail="Only approved critics can update ranked lists")
+
+    existing = await conn.fetchrow("SELECT * FROM critic_lists WHERE id = $1", list_id)
+    if not existing:
+        raise HTTPException(status_code=404, detail="Critic list not found")
+
+    roles = current_user.get("roles") or []
+    if existing["user_id"] != current_user["id"] and "admin" not in roles:
+        raise HTTPException(status_code=403, detail="Not authorized to update this list")
+
+    new_title = body.title.strip() if body.title is not None else existing["title"]
+    if len(new_title) < 3:
+        raise HTTPException(status_code=400, detail="List title must be at least 3 characters")
+    new_desc = (
+        (body.description.strip() or None)
+        if body.description is not None
+        else _row_get(existing, "description")
+    )
+    new_published = body.is_published if body.is_published is not None else bool(existing["is_published"])
+    if new_published:
+        require_critic_2fa_verified(current_user)
+    new_published_at = _row_get(existing, "published_at")
+    if new_published and not new_published_at:
+        new_published_at = datetime.now(timezone.utc)
+
+    await conn.execute(
+        """
+        UPDATE critic_lists
+        SET title = $1, description = $2, is_published = $3, published_at = $4, updated_at = now()
+        WHERE id = $5
+        """,
+        new_title,
+        new_desc,
+        new_published,
+        new_published_at,
+        list_id,
+    )
+    updated_row = await conn.fetchrow(
+        """
+        SELECT cl.*, u.name AS author_name, u.publication AS author_publication
+        FROM critic_lists cl
+        JOIN users u ON u.id = cl.user_id
+        WHERE cl.id = $1
+        """,
+        list_id,
+    )
+    return await _fetch_critic_list_out(conn, updated_row)
+
+
+@router.delete("/critics/lists/{list_id}")
+async def delete_critic_list(
+    list_id: uuid_module.UUID,
+    current_user: dict = Depends(get_current_user),
+    conn: asyncpg.Connection = Depends(get_conn),
+):
+    """Delete a ranked list (owner or admin)."""
+    if not is_approved_critic(current_user):
+        raise HTTPException(status_code=403, detail="Only approved critics can delete ranked lists")
+
+    existing = await conn.fetchrow("SELECT id, user_id FROM critic_lists WHERE id = $1", list_id)
+    if not existing:
+        raise HTTPException(status_code=404, detail="Critic list not found")
+
+    roles = current_user.get("roles") or []
+    if existing["user_id"] != current_user["id"] and "admin" not in roles:
+        raise HTTPException(status_code=403, detail="Not authorized to delete this list")
+
+    await conn.execute("DELETE FROM critic_lists WHERE id = $1", list_id)
+    return {"deleted": True}
+
+
+@router.put("/critics/lists/{list_id}/items", response_model=CriticListOut)
+async def set_critic_list_items(
+    list_id: uuid_module.UUID,
+    items: List[CriticListItemCreate],
+    current_user: dict = Depends(get_current_user),
+    conn: asyncpg.Connection = Depends(get_conn),
+):
+    """Replace all ranked items in a critic list (owner or admin)."""
+    if not is_approved_critic(current_user):
+        raise HTTPException(status_code=403, detail="Only approved critics can edit ranked lists")
+
+    existing = await conn.fetchrow("SELECT * FROM critic_lists WHERE id = $1", list_id)
+    if not existing:
+        raise HTTPException(status_code=404, detail="Critic list not found")
+
+    roles = current_user.get("roles") or []
+    if existing["user_id"] != current_user["id"] and "admin" not in roles:
+        raise HTTPException(status_code=403, detail="Not authorized to edit this list")
+
+    seen_ranks = set()
+    seen_events = set()
+    for item in items:
+        if item.rank in seen_ranks:
+            raise HTTPException(status_code=400, detail=f"Duplicate rank #{item.rank} in list items")
+        if item.event_id in seen_events:
+            raise HTTPException(status_code=400, detail="Duplicate show/event in list items")
+        seen_ranks.add(item.rank)
+        seen_events.add(item.event_id)
+
+    if seen_events:
+        event_rows = await conn.fetch(
+            "SELECT id FROM events WHERE id = ANY($1)",
+            list(seen_events),
+        )
+        found_ids = {str(er["id"]) for er in event_rows}
+        missing = [str(eid) for eid in seen_events if str(eid) not in found_ids]
+        if missing:
+            raise HTTPException(status_code=404, detail="One or more selected events were not found")
+
+    async with conn.transaction():
+        await conn.execute("DELETE FROM critic_list_items WHERE list_id = $1", list_id)
+        for item in sorted(items, key=lambda x: x.rank):
+            commentary = item.commentary.strip() if item.commentary else None
+            await conn.execute(
+                """
+                INSERT INTO critic_list_items (list_id, event_id, rank, commentary)
+                VALUES ($1, $2, $3, $4)
+                """,
+                list_id,
+                item.event_id,
+                item.rank,
+                commentary or None,
+            )
+        await conn.execute("UPDATE critic_lists SET updated_at = now() WHERE id = $1", list_id)
+
+    updated_row = await conn.fetchrow(
+        """
+        SELECT cl.*, u.name AS author_name, u.publication AS author_publication
+        FROM critic_lists cl
+        JOIN users u ON u.id = cl.user_id
+        WHERE cl.id = $1
+        """,
+        list_id,
+    )
+    return await _fetch_critic_list_out(conn, updated_row)
+
+
+# ─────────────────────────────────────────────────────────────────────────────
 # 2. POST /api/reviews — Submit Review (FR-01, FR-06, FR-12)
 # ─────────────────────────────────────────────────────────────────────────────
 @router.post("", response_model=ReviewOut, status_code=status.HTTP_201_CREATED)
@@ -562,6 +1066,11 @@ async def submit_review(
     user_critic = is_approved_critic(current_user)
 
     if not user_critic:
+        if body.rating_scale != "out_of_10":
+            raise HTTPException(
+                status_code=403,
+                detail="Only approved critics can choose a custom rating scale."
+            )
         if body.sections:
             raise HTTPException(
                 status_code=403,
@@ -595,6 +1104,8 @@ async def submit_review(
                 status_code=400,
                 detail="Media attachment must be a valid URL starting with http:// or https://"
             )
+        if not body.is_draft:
+            require_critic_2fa_verified(current_user)
 
     sections_json_str = json.dumps(body.sections) if body.sections else None
 
@@ -622,21 +1133,23 @@ async def submit_review(
             # Create brand new review
             row = await conn.fetchrow(
                 """
-                INSERT INTO reviews (event_id, user_id, rating, headline, content, sections_json, media_url, is_spoiler, is_draft, scheduled_for, published_at, version)
-                VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, COALESCE($10, now()), 1)
+                INSERT INTO reviews (event_id, user_id, rating, rating_scale, display_rating, headline, content, sections_json, media_url, is_spoiler, is_draft, scheduled_for, published_at, version)
+                VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, COALESCE($12, now()), 1)
                 RETURNING *
                 """,
-                body.event_id, user_id, body.rating, body.headline, body.content,
-                sections_json_str, body.media_url, body.is_spoiler, body.is_draft, scheduled_for
+                body.event_id, user_id, body.rating, body.rating_scale, body.display_rating,
+                body.headline, body.content, sections_json_str, body.media_url,
+                body.is_spoiler, body.is_draft, scheduled_for
             )
 
             # Record initial version 1
             await conn.execute(
                 """
-                INSERT INTO review_versions (review_id, version_number, rating, headline, content, sections_json, is_spoiler, change_summary)
-                VALUES ($1, 1, $2, $3, $4, $5, $6, 'Initial critique submission')
+                INSERT INTO review_versions (review_id, version_number, rating, rating_scale, display_rating, headline, content, sections_json, is_spoiler, change_summary)
+                VALUES ($1, 1, $2, $3, $4, $5, $6, $7, $8, 'Initial critique submission')
                 """,
-                row["id"], body.rating, body.headline, body.content, sections_json_str, body.is_spoiler
+                row["id"], body.rating, body.rating_scale, body.display_rating,
+                body.headline, body.content, sections_json_str, body.is_spoiler
             )
 
     except asyncpg.UniqueViolationError:
@@ -663,6 +1176,8 @@ async def submit_review(
         event_id=str(row["event_id"]),
         user_id=str(user_id),
         rating=float(row["rating"]),
+        rating_scale=_row_get(row, "rating_scale", body.rating_scale),
+        display_rating=float(_row_get(row, "display_rating", body.display_rating)),
         headline=row["headline"],
         content=row["content"],
         sections=body.sections,
@@ -709,6 +1224,11 @@ async def update_review(
 
     user_critic = is_approved_critic(current_user)
     if not user_critic:
+        if body.rating_scale is not None and body.rating_scale != "out_of_10":
+            raise HTTPException(
+                status_code=403,
+                detail="Only approved critics can choose a custom rating scale."
+            )
         if body.sections is not None:
             raise HTTPException(
                 status_code=403,
@@ -725,7 +1245,35 @@ async def update_review(
                 detail="Only approved critics can schedule reviews for future publishing."
             )
 
-    new_rating = body.rating if body.rating is not None else float(review["rating"])
+    existing_scale = _row_get(review, "rating_scale", "out_of_10")
+    existing_display = float(_row_get(review, "display_rating", review["rating"]))
+    new_rating_scale = body.rating_scale if body.rating_scale is not None else existing_scale
+
+    if body.display_rating is not None or body.rating is not None or (
+        body.rating_scale is not None and body.rating_scale != existing_scale
+    ):
+        raw_rating = (
+            body.display_rating
+            if body.display_rating is not None
+            else (
+                body.rating
+                if body.rating is not None
+                else (existing_display if new_rating_scale == existing_scale else None)
+            )
+        )
+        if raw_rating is None:
+            raise HTTPException(
+                status_code=400,
+                detail="Provide display_rating or rating when changing rating_scale."
+            )
+        try:
+            new_rating, new_display_rating = normalize_rating(new_rating_scale, float(raw_rating))
+        except ValueError as exc:
+            raise HTTPException(status_code=400, detail=str(exc))
+    else:
+        new_rating = float(review["rating"])
+        new_display_rating = existing_display
+
     new_headline = body.headline if body.headline is not None else review["headline"]
     new_content = body.content if body.content is not None else review["content"]
     new_sections_json = json.dumps(body.sections) if body.sections is not None else review["sections_json"]
@@ -792,9 +1340,14 @@ async def update_review(
         new_scheduled_for = validate_schedule(body.scheduled_for)
         new_published_at = new_scheduled_for
 
+    if user_critic and not new_is_draft:
+        require_critic_2fa_verified(current_user)
+
     # A new version is recorded only when the text/rating actually changed
-        content_changed = (
+    content_changed = (
         new_rating != float(review["rating"])
+        or new_rating_scale != existing_scale
+        or new_display_rating != existing_display
         or new_headline != review["headline"]
         or new_content != review["content"]
         or new_sections_json != review["sections_json"]
@@ -807,22 +1360,22 @@ async def update_review(
         # Record historical version in review_versions (FR-28, NFR-16)
         await conn.execute(
             """
-            INSERT INTO review_versions (review_id, version_number, rating, headline, content, sections_json, is_spoiler, change_summary)
-            VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
+            INSERT INTO review_versions (review_id, version_number, rating, rating_scale, display_rating, headline, content, sections_json, is_spoiler, change_summary)
+            VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)
             """,
-            review_id, new_version, new_rating, new_headline, new_content, new_sections_json, new_spoiler,
+            review_id, new_version, new_rating, new_rating_scale, new_display_rating, new_headline, new_content, new_sections_json, new_spoiler,
             body.change_summary or f"Updated on {datetime.utcnow().strftime('%b %d, %Y')}"
         )
 
     row = await conn.fetchrow(
         """
         UPDATE reviews
-        SET rating=$1, headline=$2, content=$3, sections_json=$4, is_spoiler=$5, version=$6,
-            is_draft=$7, scheduled_for=$8, published_at=$9, media_url=$10, updated_at=now()
-        WHERE id=$11
+        SET rating=$1, rating_scale=$2, display_rating=$3, headline=$4, content=$5, sections_json=$6, is_spoiler=$7, version=$8,
+            is_draft=$9, scheduled_for=$10, published_at=$11, media_url=$12, updated_at=now()
+        WHERE id=$13
         RETURNING *
         """,
-        new_rating, new_headline, new_content, new_sections_json, new_spoiler, new_version,
+        new_rating, new_rating_scale, new_display_rating, new_headline, new_content, new_sections_json, new_spoiler, new_version,
         new_is_draft, new_scheduled_for, new_published_at, new_media_url, review_id
     )
 
@@ -841,6 +1394,8 @@ async def update_review(
         event_id=str(row["event_id"]),
         user_id=str(user_id),
         rating=float(row["rating"]),
+        rating_scale=_row_get(row, "rating_scale", new_rating_scale),
+        display_rating=float(_row_get(row, "display_rating", new_display_rating)),
         headline=row["headline"],
         content=row["content"],
         sections=body.sections,
@@ -856,7 +1411,9 @@ async def update_review(
         has_upvoted=False,
         comments_count=0,
         comments=[],
-        versions_count=new_version
+        versions_count=new_version,
+        views_count=int(_row_get(row, "views_count", 0)),
+        shares_count=int(_row_get(row, "shares_count", 0)),
     )
 
 
@@ -889,7 +1446,7 @@ async def delete_review(
         # Snapshot everything before the CASCADE wipes it
         versions = await conn.fetch(
             """
-            SELECT version_number, rating, headline, content, sections_json,
+            SELECT version_number, rating, rating_scale, display_rating, headline, content, sections_json,
                    is_spoiler, change_summary, created_at
             FROM review_versions WHERE review_id=$1 ORDER BY version_number
             """,
@@ -909,12 +1466,14 @@ async def delete_review(
         await conn.execute(
             """
             INSERT INTO review_deletions
-                (review_id, event_id, user_id, rating, headline, content, sections_json,
+                (review_id, event_id, user_id, rating, rating_scale, display_rating, headline, content, sections_json,
                  media_url, is_spoiler, version, published_at, last_updated_at,
                  versions_snapshot, comments_snapshot, upvotes_count, deleted_by)
-            VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16)
+            VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18)
             """,
             review["id"], review["event_id"], review["user_id"], review["rating"],
+            _row_get(review, "rating_scale", "out_of_10"),
+            _row_get(review, "display_rating", review["rating"]),
             review["headline"], review["content"], review["sections_json"],
             review["media_url"], review["is_spoiler"], review["version"],
             review["published_at"], review["updated_at"],
@@ -961,6 +1520,46 @@ async def toggle_upvote(
     return {"upvoted": upvoted, "upvotes_count": count}
 
 
+@router.post("/{review_id}/view")
+async def record_review_view(
+    review_id: uuid_module.UUID,
+    conn: asyncpg.Connection = Depends(get_conn),
+):
+    """Increment the view counter for a public review (FR-24)."""
+    row = await conn.fetchrow(
+        f"""
+        UPDATE reviews r
+        SET views_count = views_count + 1
+        WHERE r.id = $1 AND {PUBLIC_REVIEW_SQL}
+        RETURNING r.views_count
+        """,
+        review_id,
+    )
+    if not row:
+        raise HTTPException(status_code=404, detail="Review not found")
+    return {"views_count": int(row["views_count"])}
+
+
+@router.post("/{review_id}/share")
+async def record_review_share(
+    review_id: uuid_module.UUID,
+    conn: asyncpg.Connection = Depends(get_conn),
+):
+    """Increment the share counter for a public review (FR-24)."""
+    row = await conn.fetchrow(
+        f"""
+        UPDATE reviews r
+        SET shares_count = shares_count + 1
+        WHERE r.id = $1 AND {PUBLIC_REVIEW_SQL}
+        RETURNING r.shares_count
+        """,
+        review_id,
+    )
+    if not row:
+        raise HTTPException(status_code=404, detail="Review not found")
+    return {"shares_count": int(row["shares_count"])}
+
+
 # ─────────────────────────────────────────────────────────────────────────────
 # 5. GET /api/reviews/{review_id}/versions & Revert (FR-28, FR-29)
 # ─────────────────────────────────────────────────────────────────────────────
@@ -993,6 +1592,8 @@ async def list_review_versions(
             review_id=str(r["review_id"]),
             version_number=r["version_number"],
             rating=float(r["rating"]),
+            rating_scale=_row_get(r, "rating_scale", "out_of_10"),
+            display_rating=float(_row_get(r, "display_rating", r["rating"])),
             headline=r["headline"],
             content=r["content"],
             sections_json=json.loads(r["sections_json"]) if r["sections_json"] else None,
@@ -1027,22 +1628,24 @@ async def revert_review_version(
         raise HTTPException(status_code=404, detail="Version not found")
 
     new_version = review["version"] + 1
+    ver_scale = _row_get(target_ver, "rating_scale", "out_of_10")
+    ver_display = _row_get(target_ver, "display_rating", target_ver["rating"])
     await conn.execute(
         """
-        INSERT INTO review_versions (review_id, version_number, rating, headline, content, sections_json, is_spoiler, change_summary)
-        VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
+        INSERT INTO review_versions (review_id, version_number, rating, rating_scale, display_rating, headline, content, sections_json, is_spoiler, change_summary)
+        VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)
         """,
-        review_id, new_version, target_ver["rating"], target_ver["headline"], target_ver["content"],
+        review_id, new_version, target_ver["rating"], ver_scale, ver_display, target_ver["headline"], target_ver["content"],
         target_ver["sections_json"], target_ver["is_spoiler"], f"Reverted to Version {target_ver['version_number']}"
     )
 
     await conn.execute(
         """
         UPDATE reviews
-        SET rating=$1, headline=$2, content=$3, sections_json=$4, is_spoiler=$5, version=$6, updated_at=now()
-        WHERE id=$7
+        SET rating=$1, rating_scale=$2, display_rating=$3, headline=$4, content=$5, sections_json=$6, is_spoiler=$7, version=$8, updated_at=now()
+        WHERE id=$9
         """,
-        target_ver["rating"], target_ver["headline"], target_ver["content"],
+        target_ver["rating"], ver_scale, ver_display, target_ver["headline"], target_ver["content"],
         target_ver["sections_json"], target_ver["is_spoiler"], new_version, review_id
     )
     return {"message": f"Successfully reverted to Version {target_ver['version_number']}"}
@@ -1154,10 +1757,18 @@ async def export_review(
         raise HTTPException(status_code=404, detail="Review not found")
 
     pub_name = row["publication"] or "Independent Film Critic"
+    scale = _row_get(row, "rating_scale", "out_of_10")
+    disp = float(_row_get(row, "display_rating", row["rating"]))
+    if scale == "out_of_5":
+        rating_str = f"{disp:g}/5 ({float(row['rating']):.1f}/10)"
+    elif scale == "percentage":
+        rating_str = f"{int(round(disp))}% ({float(row['rating']):.1f}/10)"
+    else:
+        rating_str = f"{float(row['rating']):.1f}/10"
     text = f"""# {row['event_title']} — Film Critique
 By {row['author_name']} ({pub_name})
 Published: {row['published_at'].strftime('%B %d, %Y')}
-Rating: {row['rating']}/10 ({'Certified Fresh' if float(row['rating']) >= 6.0 else 'Rotten'})
+Rating: {rating_str} ({'Certified Fresh' if float(row['rating']) >= 6.0 else 'Rotten'})
 
 ## Headline / Verdict
 "{row['headline']}"
@@ -1335,7 +1946,7 @@ async def get_critic_profile(
     # Fetch published critic reviews with event info
     review_rows = await conn.fetch(
         f"""
-        SELECT r.id, r.event_id, r.rating, r.headline, r.content, r.sections_json,
+        SELECT r.id, r.event_id, r.rating, r.rating_scale, r.display_rating, r.headline, r.content, r.sections_json,
                r.media_url, r.is_spoiler, r.version, r.published_at, r.updated_at,
                e.title as event_title, e.poster_url as event_poster, e.genre as event_genre,
                COUNT(DISTINCT up.user_id) as upvotes_count
@@ -1376,6 +1987,8 @@ async def get_critic_profile(
             "event_poster": r["event_poster"],
             "event_genre": r["event_genre"],
             "rating": float(r["rating"]),
+            "rating_scale": _row_get(r, "rating_scale", "out_of_10"),
+            "display_rating": float(_row_get(r, "display_rating", r["rating"])),
             "headline": r["headline"],
             "content": r["content"],
             "sections": sections_dict,
