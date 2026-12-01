@@ -1,4 +1,5 @@
 from unittest.mock import AsyncMock, MagicMock
+import datetime
 import pytest
 from fastapi import FastAPI, HTTPException
 from fastapi.routing import APIRoute
@@ -6,6 +7,7 @@ from fastapi.testclient import TestClient
 
 from database import get_conn
 from dependencies import get_current_user
+from services.ticket_service import build_ticket_pdf, format_show_datetime
 from routers.tickets import (
     router,
     SCANNER_ROLES,
@@ -335,3 +337,186 @@ async def test_verify_ticket_cancelled():
     assert result["valid"] is False
     assert result["status"] == "cancelled"
     assert "cancelled" in result["message"]
+
+
+# ---------------------------------------------------------------------------
+# 4. Ticket Service Formatting & PDF Generation
+# ---------------------------------------------------------------------------
+
+def test_format_show_datetime_ist_and_edge_cases():
+    assert format_show_datetime(None) == ""
+    assert format_show_datetime("") == ""
+    assert format_show_datetime("2026-11-17T08:15:00Z") == "17 Nov 2026, 01:45 PM"
+    assert format_show_datetime("  2026-11-17 08:15:00+00:00  ") == "17 Nov 2026, 01:45 PM"
+    naive = datetime.datetime(2026, 11, 17, 8, 15)
+    assert format_show_datetime(naive) == "17 Nov 2026, 01:45 PM"
+    assert format_show_datetime(datetime.date(2026, 11, 17)) == "17 Nov 2026"
+    assert format_show_datetime("not-a-timestamp") == "not-a-timestamp"
+    assert format_show_datetime(12345) == "12345"
+
+
+def test_build_ticket_pdf_with_and_without_qr():
+    # Minimal 1x1 transparent PNG in base64
+    tiny_png_b64 = (
+        "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk"
+        "+A8AAQUBAScY42YAAAAASUVORK5CYII="
+    )
+    pdf_bytes = build_ticket_pdf(
+        {
+            "event_title": "Inception",
+            "venue_name": "PVR Icon",
+            "venue_city": "Ahmedabad",
+            "screen_name": "Audi 1",
+            "start_time": "2026-11-17T08:15:00Z",
+            "user_name": "Rishi",
+            "booking_id": SAMPLE_BOOKING_ID,
+            "total_amount": 500.0,
+            "seats": [{"row_label": "A", "seat_number": 5, "seat_type": "vip", "price": 500}],
+            "qr_b64": tiny_png_b64,
+        }
+    )
+    assert pdf_bytes.startswith(b"%PDF")
+    assert len(pdf_bytes) > 500
+
+    pdf_no_qr = build_ticket_pdf(
+        {
+            "event_title": "Inception",
+            "venue_name": "PVR Icon",
+            "screen_name": "Audi 1",
+            "start_time": "2026-11-17T08:15:00Z",
+            "user_name": "Rishi",
+            "booking_id": SAMPLE_BOOKING_ID,
+            "total_amount": 0,
+            "seats": [],
+        }
+    )
+    assert pdf_no_qr.startswith(b"%PDF")
+
+
+@pytest.mark.asyncio
+async def test_ticket_parse_scan_transfers_confirm_and_download(monkeypatch):
+    from routers import tickets as tr
+
+    # _parse_booking_id error branches and valid forms
+    with pytest.raises(HTTPException) as err:
+        tr._parse_booking_id(None, None)
+    assert err.value.status_code == 400
+
+    with pytest.raises(HTTPException) as err:
+        tr._parse_booking_id("TICKETFLOW:not-a-uuid", None)
+    assert err.value.status_code == 400
+
+    assert tr._parse_booking_id(SAMPLE_BOOKING_ID, None) == SAMPLE_BOOKING_ID
+    assert tr._parse_booking_id("ignored", SAMPLE_BOOKING_ID) == SAMPLE_BOOKING_ID
+
+    # Transfer QR delegation
+    monkeypatch.setattr(tr.transfers, "scan_transfer_qr", AsyncMock(return_value={"transfer": True}))
+    transfer_res = await scan_ticket(
+        TicketScanRequest(qr_data=f"{tr.transfers.TRANSFER_QR_PREFIX}token-123"),
+        OWNER_MANAGER,
+        make_conn(),
+    )
+    assert transfer_res == {"transfer": True}
+
+    # All seats transferred -> 409
+    conn = make_conn(fetchrow_result=_make_ticket_row(is_owner=True))
+    monkeypatch.setattr(tr.transfers, "seats_left_on_booking", AsyncMock(return_value=(2, [])))
+    monkeypatch.setattr(tr.transfers, "zones_left_on_booking", AsyncMock(return_value=[{"booking_zone_id": "z1", "name": "Pit", "quantity": 0, "unit_price": 100}]))
+    with pytest.raises(HTTPException) as err:
+        await scan_ticket(TicketScanRequest(booking_id=SAMPLE_BOOKING_ID), OWNER_MANAGER, conn)
+    assert err.value.status_code == 409
+
+    # Zones remaining + concurrent scan race (updated is None -> 409)
+    conn = make_conn()
+    conn.fetchrow.side_effect = [_make_ticket_row(is_owner=True), None]
+    monkeypatch.setattr(tr.transfers, "seats_left_on_booking", AsyncMock(return_value=(0, [])))
+    monkeypatch.setattr(tr.transfers, "zones_left_on_booking", AsyncMock(return_value=[{"booking_zone_id": "z1", "name": "Pit", "quantity": 2, "unit_price": 100}]))
+    with pytest.raises(HTTPException) as err:
+        await scan_ticket(TicketScanRequest(booking_id=SAMPLE_BOOKING_ID), OWNER_MANAGER, conn)
+    assert err.value.status_code == 409
+
+    # Zones remaining success
+    conn = make_conn()
+    conn.fetchrow.side_effect = [
+        _make_ticket_row(is_owner=True),
+        {"id": SAMPLE_TICKET_ID, "booking_id": SAMPLE_BOOKING_ID, "status": "used", "is_used": True},
+    ]
+    monkeypatch.setattr(tr.transfers, "close_pending_for_booking", AsyncMock())
+    ok_zone = await scan_ticket(TicketScanRequest(booking_id=SAMPLE_BOOKING_ID), OWNER_MANAGER, conn)
+    assert ok_zone["zones"] == [{"booking_zone_id": "z1", "name": "Pit", "quantity": 2}]
+
+    # confirm_and_generate_ticket: 404, 400, idempotent existing, fresh generate + email
+    conn = make_conn()
+    conn.fetchrow.return_value = None
+    with pytest.raises(HTTPException) as err:
+        await tr.confirm_and_generate_ticket(SAMPLE_BOOKING_ID, CUSTOMER_USER, conn)
+    assert err.value.status_code == 404
+
+    conn.fetchrow.return_value = {"id": SAMPLE_BOOKING_ID, "status": "pending"}
+    with pytest.raises(HTTPException) as err:
+        await tr.confirm_and_generate_ticket(SAMPLE_BOOKING_ID, CUSTOMER_USER, conn)
+    assert err.value.status_code == 400
+
+    conn.fetchrow.side_effect = [
+        {"id": SAMPLE_BOOKING_ID, "status": "confirmed"},
+        {"id": SAMPLE_TICKET_ID},
+    ]
+    existing_res = await tr.confirm_and_generate_ticket(SAMPLE_BOOKING_ID, CUSTOMER_USER, conn)
+    assert existing_res == {"message": "Ticket already generated", "ticket_id": SAMPLE_TICKET_ID}
+
+    conn = make_conn()
+    conn.fetchrow.side_effect = [
+        {
+            "id": SAMPLE_BOOKING_ID,
+            "status": "confirmed",
+            "total_amount": 500,
+            "show_id": "show-1",
+            "event_title": "Inception",
+            "venue_name": "PVR",
+            "city": "Ahmedabad",
+            "screen_name": "Audi 1",
+            "start_time": "2026-11-17T08:15:00Z",
+            "user_name": "Rishi",
+            "user_email": "rishi@example.com",
+        },
+        None,
+    ]
+    conn.fetch.return_value = [{"row_label": "A", "seat_number": 1, "seat_type": "vip", "price": 500}]
+    conn.fetchval = AsyncMock(return_value=SAMPLE_TICKET_ID)
+    monkeypatch.setattr(tr, "generate_qr_bytes", lambda _payload: ("b64", b"png"))
+    monkeypatch.setattr(tr, "build_ticket_pdf", lambda _data: b"%PDF-mock")
+    monkeypatch.setattr(tr, "send_ticket_email", lambda **_kwargs: True)
+    gen_res = await tr.confirm_and_generate_ticket(SAMPLE_BOOKING_ID, CUSTOMER_USER, conn)
+    assert gen_res == {"message": "Ticket generated and emailed", "ticket_id": SAMPLE_TICKET_ID}
+
+    # download_ticket_pdf: 404, 403, 200
+    conn = make_conn()
+    conn.fetchrow.return_value = None
+    with pytest.raises(HTTPException) as err:
+        await tr.download_ticket_pdf(SAMPLE_BOOKING_ID, CUSTOMER_USER, conn)
+    assert err.value.status_code == 404
+
+    conn.fetchrow.return_value = {"id": SAMPLE_BOOKING_ID, "status": "pending"}
+    with pytest.raises(HTTPException) as err:
+        await tr.download_ticket_pdf(SAMPLE_BOOKING_ID, CUSTOMER_USER, conn)
+    assert err.value.status_code == 403
+
+    conn.fetchrow.side_effect = [
+        {
+            "id": SAMPLE_BOOKING_ID,
+            "status": "confirmed",
+            "total_amount": 500,
+            "show_id": "show-1",
+            "event_title": "Inception",
+            "venue_name": "PVR",
+            "city": "Ahmedabad",
+            "screen_name": "Audi 1",
+            "start_time": "2026-11-17T08:15:00Z",
+            "user_name": "Rishi",
+            "user_email": "rishi@example.com",
+        },
+    ]
+    conn.fetch.return_value = []
+    dl = await tr.download_ticket_pdf(SAMPLE_BOOKING_ID, CUSTOMER_USER, conn)
+    assert dl.media_type == "application/pdf"
+    assert SAMPLE_BOOKING_ID[:8] in dl.headers["Content-Disposition"]

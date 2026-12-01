@@ -313,6 +313,74 @@ def test_risk_assessment_calculation():
     assert any(f["code"] == "BANK_NAME_MISMATCH" for f in high_risk["flags"])
 
 
+def test_risk_assessment_all_flags_boundaries_and_clamp():
+    """Verify exact weights, boundary thresholds (30 MEDIUM, 60 HIGH, 100 clamp), and recommendations."""
+    clean = assess_organizer_risk(
+        profile={"business_type": "INDIVIDUAL", "gstin_masked": ""},
+        bank_account={"verified": True},
+        bank_verification_result=None,
+        duplicate_collisions=[],
+        documents=[{"review_status": "APPROVED"}],
+    )
+    assert clean["risk_score"] == 0
+    assert clean["risk_level"] == "LOW"
+    assert clean["flags_count"] == 0
+    assert clean["recommendation"] == "Standard review process."
+
+    # Exact MEDIUM boundary: INVALID_IFSC (+30) => 30
+    invalid_ifsc = assess_organizer_risk(
+        profile={"business_type": "COMPANY", "gstin_masked": "24AAACT2727Q1ZW"},
+        bank_account={"verified": False},
+        bank_verification_result={"status": "INVALID_IFSC"},
+        duplicate_collisions=[],
+        documents=[],
+    )
+    assert invalid_ifsc["risk_score"] == 30
+    assert invalid_ifsc["risk_level"] == "MEDIUM"
+    assert invalid_ifsc["flags"][0]["weight"] == 30
+    assert invalid_ifsc["recommendation"] == "Standard review process."
+
+    # Exact HIGH boundary: NAME_MISMATCH (+25) + MISSING_GSTIN (+20) + REJECTED doc (+15) = 60
+    boundary_high = assess_organizer_risk(
+        profile={"business_type": "LLP", "gstin_masked": ""},
+        bank_account={"verified": False},
+        bank_verification_result={"status": "NAME_MISMATCH"},
+        duplicate_collisions=[],
+        documents=[{"review_status": "REJECTED"}],
+    )
+    assert boundary_high["risk_score"] == 60
+    assert boundary_high["risk_level"] == "HIGH"
+    assert [f["weight"] for f in boundary_high["flags"]] == [25, 20, 15]
+    assert "Reviewer caution required" in boundary_high["recommendation"]
+
+    # Unverified bank (+15)
+    unverified = assess_organizer_risk(
+        profile={"business_type": "INDIVIDUAL", "gstin_masked": None},
+        bank_account=None,
+        bank_verification_result=None,
+        duplicate_collisions=[],
+        documents=[],
+    )
+    assert unverified["risk_score"] == 15
+    assert unverified["flags"][0]["weight"] == 15
+
+    # Bank FAILED (+35) + 2 duplicate collisions (+100) => clamped to 100
+    clamped = assess_organizer_risk(
+        profile={"business_type": "COMPANY", "gstin_masked": ""},
+        bank_account={"verified": False},
+        bank_verification_result={"status": "FAILED"},
+        duplicate_collisions=[
+            {"kind": "PAN", "colliding_case_id": "c1"},
+            {"kind": "GSTIN", "colliding_case_id": "c2"},
+        ],
+        documents=[],
+    )
+    assert clamped["risk_score"] == 100
+    assert clamped["risk_level"] == "HIGH"
+    assert clamped["flags"][0]["weight"] == 50
+    assert clamped["flags"][2]["weight"] == 35
+
+
 # ==============================================================================
 # 3. REVIEWER CLAIM & DOCUMENT REVIEW TESTS
 # ==============================================================================

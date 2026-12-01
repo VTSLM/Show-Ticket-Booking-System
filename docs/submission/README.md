@@ -40,3 +40,8 @@
 ### Activity Diagrams (2)
 - `activity-customer-booking.png` — End-to-end booking workflow with 6 swimlanes
 - `activity-cancellation.png` — Cancellation and refund workflow with swimlanes
+
+### Testing Reports & Unit Catalog
+- `TicketFlow_Black_Box_Testing_Report.pdf` — Master black-box functional system testing deliverable
+- `TicketFlow_Mutation_Testing_Report.md` — Full-stack mutation testing report (all 65 backend modules via AST runner + 25 frontend modules via StrykerJS/RTL, with raw artifacts in `docs/mutation-testing/`)
+- `TicketFlow_Unit_Test_Cases_Catalog.md` — Complete catalog of all 603 automated unit test cases (`556` backend `pytest` + `47` frontend `Vitest`/`RTL`), with CSV companion at `docs/unit-test-cases.csv`

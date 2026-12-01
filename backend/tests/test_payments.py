@@ -103,3 +103,98 @@ async def test_verification_retry_returns_existing_receipt_without_writes(monkey
 
     assert result["receipt_number"] == "receipt-1"
     conn.execute.assert_not_awaited()
+
+
+@pytest.mark.asyncio
+async def test_payments_routes_auth_validation_and_success_paths(monkeypatch):
+    monkeypatch.setattr(payments, "RAZORPAY_KEY_SECRET", "unit-test-signing-key")
+    monkeypatch.setattr(payments, "RAZORPAY_KEY_ID", "rzp_test_unit")
+
+    # 1. GET /api/payments/booking/{booking_id}
+    conn = AsyncMock()
+    conn.fetchrow.return_value = {"id": "p1", "booking_id": BOOKING_ID, "status": "successful"}
+    res = await payments.get_payment_for_booking(BOOKING_ID, USER, conn)
+    assert res["id"] == "p1"
+
+    conn.fetchrow.return_value = None
+    with pytest.raises(HTTPException) as err:
+        await payments.get_payment_for_booking(BOOKING_ID, USER, conn)
+    assert err.value.status_code == 404
+
+    # 2. create_order guards (404 missing booking, 400 non-pending, 403 unaccepted terms)
+    conn = AsyncMock()
+    conn.transaction = Mock(return_value=AsyncMock())
+    conn.fetchrow.return_value = None
+    with pytest.raises(HTTPException) as err:
+        await payments.create_order(payments.CreateOrderRequest(booking_id=BOOKING_ID), USER, conn)
+    assert err.value.status_code == 404
+
+    conn.fetchrow.return_value = {"status": "confirmed", "total_amount": Decimal("100.00")}
+    with pytest.raises(HTTPException) as err:
+        await payments.create_order(payments.CreateOrderRequest(booking_id=BOOKING_ID), USER, conn)
+    assert err.value.status_code == 400
+
+    conn.fetchrow.side_effect = [
+        {"status": "pending", "total_amount": Decimal("100.00"), "show_id": "show-1"},
+        {"show_terms": "Must carry ID", "event_terms": None},
+        None,
+        None,
+    ]
+    conn.fetchval.return_value = None
+    with pytest.raises(HTTPException) as err:
+        await payments.create_order(payments.CreateOrderRequest(booking_id=BOOKING_ID), USER, conn)
+    assert err.value.status_code == 403
+
+    # 3. verify_payment guards (404, 403, 400 order mismatch, 400 bad sig, 400 non-pending, 200 fresh)
+    sig = hmac.new(b"unit-test-signing-key", f"{ORDER_ID}|{PAYMENT_ID}".encode(), hashlib.sha256).hexdigest()
+    req = payments.VerifyRequest(razorpay_order_id=ORDER_ID, razorpay_payment_id=PAYMENT_ID, razorpay_signature=sig)
+
+    conn = AsyncMock()
+    conn.transaction = Mock(return_value=AsyncMock())
+    conn.fetchrow.return_value = None
+    with pytest.raises(HTTPException) as err:
+        await payments.verify_payment(BOOKING_ID, req, USER, conn)
+    assert err.value.status_code == 404
+
+    conn.fetchrow.return_value = {"user_id": "other-user", "status": "pending"}
+    with pytest.raises(HTTPException) as err:
+        await payments.verify_payment(BOOKING_ID, req, USER, conn)
+    assert err.value.status_code == 403
+
+    conn.fetchrow.return_value = {"user_id": USER["id"], "status": "pending"}
+    conn.fetchval.return_value = None
+    with pytest.raises(HTTPException) as err:
+        await payments.verify_payment(BOOKING_ID, req, USER, conn)
+    assert err.value.status_code == 400
+
+    conn.fetchval.return_value = "po-1"
+    bad_req = payments.VerifyRequest(razorpay_order_id=ORDER_ID, razorpay_payment_id=PAYMENT_ID, razorpay_signature="bad")
+    with pytest.raises(HTTPException) as err:
+        await payments.verify_payment(BOOKING_ID, bad_req, USER, conn)
+    assert err.value.status_code == 400
+
+    conn.fetchrow.return_value = {"user_id": USER["id"], "status": "cancelled"}
+    with pytest.raises(HTTPException) as err:
+        await payments.verify_payment(BOOKING_ID, req, USER, conn)
+    assert err.value.status_code == 400
+
+    # Successful fresh verification
+    conn = AsyncMock()
+    conn.transaction = Mock(return_value=AsyncMock())
+    conn.fetchrow.return_value = {"user_id": USER["id"], "status": "pending"}
+    conn.fetchval.side_effect = ["po-1", "pay-db-1"]
+    ok = await payments.verify_payment(BOOKING_ID, req, USER, conn)
+    assert ok == {
+        "status": "success",
+        "booking_id": BOOKING_ID,
+        "receipt_number": f"TF-{BOOKING_ID[:8].upper()}-{PAYMENT_ID[-6:]}",
+    }
+
+    # 4. GET /api/payments/receipts/{receipt_number}
+    conn = AsyncMock()
+    conn.fetchrow.return_value = {"receipt_number": "TF-1", "total_amount": Decimal("450.00")}
+    assert (await payments.get_receipt("TF-1", USER, conn))["receipt_number"] == "TF-1"
+    conn.fetchrow.return_value = None
+    with pytest.raises(HTTPException) as err:
+        await payments.get_receipt("TF-MISSING", USER, conn)
+    assert err.value.status_code == 404

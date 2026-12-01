@@ -736,3 +736,81 @@ async def test_webhook_keeps_demo_transfer_refunds_separate(monkeypatch):
     result = await cancellations.razorpay_refund_webhook(request, "signature", conn)
     assert result["reason"] == "Transfer demo refund"
     conn.fetchrow.assert_not_awaited()
+
+
+@pytest.mark.asyncio
+async def test_policy_lookup_fallbacks_and_edge_boundaries(monkeypatch):
+    from services import cancellation_policy_service as cps
+
+    # 1. Custom show policy, DB default fallback, and static DEFAULT_POLICY fallback
+    conn = AsyncMock()
+    conn.fetchrow.side_effect = [
+        {"name": "Strict", "cutoff_hours": 4, "deduction_percentage": 10.0, "flat_cancellation_fee": 5.0, "is_refundable": True, "description": "Strict"},
+        None,
+        {"name": "DB Default", "cutoff_hours": 2, "deduction_percentage": 0.0, "flat_cancellation_fee": 0.0, "is_refundable": True, "description": "DB"},
+        None,
+        None,
+    ]
+    assert (await cps.get_show_cancellation_policy(conn, SHOW_ID))["name"] == "Strict"
+    assert (await cps.get_show_cancellation_policy(conn, SHOW_ID))["name"] == "DB Default"
+    assert (await cps.get_show_cancellation_policy(conn, SHOW_ID))["name"] == DEFAULT_POLICY["name"]
+
+    # 2. Frozen clock for exact boundaries (start_time and cutoff_time) + naive datetime
+    fixed_now = datetime(2026, 12, 1, 10, 0, tzinfo=timezone.utc)
+
+    class FixedDatetime(datetime):
+        @classmethod
+        def now(cls, tz=None):
+            return fixed_now if tz else fixed_now.replace(tzinfo=None)
+
+    monkeypatch.setattr(cps, "datetime", FixedDatetime)
+
+    # Missing start_time
+    ok, msg, _ = evaluate_cancellation_eligibility({"status": "confirmed", "start_time": None}, DEFAULT_POLICY)
+    assert ok is False and "unavailable" in msg
+
+    # Exact now == start_time
+    ok, msg, _ = evaluate_cancellation_eligibility(
+        {"status": "confirmed", "start_time": fixed_now.replace(tzinfo=None)},
+        DEFAULT_POLICY,
+    )
+    assert ok is False and "started" in msg
+
+    # Exact now == cutoff_time (2 hours before)
+    ok, msg, _ = evaluate_cancellation_eligibility(
+        {"status": "confirmed", "start_time": fixed_now + timedelta(hours=2)},
+        DEFAULT_POLICY,
+    )
+    assert ok is False and "deadline" in msg
+
+    # Unpaid or zero total_paid => has_payment=False and zero expected_refund
+    ok, _, bd = evaluate_cancellation_eligibility(
+        {
+            "status": "confirmed",
+            "start_time": fixed_now + timedelta(hours=3),
+            "payment_id": "pay-1",
+            "payment_status": "successful",
+            "total_amount": 0.0,
+            "paid_amount": 0.0,
+        },
+        DEFAULT_POLICY,
+    )
+    assert ok is True and bd["has_payment"] is False and bd["expected_refund"] == 0.0 and bd["ticket_amount"] == 0.0
+
+    # Deduction capped at total_paid
+    ok, _, bd = evaluate_cancellation_eligibility(
+        {
+            "status": "completed",
+            "start_time": fixed_now + timedelta(hours=3),
+            "payment_id": "pay-1",
+            "payment_status": "successful",
+            "total_amount": 100.0,
+            "paid_amount": 100.0,
+        },
+        {"name": "HighFee", "cutoff_hours": 2, "deduction_percentage": 80.0, "flat_cancellation_fee": 50.0, "is_refundable": True},
+    )
+    assert ok is True and bd["cancellation_charge"] == 100.0 and bd["expected_refund"] == 0.0
+
+    # Webhook signature edge guards
+    assert refund_service.verify_razorpay_webhook_signature(b"{}", "", "secret") is False
+    assert refund_service.verify_razorpay_webhook_signature(b"{}", "sig", "") is False

@@ -165,3 +165,51 @@ def test_disabled_switch_lets_everything_through():
     client = TestClient(app)
     for _ in range(10):
         assert client.post("/api/things").status_code == 200
+
+
+def test_limiter_exact_retry_after_sweep_and_header_guards():
+    import asyncio
+    from rate_limit import MAX_WINDOW, _env_bool
+
+    clock = FakeClock()
+    limiter = RateLimiter(clock)
+
+    assert limiter.check("k1", 1, 60) == (True, 0)
+    clock.now += 10.0
+    allowed, retry = limiter.check("k1", 1, 60)
+    assert allowed is False
+    # remaining = (1000 + 60 - 1010) = 50 -> int(50) + 1 = 51
+    assert retry == 51
+
+    # Exact expiry boundary: hits[0] == now - window (1000 == 1060 - 60)
+    clock.now = 1060.0
+    assert limiter.check("k1", 1, 60) == (True, 0)
+
+    # Sweep removes keys idle >= MAX_WINDOW after 60s sweep interval
+    clock.now = 1060.0 + MAX_WINDOW + 1.0
+    assert limiter.check("k2", 1, 60) == (True, 0)
+    assert "k1" not in limiter._hits
+    assert "k2" in limiter._hits
+
+    # _user_key rejects non-Bearer or empty Bearer and matches rule method/path strictly
+    assert RateLimitMiddleware._user_key({b"authorization": b"Basic abcdefghijk"}) is None
+    assert RateLimitMiddleware._user_key({b"authorization": b"Bearer "}) is None
+    assert RateLimitMiddleware._user_key({b"authorization": b"Bearer tok"}) is not None
+
+    mw = RateLimitMiddleware(lambda s, r, se: None, rules=[THINGS], enabled=True)
+    assert mw._match("GET", "/api/things") is None
+    assert mw._match("POST", "/api/other") is None
+    assert mw._match("POST", "/api/things") == THINGS
+    assert mw._client_ip({}, {}) == "unknown"
+    assert _env_bool("DEFINITELY_UNSET_ENV_VAR_XYZ", True) is True
+
+    # Non-HTTP ASGI scope bypasses limiter directly
+    called = False
+
+    async def dummy_app(scope, receive, send):
+        nonlocal called
+        called = True
+
+    ws_mw = RateLimitMiddleware(dummy_app, rules=[THINGS], enabled=True)
+    asyncio.run(ws_mw({"type": "websocket"}, None, None))
+    assert called is True
