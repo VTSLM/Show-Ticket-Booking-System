@@ -16,6 +16,8 @@ from services.payment_audit import AuditEvent, audited
 
 logger = logging.getLogger(__name__)
 
+logger = logging.getLogger(__name__)
+
 # (connect, read) timeout in seconds for the Razorpay HTTP call
 RAZORPAY_TIMEOUT = (5, 30)
 

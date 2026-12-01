@@ -3,8 +3,10 @@ from unittest.mock import AsyncMock
 
 import pytest
 from fastapi import HTTPException
+from pydantic import ValidationError
 
 from routers.bookings import _price_with_coupon
+from routers.manager import CouponCreate
 
 
 @pytest.mark.asyncio
@@ -52,3 +54,23 @@ async def test_empty_coupon_keeps_full_price():
         Decimal("100.00"),
     )
     conn.fetchrow.assert_not_awaited()
+
+
+def test_coupon_percentage_can_be_exactly_one_hundred():
+    assert CouponCreate(code="FREE100", percent_off=100).percent_off == 100
+    with pytest.raises(ValidationError):
+        CouponCreate(code="FREE100", percent_off=Decimal("100.01"))
+
+
+@pytest.mark.asyncio
+async def test_full_coupon_discount_reduces_booking_total_to_zero():
+    conn = AsyncMock()
+    conn.fetchrow.return_value = {
+        "id": "coupon-id",
+        "code": "FREE100",
+        "discount_percent": Decimal("100.00"),
+    }
+
+    result = await _price_with_coupon(conn, Decimal("499.95"), "FREE100")
+
+    assert result == ("coupon-id", "FREE100", Decimal("499.95"), Decimal("499.95"), Decimal("0.00"))
