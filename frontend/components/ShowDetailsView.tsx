@@ -28,6 +28,33 @@ function screenFormat(screenName?: string | null): string {
   return "2D";
 }
 
+function getYouTubeVideoId(value?: string | null): string | null {
+  if (!value) return null;
+
+  try {
+    const url = new URL(value);
+    const host = url.hostname.toLowerCase().replace(/^www\./, "");
+    let videoId: string | null = null;
+
+    if (host === "youtu.be") {
+      videoId = url.pathname.split("/").filter(Boolean)[0] ?? null;
+    } else if (
+      host === "youtube.com" ||
+      host === "m.youtube.com" ||
+      host === "youtube-nocookie.com"
+    ) {
+      videoId = url.searchParams.get("v");
+      if (!videoId) {
+        videoId = url.pathname.match(/^\/(?:embed|shorts|live)\/([^/?]+)/)?.[1] ?? null;
+      }
+    }
+
+    return videoId && /^[A-Za-z0-9_-]{11}$/.test(videoId) ? videoId : null;
+  } catch {
+    return null;
+  }
+}
+
 export default function ShowDetailsView({
   showData,
   preselectedShowId,
@@ -154,6 +181,7 @@ export default function ShowDetailsView({
   const backdrop = showData.backdrop_url || showData.poster_url;
   const poster = showData.poster_url;
   const eventId = showData.event_id || showData.id;
+  const trailerVideoId = getYouTubeVideoId(showData.trailer_url);
   // Wishlist works on events: use the real event id (never a show id)
   const wishEventId: string | null = showData.event_id || (isEventMode ? showData.id : null) || null;
 
@@ -579,7 +607,7 @@ export default function ShowDetailsView({
         </div>
       </div>
 
-      {/* 2. Main Content: About, Cast, Formats, and Theatres List */}
+      {/* 2. Main Content: About, Trailer, Cast, Formats, and Theatres List */}
       <div className="mx-auto max-w-7xl px-4 py-10 sm:px-6 lg:px-8">
         <div className="grid grid-cols-1 gap-10 lg:grid-cols-3">
           {/* Main Column */}
@@ -591,6 +619,29 @@ export default function ShowDetailsView({
                 <p className="mt-3 whitespace-pre-line text-sm leading-relaxed text-slate-300">
                   {showData.description}
                 </p>
+              </section>
+            )}
+
+            {/* Embedded YouTube trailer */}
+            {showData.trailer_url && (
+              <section className="rounded-2xl border border-slate-800 bg-[#0e121d] p-6 shadow-sm">
+                <h2 className="text-xl font-bold text-white">Official Trailer</h2>
+                {trailerVideoId ? (
+                  <div className="mt-4 aspect-video overflow-hidden rounded-xl bg-black">
+                    <iframe
+                      className="h-full w-full"
+                      src={`https://www.youtube-nocookie.com/embed/${trailerVideoId}`}
+                      title={`${title} trailer`}
+                      allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; web-share"
+                      referrerPolicy="strict-origin-when-cross-origin"
+                      allowFullScreen
+                    />
+                  </div>
+                ) : (
+                  <p className="mt-3 text-sm text-slate-400">
+                    The trailer URL is invalid or unsupported.
+                  </p>
+                )}
               </section>
             )}
 
@@ -759,39 +810,39 @@ export default function ShowDetailsView({
                     </div>
 
                     {/* City Selector */}
-{uniqueCities.length > 0 && (
-  <div
-    className="flex min-w-0 max-w-full items-center gap-2"
-    data-testid="city-picker"
-  >
-    <span className="shrink-0 text-xs font-semibold text-slate-400">
-      City:
-    </span>
+                    {uniqueCities.length > 0 && (
+                      <div
+                        className="flex min-w-0 max-w-full items-center gap-2"
+                        data-testid="city-picker"
+                      >
+                        <span className="shrink-0 text-xs font-semibold text-slate-400">
+                          City:
+                        </span>
 
-    <ScrollTabs activeKey={selectedCity} label="cities">
-      {uniqueCities.map((c) => (
-        <button
-          key={c}
-          type="button"
-          data-active={selectedCity === c}
-          aria-pressed={selectedCity === c}
-          onClick={() => {
-            setSelectedCity(c);
-            setCityChosen(true);
-            setSelectedDateFilter("all");
-          }}
-          className={`shrink-0 whitespace-nowrap rounded-md px-3 py-1 text-xs font-semibold transition ${
-            selectedCity === c
-              ? "bg-blue-600 text-white shadow-sm"
-              : "text-slate-300 hover:bg-slate-800"
-          }`}
-        >
-          📍 {c}
-        </button>
-      ))}
-    </ScrollTabs>
-  </div>
-)}
+                        <ScrollTabs activeKey={selectedCity} label="cities">
+                          {uniqueCities.map((c) => (
+                            <button
+                              key={c}
+                              type="button"
+                              data-active={selectedCity === c}
+                              aria-pressed={selectedCity === c}
+                              onClick={() => {
+                                setSelectedCity(c);
+                                setCityChosen(true);
+                                setSelectedDateFilter("all");
+                              }}
+                              className={`shrink-0 whitespace-nowrap rounded-md px-3 py-1 text-xs font-semibold transition ${
+                                selectedCity === c
+                                  ? "bg-blue-600 text-white shadow-sm"
+                                  : "text-slate-300 hover:bg-slate-800"
+                              }`}
+                            >
+                              📍 {c}
+                            </button>
+                          ))}
+                        </ScrollTabs>
+                      </div>
+                    )}
                   </div>
                 </div>
 
@@ -834,36 +885,36 @@ export default function ShowDetailsView({
                 {/* Filters Bar: Format Selector (movies with more than one format) + Legend */}
                 <div className="mt-4 flex flex-wrap items-center justify-between gap-4 py-2">
                   {offerFormatChoice ? (
-                  <div className="flex flex-wrap items-center gap-2">
-                    <span className="text-xs font-bold text-slate-400 uppercase tracking-wider mr-1">
-                      Format:
-                    </span>
-                    <button
-                      type="button"
-                      onClick={() => setSelectedFormat("all")}
-                      className={`rounded-lg px-3 py-1.5 text-xs font-bold transition ${
-                        selectedFormat === "all"
-                          ? "border border-rose-500 bg-rose-500/10 text-rose-400"
-                          : "border border-slate-800 bg-slate-900 text-slate-400 hover:border-slate-700 hover:text-white"
-                      }`}
-                    >
-                      All Formats
-                    </button>
-                    {bookableFormats.map((fmt) => (
+                    <div className="flex flex-wrap items-center gap-2">
+                      <span className="text-xs font-bold text-slate-400 uppercase tracking-wider mr-1">
+                        Format:
+                      </span>
                       <button
-                        key={fmt}
                         type="button"
-                        onClick={() => setSelectedFormat(fmt)}
+                        onClick={() => setSelectedFormat("all")}
                         className={`rounded-lg px-3 py-1.5 text-xs font-bold transition ${
-                          selectedFormat === fmt
+                          selectedFormat === "all"
                             ? "border border-rose-500 bg-rose-500/10 text-rose-400"
                             : "border border-slate-800 bg-slate-900 text-slate-400 hover:border-slate-700 hover:text-white"
                         }`}
                       >
-                        {fmt}
+                        All Formats
                       </button>
-                    ))}
-                  </div>
+                      {bookableFormats.map((fmt) => (
+                        <button
+                          key={fmt}
+                          type="button"
+                          onClick={() => setSelectedFormat(fmt)}
+                          className={`rounded-lg px-3 py-1.5 text-xs font-bold transition ${
+                            selectedFormat === fmt
+                              ? "border border-rose-500 bg-rose-500/10 text-rose-400"
+                              : "border border-slate-800 bg-slate-900 text-slate-400 hover:border-slate-700 hover:text-white"
+                          }`}
+                        >
+                          {fmt}
+                        </button>
+                      ))}
+                    </div>
                   ) : (
                     <span />
                   )}
@@ -955,19 +1006,19 @@ export default function ShowDetailsView({
                             const isFastFilling = availCount > 0 && availCount <= 25;
 
                             return isAvail ? (
-                                <Link
-                                  key={s.show_id}
-                                  href={`/shows/${s.show_id}/seats`}
-                                  className={`group flex flex-col items-center justify-center rounded-xl border px-5 py-3 transition active:scale-95 ${
-                                    isFastFilling
-                                      ? "border-amber-500/40 bg-slate-900/90 hover:border-amber-400 hover:bg-amber-950/20"
-                                      : "border-slate-700/80 bg-slate-900 hover:border-blue-500 hover:bg-blue-950/30 hover:shadow-lg"
-                                  }`}
-                                >
-                                  <span className="text-base font-extrabold text-white group-hover:text-blue-400">
-                                    {formatTime(s.start_time)}
-                                  </span>
-                                  <div className="mt-1 flex items-center gap-1.5 text-[11px]">
+                              <Link
+                                key={s.show_id}
+                                href={`/shows/${s.show_id}/seats`}
+                                className={`group flex flex-col items-center justify-center rounded-xl border px-5 py-3 transition active:scale-95 ${
+                                  isFastFilling
+                                    ? "border-amber-500/40 bg-slate-900/90 hover:border-amber-400 hover:bg-amber-950/20"
+                                    : "border-slate-700/80 bg-slate-900 hover:border-blue-500 hover:bg-blue-950/30 hover:shadow-lg"
+                                }`}
+                              >
+                                <span className="text-base font-extrabold text-white group-hover:text-blue-400">
+                                  {formatTime(s.start_time)}
+                                </span>
+                                <div className="mt-1 flex items-center gap-1.5 text-[11px]">
                                   <span className="font-bold text-slate-300 uppercase">
                                     {s.screen_name || (isMovie ? "2D" : "Stage")}
                                   </span>
@@ -978,51 +1029,47 @@ export default function ShowDetailsView({
                                 </div>
                                 <span
                                   className={`mt-1 flex items-center gap-1 text-[10px] font-bold ${
-                                    isFastFilling
-                                      ? "text-amber-400"
-                                      : "text-emerald-400"
+                                    isFastFilling ? "text-amber-400" : "text-emerald-400"
                                   }`}
                                 >
                                   <span
                                     className={`h-1.5 w-1.5 rounded-full ${
-                                      isFastFilling
-                                        ? "bg-amber-400"
-                                        : "bg-emerald-400"
+                                      isFastFilling ? "bg-amber-400" : "bg-emerald-400"
                                     }`}
                                   />
                                   {isFastFilling ? "FAST FILLING" : "AVAILABLE"}
-                                  </span>
-                                </Link>
-                              ) : (
-                                <button
-                                  key={s.show_id}
-                                  type="button"
-                                  onClick={() =>
-                                    waitlistPositions[s.show_id] !== undefined
-                                      ? handleLeaveWaitlist(s.show_id)
-                                      : handleJoinWaitlist(s.show_id)
-                                  }
-                                  disabled={waitlistLoadingId === s.show_id}
-                                  className="group flex flex-col items-center justify-center rounded-xl border border-slate-700 bg-slate-950/70 px-5 py-3 transition hover:border-purple-500 hover:bg-purple-950/20 disabled:cursor-not-allowed disabled:opacity-70"
-                                >
-                                  <span className="text-base font-extrabold text-white">
-                                    {formatTime(s.start_time)}
-                                  </span>
-                                  <span className="mt-1 text-[11px] font-bold text-purple-300">
-                                    {waitlistLoadingId === s.show_id
-                                      ? "Please wait..."
-                                      : waitlistPositions[s.show_id] !== undefined
-                                      ? `Waitlist #${waitlistPositions[s.show_id]}`
-                                      : "Join Waitlist"}
-                                  </span>
-                                  {waitlistPositions[s.show_id] !== undefined &&
-                                    waitlistLoadingId !== s.show_id && (
-                                      <span className="mt-0.5 text-[10px] text-slate-400 group-hover:text-red-400">
-                                        Click to leave
-                                      </span>
-                                    )}
-                                </button>
-                              );
+                                </span>
+                              </Link>
+                            ) : (
+                              <button
+                                key={s.show_id}
+                                type="button"
+                                onClick={() =>
+                                  waitlistPositions[s.show_id] !== undefined
+                                    ? handleLeaveWaitlist(s.show_id)
+                                    : handleJoinWaitlist(s.show_id)
+                                }
+                                disabled={waitlistLoadingId === s.show_id}
+                                className="group flex flex-col items-center justify-center rounded-xl border border-slate-700 bg-slate-950/70 px-5 py-3 transition hover:border-purple-500 hover:bg-purple-950/20 disabled:cursor-not-allowed disabled:opacity-70"
+                              >
+                                <span className="text-base font-extrabold text-white">
+                                  {formatTime(s.start_time)}
+                                </span>
+                                <span className="mt-1 text-[11px] font-bold text-purple-300">
+                                  {waitlistLoadingId === s.show_id
+                                    ? "Please wait..."
+                                    : waitlistPositions[s.show_id] !== undefined
+                                    ? `Waitlist #${waitlistPositions[s.show_id]}`
+                                    : "Join Waitlist"}
+                                </span>
+                                {waitlistPositions[s.show_id] !== undefined &&
+                                  waitlistLoadingId !== s.show_id && (
+                                    <span className="mt-0.5 text-[10px] text-slate-400 group-hover:text-red-400">
+                                      Click to leave
+                                    </span>
+                                  )}
+                              </button>
+                            );
                           })}
                         </div>
                       </div>
