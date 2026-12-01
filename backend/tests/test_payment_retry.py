@@ -115,3 +115,21 @@ async def test_attempts_endpoint_checks_ownership_and_booking_state(monkeypatch)
     assert out["retry_allowed"] is False and out["booking_status"] == "confirmed"
     assert "user_id = $2" in conn.fetchrow.call_args.args[0]
 
+
+@pytest.mark.asyncio
+async def test_gateway_rate_limit_returns_retryable_503_and_creates_nothing(monkeypatch, audit_rows):
+    """NFR-08: a throttled order creation is retryable and leaves no half-made order."""
+    import razorpay
+
+    provider = Mock()
+    provider.order.create.side_effect = razorpay.errors.BadRequestError("Too many requests")
+    monkeypatch.setattr(payments, "get_razorpay", lambda: provider)
+    conn = _checkout_conn()
+    conn.fetchval.return_value = None
+
+    with pytest.raises(HTTPException) as exc:
+        await payments.create_order(payments.CreateOrderRequest(booking_id=BOOKING_ID), USER, conn)
+
+    assert exc.value.status_code == 503 and exc.value.headers == {"Retry-After": "5"}
+    conn.execute.assert_not_awaited()
+    assert audit_rows[-1].outcome == "gateway_error"

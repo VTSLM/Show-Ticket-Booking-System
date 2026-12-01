@@ -22,6 +22,11 @@ def get_razorpay():
     return razorpay.Client(auth=(RAZORPAY_KEY_ID, RAZORPAY_KEY_SECRET))
 
 
+def _is_rate_limited(exc: Exception) -> bool:
+    text = str(exc).lower()
+    return "too many requests" in text or "rate limit" in text
+
+
 class CreateOrderRequest(BaseModel):
     booking_id: str
 
@@ -141,6 +146,14 @@ async def _create_order(req: CreateOrderRequest, current_user: dict, conn: async
                     timeout=10,
                 )
             except razorpay.errors.BadRequestError as exc:
+                if _is_rate_limited(exc):
+                    # NFR-08: Razorpay throttled us at peak. Nothing was created; the customer can retry.
+                    logger.warning("Razorpay rate limit on order creation for booking %s", req.booking_id)
+                    raise HTTPException(
+                        status_code=503,
+                        detail="Payments are busy right now. Please try again in a few seconds.",
+                        headers={"Retry-After": "5"},
+                    ) from exc
                 logger.warning("Razorpay rejected order creation for booking %s", req.booking_id)
                 raise HTTPException(
                     status_code=502, detail="Razorpay could not open checkout. Please try again or contact support."
