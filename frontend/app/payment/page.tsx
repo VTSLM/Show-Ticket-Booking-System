@@ -4,7 +4,7 @@ import { useSearchParams, useRouter } from "next/navigation";
 import Script from "next/script";
 import toast from "react-hot-toast";
 import { friendlyErrorMessage } from "@/lib/errorMessages";
-import { bookingsApi, paymentsApi, ticketsApi } from "@/lib/api";
+import { bookingsApi, paymentsApi, ticketsApi, type PaymentAttempts } from "@/lib/api";
 import { useAuth } from "@/contexts/AuthContext";
 
 interface PaymentVerification {
@@ -27,11 +27,19 @@ interface RazorpayOptions {
   modal: { ondismiss: () => void };
 }
 
+interface PaymentFailure {
+  error?: { description?: string; reason?: string; metadata?: { payment_id?: string } };
+}
+
+const METHOD_LABELS: Record<string, string> = {
+  card: "card", upi: "UPI", netbanking: "net banking", wallet: "wallet", emi: "EMI", paylater: "pay later",
+};
+
 declare global {
   interface Window {
     Razorpay?: new (options: RazorpayOptions) => {
       open: () => void;
-      on: (event: "payment.failed", handler: () => void) => void;
+      on: (event: "payment.failed", handler: (response: PaymentFailure) => void) => void;
     };
   }
 }
@@ -49,6 +57,8 @@ function PaymentForm() {
   const [checkoutError, setCheckoutError] = useState("");
   const [verification, setVerification] = useState<PaymentVerification | null>(null);
   const [phone, setPhone] = useState<string | null>(null);
+  const [attempts, setAttempts] = useState<PaymentAttempts | null>(null);
+  const [checkingAttempts, setCheckingAttempts] = useState(false);
   const contact = phone ?? profile?.phone ?? "";
 
   useEffect(() => {
@@ -63,6 +73,29 @@ function PaymentForm() {
       .finally(() => { if (active) setLoading(false); });
     return () => { active = false; };
   }, [bookingId, authLoading, user]);
+
+  // FR-13: know whether an earlier attempt failed (retry allowed) or may still complete (re-check only).
+  const refreshAttempts = async () => {
+    if (!bookingId) return null;
+    setCheckingAttempts(true);
+    try {
+      const result = await paymentsApi.attempts(bookingId);
+      setAttempts(result);
+      if (result.booking_status === "confirmed") {
+        setBooking((b: any) => (b ? { ...b, status: "confirmed" } : b));
+      }
+      return result;
+    } catch {
+      return null;
+    } finally {
+      setCheckingAttempts(false);
+    }
+  };
+
+  useEffect(() => {
+    if (booking?.status === "pending") refreshAttempts();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [booking?.status, bookingId]);
 
   const verifyCheckout = async (response: PaymentVerification) => {
     setVerification(response);
@@ -98,6 +131,11 @@ function PaymentForm() {
     setCheckoutError("");
     setPaying(true);
     try {
+      const latest = await refreshAttempts();
+      if (latest && !latest.retry_allowed) {
+        setPaying(false);
+        return;
+      }
       const order = await paymentsApi.createOrder(bookingId);
       const checkout = new Razorpay({
         key: order.key_id,
@@ -112,8 +150,12 @@ function PaymentForm() {
         handler: verifyCheckout,
         modal: { ondismiss: () => setPaying(false) },
       });
-      checkout.on("payment.failed", () => {
-        setCheckoutError("Razorpay could not complete the payment. You can retry with the same booking.");
+      checkout.on("payment.failed", (failure) => {
+        const reason = failure?.error?.description;
+        setCheckoutError(
+          `${reason ? `${reason}. ` : ""}You can try again with another payment method.`
+        );
+        refreshAttempts();
       });
       checkout.open();
     } catch (error) {
@@ -238,8 +280,23 @@ function PaymentForm() {
           <button onClick={() => verifyCheckout(verification)} disabled={verifying} className="btn-primary w-full py-3">
             {verifying ? "Verifying payment…" : "Retry payment verification"}
           </button>
+        ) : canPay && attempts && !attempts.retry_allowed && attempts.state ? (
+          <div className="space-y-3 text-center">
+            <p className="text-sm text-amber-400">{attempts.message}</p>
+            <button onClick={refreshAttempts} disabled={checkingAttempts} className="btn-primary w-full py-3">
+              {checkingAttempts ? "Checking payment…" : "Check payment status again"}
+            </button>
+          </div>
         ) : canPay ? (
           <>
+            {attempts?.state === "failed" && (
+              <p className="mb-3 rounded-lg border border-amber-500/30 bg-amber-500/10 p-3 text-sm text-amber-300">
+                Your last payment
+                {attempts.last_method ? ` by ${METHOD_LABELS[attempts.last_method] ?? attempts.last_method}` : ""}
+                {" "}did not go through{attempts.last_error ? ` (${attempts.last_error})` : ""}.
+                {" "}Choose any payment method in Razorpay to try again. You have not been charged.
+              </p>
+            )}
             <Script
               src="https://checkout.razorpay.com/v1/checkout.js"
               onReady={() => setCheckoutReady(true)}
@@ -257,7 +314,11 @@ function PaymentForm() {
               disabled={paying}
             />
             <button onClick={handlePay} disabled={!checkoutReady || paying} className="btn-primary w-full text-lg py-3">
-              {paying ? "Opening Razorpay…" : `Pay ₹${total.toFixed(2)}`}
+              {paying
+                ? "Opening Razorpay…"
+                : attempts?.state === "failed"
+                ? `Try another payment method · ₹${total.toFixed(2)}`
+                : `Pay ₹${total.toFixed(2)}`}
             </button>
           </>
         ) : (
