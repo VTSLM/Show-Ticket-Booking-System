@@ -46,14 +46,14 @@ def insert_args(conn):
 async def test_creating_a_concert_stores_no_formats():
     conn = make_conn()
     await manager.create_event(EventCreate(title="Arijit Live", event_type="concert"), user=ADMIN, conn=conn)
-    assert insert_args(conn)[13] == []
+    assert insert_args(conn)[14] == []
 
 
 @pytest.mark.asyncio
 async def test_creating_a_movie_stores_2d_by_default():
     conn = make_conn()
     await manager.create_event(EventCreate(title="Dune", event_type="movie"), user=ADMIN, conn=conn)
-    assert insert_args(conn)[13] == ["2D"]
+    assert insert_args(conn)[14] == ["2D"]
 
 
 def update_values(conn):
