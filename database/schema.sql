@@ -745,6 +745,21 @@ ALTER TABLE public.payment_audit_log ALTER COLUMN id ADD GENERATED ALWAYS AS IDE
 
 
 --
+-- Name: payment_capture_exceptions; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.payment_capture_exceptions (
+    razorpay_payment_id character varying(100) NOT NULL,
+    payment_order_id uuid NOT NULL,
+    amount_paise bigint NOT NULL,
+    currency character varying(3) NOT NULL,
+    reason text NOT NULL,
+    created_at timestamp with time zone DEFAULT now() NOT NULL,
+    CONSTRAINT payment_capture_exceptions_amount_paise_check CHECK ((amount_paise > 0))
+);
+
+
+--
 -- Name: payment_orders; Type: TABLE; Schema: public; Owner: -
 --
 
@@ -758,6 +773,10 @@ CREATE TABLE public.payment_orders (
     created_by uuid NOT NULL,
     created_at timestamp with time zone DEFAULT now() NOT NULL,
     updated_at timestamp with time zone DEFAULT now() NOT NULL,
+    next_recovery_at timestamp with time zone DEFAULT now() NOT NULL,
+    recovery_attempts integer DEFAULT 0 NOT NULL,
+    next_ticket_email_at timestamp with time zone,
+    ticket_email_attempts integer DEFAULT 0 NOT NULL,
     CONSTRAINT payment_orders_amount_check CHECK ((amount > (0)::numeric)),
     CONSTRAINT payment_orders_status_check CHECK (((status)::text = ANY ((ARRAY['creating'::character varying, 'created'::character varying, 'verification_pending'::character varying, 'authorized'::character varying, 'successful'::character varying, 'successful_needs_review'::character varying, 'failed'::character varying, 'cancelled'::character varying])::text[])))
 );
@@ -806,6 +825,29 @@ CREATE TABLE public.payment_settlements (
     updated_at timestamp with time zone DEFAULT now() NOT NULL,
     CONSTRAINT chk_payment_settlements_amounts CHECK (((gross_paise >= 0) AND (fees_paise >= 0) AND (tax_paise >= 0))),
     CONSTRAINT payment_settlements_source_check CHECK ((source = ANY (ARRAY['api'::text, 'fixture'::text])))
+);
+
+
+--
+-- Name: payment_webhook_events; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.payment_webhook_events (
+    event_id character varying(128) NOT NULL,
+    body_sha256 character(64) NOT NULL,
+    event_type text NOT NULL,
+    razorpay_order_id character varying(100) NOT NULL,
+    razorpay_payment_id character varying(100) NOT NULL,
+    amount_paise bigint NOT NULL,
+    currency character varying(3) NOT NULL,
+    provider_created_at timestamp with time zone NOT NULL,
+    received_at timestamp with time zone DEFAULT now() NOT NULL,
+    attempts integer DEFAULT 0 NOT NULL,
+    next_attempt_at timestamp with time zone DEFAULT now() NOT NULL,
+    processed_at timestamp with time zone,
+    outcome text,
+    CONSTRAINT payment_webhook_events_amount_paise_check CHECK ((amount_paise > 0)),
+    CONSTRAINT payment_webhook_events_event_type_check CHECK ((event_type = ANY (ARRAY['payment.captured'::text, 'payment.failed'::text])))
 );
 
 
@@ -1048,7 +1090,9 @@ CREATE TABLE public.show_seats (
     locked_until timestamp with time zone,
     locked_by uuid,
     locked_price numeric(10,2),
+    payment_booking_id uuid,
     CONSTRAINT show_seats_check CHECK ((((status = 'locked'::public.show_seat_status) AND (locked_until IS NOT NULL) AND (locked_by IS NOT NULL)) OR (status <> 'locked'::public.show_seat_status))),
+    CONSTRAINT show_seats_payment_hold_is_locked CHECK (((payment_booking_id IS NULL) OR (status = 'locked'::public.show_seat_status))),
     CONSTRAINT show_seats_price_check CHECK ((price >= (0)::numeric))
 );
 
@@ -1714,6 +1758,14 @@ ALTER TABLE ONLY public.payment_audit_log
 
 
 --
+-- Name: payment_capture_exceptions payment_capture_exceptions_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.payment_capture_exceptions
+    ADD CONSTRAINT payment_capture_exceptions_pkey PRIMARY KEY (razorpay_payment_id);
+
+
+--
 -- Name: payment_orders payment_orders_pkey; Type: CONSTRAINT; Schema: public; Owner: -
 --
 
@@ -1743,6 +1795,22 @@ ALTER TABLE ONLY public.payment_settlement_items
 
 ALTER TABLE ONLY public.payment_settlements
     ADD CONSTRAINT payment_settlements_pkey PRIMARY KEY (id);
+
+
+--
+-- Name: payment_webhook_events payment_webhook_events_body_sha256_key; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.payment_webhook_events
+    ADD CONSTRAINT payment_webhook_events_body_sha256_key UNIQUE (body_sha256);
+
+
+--
+-- Name: payment_webhook_events payment_webhook_events_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.payment_webhook_events
+    ADD CONSTRAINT payment_webhook_events_pkey PRIMARY KEY (event_id);
 
 
 --
@@ -2505,6 +2573,13 @@ CREATE INDEX idx_payment_audit_payment ON public.payment_audit_log USING btree (
 
 
 --
+-- Name: idx_payment_order_recovery; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX idx_payment_order_recovery ON public.payment_orders USING btree (next_recovery_at) WHERE ((status)::text = ANY ((ARRAY['created'::character varying, 'verification_pending'::character varying, 'authorized'::character varying])::text[]));
+
+
+--
 -- Name: idx_payment_orders_booking_created; Type: INDEX; Schema: public; Owner: -
 --
 
@@ -2526,6 +2601,20 @@ CREATE INDEX idx_payment_settlements_settled_at ON public.payment_settlements US
 
 
 --
+-- Name: idx_payment_ticket_email; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX idx_payment_ticket_email ON public.payment_orders USING btree (next_ticket_email_at) WHERE (next_ticket_email_at IS NOT NULL);
+
+
+--
+-- Name: idx_payment_webhook_pending; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX idx_payment_webhook_pending ON public.payment_webhook_events USING btree (next_attempt_at) WHERE (processed_at IS NULL);
+
+
+--
 -- Name: idx_payments_booking_id; Type: INDEX; Schema: public; Owner: -
 --
 
@@ -2544,6 +2633,13 @@ CREATE INDEX idx_payments_payment_order_id ON public.payments USING btree (payme
 --
 
 CREATE INDEX idx_payments_transaction_id ON public.payments USING btree (transaction_id);
+
+
+--
+-- Name: idx_pending_booking_expiry; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX idx_pending_booking_expiry ON public.bookings USING btree (created_at) WHERE (status = 'pending'::public.booking_status);
 
 
 --
@@ -3344,6 +3440,14 @@ ALTER TABLE ONLY public.organizer_profiles
 
 
 --
+-- Name: payment_capture_exceptions payment_capture_exceptions_payment_order_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.payment_capture_exceptions
+    ADD CONSTRAINT payment_capture_exceptions_payment_order_id_fkey FOREIGN KEY (payment_order_id) REFERENCES public.payment_orders(id) ON DELETE RESTRICT;
+
+
+--
 -- Name: payment_orders payment_orders_booking_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
 --
 
@@ -3525,6 +3629,14 @@ ALTER TABLE ONLY public.seats
 
 ALTER TABLE ONLY public.show_seats
     ADD CONSTRAINT show_seats_locked_by_fkey FOREIGN KEY (locked_by) REFERENCES public.users(id) ON DELETE SET NULL;
+
+
+--
+-- Name: show_seats show_seats_payment_booking_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.show_seats
+    ADD CONSTRAINT show_seats_payment_booking_id_fkey FOREIGN KEY (payment_booking_id) REFERENCES public.bookings(id) ON DELETE SET NULL;
 
 
 --
@@ -4041,6 +4153,18 @@ ALTER TABLE public.payment_settlement_items ENABLE ROW LEVEL SECURITY;
 --
 
 ALTER TABLE public.payment_settlements ENABLE ROW LEVEL SECURITY;
+
+--
+-- Name: payment_webhook_events; Type: ROW SECURITY; Schema: public; Owner: -
+--
+
+ALTER TABLE public.payment_webhook_events ENABLE ROW LEVEL SECURITY;
+
+--
+-- Name: payment_capture_exceptions; Type: ROW SECURITY; Schema: public; Owner: -
+--
+
+ALTER TABLE public.payment_capture_exceptions ENABLE ROW LEVEL SECURITY;
 
 --
 -- Name: payments; Type: ROW SECURITY; Schema: public; Owner: -
