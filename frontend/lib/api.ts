@@ -282,13 +282,21 @@ export interface PaymentAttempts {
   last_error?: string | null;
 }
 
+export interface BookingPaymentStatus {
+  status: "open" | "pending" | "success" | "needs_review" | "expired" | "cancelled";
+  booking_id: string;
+  receipt_number?: string | null;
+}
+
 export const paymentsApi = {
   createOrder: (booking_id: string) =>
     api.post<any>("/api/payments/orders", { booking_id }),
   attempts: (booking_id: string) =>
     api.get<PaymentAttempts>(`/api/payments/booking/${booking_id}/attempts`),
   verify: (booking_id: string, data: object) =>
-    api.post<any>(`/api/payments/orders/${booking_id}/verify`, data),
+    api.post<BookingPaymentStatus>(`/api/payments/orders/${booking_id}/verify`, data),
+  status: (booking_id: string) =>
+    api.get<BookingPaymentStatus>(`/api/payments/orders/${booking_id}/status`),
 };
 
 export const ticketsApi = {
