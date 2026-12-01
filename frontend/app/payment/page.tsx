@@ -1,10 +1,10 @@
 "use client";
-import { useState, useEffect, Suspense } from "react";
+import { useState, useEffect, useCallback, Suspense } from "react";
 import { useSearchParams, useRouter } from "next/navigation";
 import Script from "next/script";
 import toast from "react-hot-toast";
 import { friendlyErrorMessage } from "@/lib/errorMessages";
-import { bookingsApi, paymentsApi, ticketsApi, type PaymentAttempts } from "@/lib/api";
+import { bookingsApi, paymentsApi, ticketsApi, type BookingPaymentStatus, type PaymentAttempts } from "@/lib/api";
 import { useAuth } from "@/contexts/AuthContext";
 
 interface PaymentVerification {
@@ -27,22 +27,18 @@ interface RazorpayOptions {
   modal: { ondismiss: () => void };
 }
 
-interface PaymentFailure {
-  error?: { description?: string; reason?: string; metadata?: { payment_id?: string } };
+declare global {
+  interface Window {
+    Razorpay?: new (options: RazorpayOptions) => {
+      open: () => void;
+      on: (event: "payment.failed", handler: () => void) => void;
+    };
+  }
 }
 
 const METHOD_LABELS: Record<string, string> = {
   card: "card", upi: "UPI", netbanking: "net banking", wallet: "wallet", emi: "EMI", paylater: "pay later",
 };
-
-declare global {
-  interface Window {
-    Razorpay?: new (options: RazorpayOptions) => {
-      open: () => void;
-      on: (event: "payment.failed", handler: (response: PaymentFailure) => void) => void;
-    };
-  }
-}
 
 function PaymentForm() {
   const params = useSearchParams();
@@ -57,9 +53,10 @@ function PaymentForm() {
   const [checkoutReady, setCheckoutReady] = useState(false);
   const [checkoutError, setCheckoutError] = useState("");
   const [verification, setVerification] = useState<PaymentVerification | null>(null);
-  const [phone, setPhone] = useState<string | null>(null);
+  const [paymentState, setPaymentState] = useState<BookingPaymentStatus["status"] | "checking">("checking");
   const [attempts, setAttempts] = useState<PaymentAttempts | null>(null);
   const [checkingAttempts, setCheckingAttempts] = useState(false);
+  const [phone, setPhone] = useState<string | null>(null);
   const contact = phone ?? profile?.phone ?? "";
 
   useEffect(() => {
@@ -67,6 +64,8 @@ function PaymentForm() {
     let active = true;
     setLoading(true);
     setVerification(null);
+    setPaymentState("checking");
+    setAttempts(null);
     setCheckoutError("");
     bookingsApi.get(bookingId)
       .then((result) => { if (active) setBooking(result); })
@@ -75,28 +74,57 @@ function PaymentForm() {
     return () => { active = false; };
   }, [bookingId, authLoading, user]);
 
-  // FR-13: know whether an earlier attempt failed (retry allowed) or may still complete (re-check only).
-  const refreshAttempts = async () => {
-    if (!bookingId) return null;
+  const completeCheckout = useCallback(async () => {
+    router.replace(`/bookings/${bookingId}`);
+    try {
+      await ticketsApi.confirm(bookingId);
+      toast.success("Payment confirmed. Your ticket is available in My Bookings.");
+    } catch {
+      toast.error("Payment confirmed. Open My Bookings to try downloading your ticket.");
+    }
+  }, [bookingId, router]);
+
+  const refreshAttempts = useCallback(async () => {
     setCheckingAttempts(true);
     try {
       const result = await paymentsApi.attempts(bookingId);
       setAttempts(result);
-      if (result.booking_status === "confirmed") {
-        setBooking((b: any) => (b ? { ...b, status: "confirmed" } : b));
-      }
-      return result;
     } catch {
-      return null;
+      // Checkout still checks the gateway before allowing an existing order to reopen.
     } finally {
       setCheckingAttempts(false);
     }
-  };
+  }, [bookingId]);
 
+  const watchPayment = !!booking && booking.status !== "confirmed" && Number(booking.total_amount) > 0;
   useEffect(() => {
-    if (booking?.status === "pending" && Number(booking.total_amount) > 0) refreshAttempts();
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [booking?.status, booking?.total_amount, bookingId]);
+    if (!watchPayment || verifying) return;
+    let stopped = false;
+    let lastStatus: BookingPaymentStatus["status"] | undefined;
+    let timer: ReturnType<typeof setTimeout>;
+    const poll = async () => {
+      try {
+        const current = await paymentsApi.status(bookingId);
+        if (stopped) return;
+        setPaymentState(current.status);
+        if (current.status === "success") {
+          await completeCheckout();
+          return;
+        }
+        if (["needs_review", "expired", "cancelled"].includes(current.status)) return;
+        if (current.status === "open" && lastStatus !== "open") void refreshAttempts();
+        lastStatus = current.status;
+      } catch {
+        // A transient status error should never prompt a second payment.
+      }
+      if (!stopped) timer = setTimeout(poll, 4000);
+    };
+    void poll();
+    return () => {
+      stopped = true;
+      clearTimeout(timer);
+    };
+  }, [watchPayment, bookingId, completeCheckout, refreshAttempts, verifying]);
 
   const verifyCheckout = async (response: PaymentVerification) => {
     setVerification(response);
@@ -104,29 +132,21 @@ function PaymentForm() {
     setCheckoutError("");
     try {
       const result = await paymentsApi.verify(bookingId, response);
-      if (result.status !== "success") {
-        setCheckoutError("Your payment has not been confirmed. Check its status before trying to pay again.");
-        setVerifying(false);
-        setPaying(false);
-        return;
-      }
+      setPaymentState(result.status);
+      setVerification(null);
+      if (result.status === "success") await completeCheckout();
     } catch {
       setCheckoutError("We could not confirm your payment. Retry verification before trying to pay again.");
+    } finally {
       setVerifying(false);
-      return;
+      setPaying(false);
     }
-    try {
-      await ticketsApi.confirm(bookingId);
-      toast.success("Payment confirmed. Your ticket is available in My Bookings.");
-    } catch {
-      toast.error("Payment confirmed. Open My Bookings to try downloading your ticket.");
-    }
-    router.push(`/bookings/${bookingId}`);
   };
 
   const handlePay = async () => {
     const Razorpay = window.Razorpay;
-    if (!Razorpay || !booking || booking.status !== "pending" || paying || verification) return;
+    if (!Razorpay || !booking || booking.status !== "pending" || paying || verification
+        || paymentState !== "open" || attempts?.retry_allowed === false || checkingAttempts) return;
 
     const digits = contact.trim().replace(/[\s()-]/g, "");
     const paymentContact = /^\d{10}$/.test(digits) ? `+91${digits}` : digits;
@@ -138,11 +158,6 @@ function PaymentForm() {
     setCheckoutError("");
     setPaying(true);
     try {
-      const latest = await refreshAttempts();
-      if (latest && !latest.retry_allowed) {
-        setPaying(false);
-        return;
-      }
       const order = await paymentsApi.createOrder(bookingId);
       const checkout = new Razorpay({
         key: order.key_id,
@@ -157,12 +172,9 @@ function PaymentForm() {
         handler: verifyCheckout,
         modal: { ondismiss: () => setPaying(false) },
       });
-      checkout.on("payment.failed", (failure) => {
-        const reason = failure?.error?.description;
-        setCheckoutError(
-          `${reason ? `${reason}. ` : ""}You can try again with another payment method.`
-        );
-        refreshAttempts();
+      checkout.on("payment.failed", () => {
+        setCheckoutError("Razorpay could not complete this attempt. Checking its status before you try again.");
+        void refreshAttempts();
       });
       checkout.open();
     } catch (error) {
@@ -323,27 +335,34 @@ function PaymentForm() {
             <button onClick={handleConfirmFree} disabled={confirmingFree} className="btn-primary w-full">
               {confirmingFree ? "Confirming booking…" : "Confirm free booking"}
             </button>
+          ) : paymentState === "success" ? (
+            <p role="status">Payment confirmed. Opening your booking…</p>
+          ) : paymentState === "needs_review" ? (
+            <p role="status">Your payment was received but the booking needs review. Contact support with your booking ID.</p>
+          ) : paymentState === "expired" || paymentState === "cancelled" ? (
+            <p role="status">This booking is no longer available. Select tickets again to start a new booking.</p>
           ) : verification ? (
-            <button onClick={() => verifyCheckout(verification)} disabled={verifying} className="btn-primary w-full">
+            <button onClick={() => verifyCheckout(verification)} disabled={verifying} className="btn-primary w-full py-3">
               {verifying ? "Verifying payment…" : "Retry payment verification"}
             </button>
-          ) : canPay && attempts && !attempts.retry_allowed && attempts.state ? (
+          ) : paymentState === "pending" || (canPay && attempts?.retry_allowed === false) ? (
             <div className="space-y-3">
-              <p className="rounded-lg border border-amber-400/20 bg-amber-400/10 px-3 py-2 text-sm text-amber-200">
-                {attempts.message}
-              </p>
+              <p role="status">{paymentState === "pending"
+                ? "We’re checking your payment. You can close this page and check My Bookings later."
+                : attempts?.message}</p>
               <button onClick={refreshAttempts} disabled={checkingAttempts} className="btn-primary w-full">
                 {checkingAttempts ? "Checking payment…" : "Check payment status again"}
               </button>
             </div>
+          ) : canPay && paymentState === "checking" ? (
+            <p>Checking booking status…</p>
           ) : canPay ? (
             <>
               {attempts?.state === "failed" && (
-                <p className="rounded-lg border border-amber-400/20 bg-amber-400/10 px-3 py-2 text-sm text-amber-200">
-                  Your last payment
-                  {attempts.last_method ? ` by ${METHOD_LABELS[attempts.last_method] ?? attempts.last_method}` : ""}
-                  {" "}did not go through{attempts.last_error ? ` (${attempts.last_error})` : ""}.
-                  {" "}Choose any payment method in Razorpay to try again. You have not been charged.
+                <p className="rounded-lg border border-amber-500/30 bg-amber-500/10 p-3 text-sm text-amber-300">
+                  Your last payment{attempts.last_method
+                    ? ` by ${METHOD_LABELS[attempts.last_method] ?? attempts.last_method}`
+                    : ""} did not go through. Choose another payment method in Razorpay to try again.
                 </p>
               )}
               <Script
@@ -364,10 +383,8 @@ function PaymentForm() {
                   disabled={paying}
                 />
               </div>
-              <button onClick={handlePay} disabled={!checkoutReady || paying} className="btn-primary w-full">
-                {paying
-                  ? "Opening Razorpay…"
-                  : attempts?.state === "failed"
+              <button onClick={handlePay} disabled={!checkoutReady || paying || checkingAttempts} className="btn-primary w-full">
+                {paying ? "Opening Razorpay…" : attempts?.state === "failed"
                   ? `Try another payment method · ₹${total.toFixed(2)}`
                   : `Pay ₹${total.toFixed(2)}`}
               </button>
