@@ -2,6 +2,7 @@
 import { useState, useEffect, useMemo } from "react";
 import Link from "next/link";
 import { bookingsApi } from "@/lib/api";
+import { normalizeRefundStatus } from "@/lib/refundStatus";
 import { useAuth } from "@/contexts/AuthContext";
 import { useRouter } from "next/navigation";
 
@@ -80,11 +81,11 @@ export default function BookingsPage() {
       if (activeTab === "refund_pending") {
         return (
           b.status === "cancelled" &&
-          (b.refund_status === "initiated" || b.refund_status === "pending" || b.refund_status === "retry_scheduled")
+          normalizeRefundStatus(b.refund_status) === "pending"
         );
       }
       if (activeTab === "refunded") {
-        return b.refund_status === "processed";
+        return normalizeRefundStatus(b.refund_status) === "refunded";
       }
       return true;
     });
@@ -100,9 +101,9 @@ export default function BookingsPage() {
       refund_pending: bookings.filter(
         (b) =>
           b.status === "cancelled" &&
-          (b.refund_status === "initiated" || b.refund_status === "pending" || b.refund_status === "retry_scheduled")
+          normalizeRefundStatus(b.refund_status) === "pending"
       ).length,
-      refunded: bookings.filter((b) => b.refund_status === "processed").length,
+      refunded: bookings.filter((b) => normalizeRefundStatus(b.refund_status) === "refunded").length,
     };
   }, [bookings]);
 
@@ -322,28 +323,28 @@ export default function BookingsPage() {
 
               let refundBadge: { label: string; bg: string; color: string; border: string } | null = null;
               if (isCancelled) {
-                if (b.refund_status === "processed") {
+                if (normalizeRefundStatus(b.refund_status) === "refunded") {
                   refundBadge = {
                     label: `✓ Refunded ₹${refundAmt.toFixed(2)}`,
                     bg: "rgba(16, 185, 129, 0.15)",
                     color: "#34d399",
                     border: "rgba(16, 185, 129, 0.35)",
                   };
-                } else if (b.refund_status === "initiated" || b.refund_status === "pending" || b.refund_status === "retry_scheduled") {
+                } else if (normalizeRefundStatus(b.refund_status) === "pending") {
                   refundBadge = {
                     label: `⏳ Refund Pending ₹${refundAmt.toFixed(2)}`,
                     bg: "rgba(245, 158, 11, 0.15)",
                     color: "#fbbf24",
                     border: "rgba(245, 158, 11, 0.35)",
                   };
-                } else if (b.refund_status === "failed") {
+                } else if (normalizeRefundStatus(b.refund_status) === "failed") {
                   refundBadge = {
                     label: "⚠ Refund Issue — Needs Review",
                     bg: "rgba(239, 68, 68, 0.15)",
                     color: "#f87171",
                     border: "rgba(239, 68, 68, 0.35)",
                   };
-                } else if (b.refund_status === "non_refundable" || refundAmt === 0) {
+                } else if (normalizeRefundStatus(b.refund_status) === "not_applicable" || refundAmt === 0) {
                   refundBadge = {
                     label: "Non-refundable",
                     bg: "rgba(107, 114, 128, 0.15)",

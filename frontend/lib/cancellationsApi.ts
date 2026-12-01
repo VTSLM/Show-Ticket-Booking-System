@@ -1,4 +1,5 @@
 import { api } from "./api";
+import type { RefundStatus } from "./refundStatus";
 
 export interface CancelEligibilityBreakdown {
   ticket_amount: number;
@@ -30,7 +31,8 @@ export interface CancelBookingRequest {
 
 export interface CancelBookingResponse {
   status: string;
-  refund_status: string;
+  refund_status: RefundStatus;
+  refund_status_label?: string;
   refund_amount: number;
   cancellation_charge: number;
   razorpay_refund_id: string | null;
@@ -40,7 +42,8 @@ export interface CancelBookingResponse {
 export interface RefundStatusResponse {
   booking_id: string;
   booking_status: string;
-  refund_status: string;
+  refund_status: RefundStatus;
+  refund_status_label?: string;
   total_amount: number;
   cancellation_charge: number;
   refund_amount: number;

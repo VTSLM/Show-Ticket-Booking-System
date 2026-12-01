@@ -7,6 +7,7 @@ from typing import List, Optional
 import asyncpg
 from database import get_conn
 from dependencies import get_current_user
+from services import refund_status
 from services.terms_service import record_terms_acceptance, resolve_show_terms
 
 router = APIRouter(prefix="/api/bookings", tags=["bookings"])
@@ -416,4 +417,4 @@ async def list_my_bookings(
            ORDER BY b.created_at DESC""",
         str(current_user["id"])
     )
-    return [dict(r) for r in rows]
+    return [refund_status.with_status_fields(dict(r)) for r in rows]
