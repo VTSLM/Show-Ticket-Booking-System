@@ -207,7 +207,7 @@ export default function BookingDetailPage() {
       loadBooking();
       if (result.refund_amount > 0) {
         toast.success(
-          `Refund of ₹${result.refund_amount.toFixed(2)} (${result.refund_status}) — allow 5–7 business days`,
+          `Refund of ₹${result.refund_amount.toFixed(2)} (${result.refund_status_label ?? result.refund_status}) — allow 5–7 business days`,
           { duration: 6000 }
         );
       }
