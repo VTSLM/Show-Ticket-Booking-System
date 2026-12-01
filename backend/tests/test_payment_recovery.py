@@ -2,11 +2,12 @@ import hashlib
 import hmac
 import json
 import time
-from unittest.mock import AsyncMock
+from unittest.mock import AsyncMock, Mock
 
 import pytest
 from fastapi import HTTPException
 
+from routers import payments
 from services.payment_audit import AuditEvent
 from services import payment_recovery as recovery
 from services.payment_gateway import GatewayUnavailable
@@ -90,3 +91,26 @@ async def test_lookup_failure_schedules_durable_recovery(monkeypatch):
     sql, internal_id, delay = conn.execute.await_args.args
     assert "recovery_attempts + 1" in sql
     assert (internal_id, delay) == ("internal-id", 20)
+
+
+@pytest.mark.asyncio
+async def test_browser_callback_keeps_unavailable_payment_pending(monkeypatch, audit_rows):
+    monkeypatch.setattr(payments, "RAZORPAY_KEY_SECRET", SECRET)
+    monkeypatch.setattr(payments, "check_order", AsyncMock(side_effect=GatewayUnavailable))
+    conn = AsyncMock()
+    conn.transaction = Mock(return_value=AsyncMock())
+    conn.fetchrow.side_effect = [
+        {"user_id": USER["id"], "status": "pending"},
+        {"status": "pending", "order_status": "verification_pending"},
+    ]
+    conn.fetchval.return_value = "internal-id"
+    signature = hmac.new(SECRET.encode(), f"{ORDER_ID}|{PAYMENT_ID}".encode(), hashlib.sha256).hexdigest()
+    request = payments.VerifyRequest(
+        razorpay_order_id=ORDER_ID, razorpay_payment_id=PAYMENT_ID, razorpay_signature=signature,
+    )
+
+    result = await payments.verify_payment(BOOKING_ID, request, USER, conn)
+
+    assert result == {"booking_id": BOOKING_ID, "status": "pending"}
+    assert "next_recovery_at = now()" in conn.execute.await_args.args[0]
+    assert audit_rows[-1].outcome == "gateway_error"
