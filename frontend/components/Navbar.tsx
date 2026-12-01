@@ -107,6 +107,9 @@ export default function Navbar() {
                 <Link href="/admin/cancellations" className="hover:text-red-300">
                   Cancellations & Refunds
                 </Link>
+                <Link href="/admin/payments" className="hover:text-red-300">
+                  Payments
+                </Link>
               </>
             )}
 
