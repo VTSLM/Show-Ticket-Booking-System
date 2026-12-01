@@ -1,15 +1,17 @@
 # Payment gateway: refunds, reporting and reliability (teammate B)
 
-Status of the teammate B requirements from the payment gateway work split.
-FR-13, NFR-05 and NFR-08 follow in a separate pull request.
+Status of the eight teammate B requirements from the payment gateway work split.
 
 | ID | Requirement | Status |
 |----|-------------|--------|
 | FR-09 | Fix refund tracking and display | Done |
 | FR-11 | Match bookings to gateway records | Done (needs migration 0044) |
+| FR-13 | Retry with another payment method | Done |
 | FR-14 | Import settlement reports | Done (needs migration 0044) |
 | NFR-01 | Append-only payment audit trail | Done (needs migration 0043) |
+| NFR-05 | Checkout within two seconds | Measured, see below |
 | NFR-07 | 99.9% payment availability | Monitoring built; unverified until 30 days of data |
+| NFR-08 | Peak payment concurrency | Tested with 50 concurrent users: no duplicate bookings, orders or charges |
 
 ## FR-09 Refund tracking
 
@@ -45,10 +47,27 @@ Razorpay test accounts have no settlement feed, so imports and matching were ver
 `backend/fixtures/razorpay_settlements_sample.json` ("Import sample data" button). **Validation against a real
 provider feed is pending** until a live or settlement-enabled account is available.
 
+## FR-13 Retry with another payment method
+
+`GET /api/payments/booking/{id}/attempts` checks every earlier attempt on the booking's open Razorpay order
+(10 second limit) and returns one state:
+
+| State | Meaning | Customer can |
+|-------|---------|--------------|
+| `none` | no attempt yet | pay |
+| `failed` | every attempt failed | pay again with any method ("Try another payment method") |
+| `pending` | an attempt is authorized or in progress | check again only |
+| `captured` | money was taken | wait for confirmation, never pay again |
+| `unknown` | Razorpay could not be reached | check again only |
+
+`POST /api/payments/orders` runs the same check before reopening an order and returns 409 when a new charge
+could double charge. The payment page shows the last failed method and reason, and keeps
+"Retry payment verification" available while a payment is pending.
+
 ## NFR-01 Audit trail
 
 Migration `0043_payment_audit_log.sql` adds `payment_audit_log`. `backend/services/payment_audit.py` writes one row
-per order creation, verification, refund request, refund webhook, settlement import and
+per order creation, verification, attempt check, refund request, refund webhook, settlement import and
 reconciliation run, on its own connection so a rolled-back checkout is still recorded.
 
 - **Sanitized**: card data, credentials, signatures, emails, phone numbers, names, addresses, UPI IDs and bank
@@ -60,6 +79,24 @@ reconciliation run, on its own connection so a rolled-back checkout is still rec
   s.128. Only `SELECT purge_payment_audit_log();` can remove rows, and only rows older than that.
 - Admins can read the trail at `GET /api/admin/payments/audit?booking_id=…`.
 
+## NFR-05 Checkout timing
+
+`node scripts/perf/checkout_timing.mjs --runs 30` times from the click on Pay until a payment method is visible
+in the Razorpay widget. It uses the installed Google Chrome, Razorpay test keys from `backend/.env` (it refuses
+live keys) and creates ₹1 test orders. Each run uses a fresh browser context, so the widget loads with an empty
+cache, which is slower than a returning visitor.
+
+Result on 1 Dec 2026 (`results/nfr05_checkout_harness_2026-12-01.json`):
+
+| Environment | Samples | p50 | p90 | p95 | Max | Within 2 s |
+|-------------|---------|-----|-----|-----|-----|------------|
+| MacBook (arm64, 8 CPU), Chrome 158 headless, home broadband, Razorpay test mode | 30 | 1.37 s | 1.45 s | 2.39 s | 2.40 s | 93.3% |
+
+Typical checkout meets the target. The slowest 1 in 15 runs did not, so judged at p95 the target is **not met**.
+This harness creates the order straight at Razorpay; the real `/api/payments/orders` also runs a few database
+queries. To time the real page, sign in once and save the session, then run with
+`--url "http://localhost:3000/payment?booking_id=<pending booking>" --storage auth.json`.
+
 ## NFR-07 Availability
 
 `GET /api/admin/payments/availability?days=30` and the **Availability** tab. Every audited payment operation is
@@ -67,6 +104,59 @@ one attempt. `rejected` (bad signature, wrong booking, validation) is a client e
 Two figures are reported: end-to-end availability and TicketFlow-only availability (gateway failures excluded).
 The verdict stays **unverified** until there are at least 30 days and 1000 attempts of data, because fewer
 attempts cannot tell 99.9% from 100%.
+
+## NFR-08 Concurrency
+
+Workload (agreed 1 Dec 2026): **50 customers paying at the same moment**. Each one double-clicks Pay
+(2 concurrent order requests), checks earlier attempts, and has the Razorpay success callback arrive twice
+(2 concurrent verify requests): 250 requests in one burst.
+
+`scripts/perf/payment_concurrency.py` seeds 50 users with pending bookings in a **local** database, starts the
+real API (`scripts/perf/payment_load_app.py`, a load-test login instead of Firebase), runs the burst and then
+checks the database. Both scripts refuse to run against a non-local database or live Razorpay keys.
+
+Result on 1 Dec 2026 (`results/nfr08_concurrency_50users_2026-12-01.json`), MacBook arm64, uvicorn with 1 worker,
+asyncpg pool of 10, local PostgreSQL 16 with every migration, Razorpay test mode (orders created for real):
+
+| Measure | Result |
+|---------|--------|
+| Requests / time | 250 in 7.3 s (34 requests/s) |
+| Errors | 0 (0 server errors, 0 timeouts) |
+| Razorpay rate limits hit | 0 |
+| Create order p50 / p95 | 2.2 s / 4.2 s |
+| Attempt check p50 / p95 | 3.3 s / 4.0 s |
+| Verify p50 / p95 | 0.9 s / 2.2 s |
+| Bookings confirmed | 50 of 50 |
+| Razorpay orders | 50 (exactly 1 per booking; both clicks got the same order) |
+| Payments (charges) / receipts | 50 / 50 (exactly 1 per booking; the second verify returned the same receipt) |
+| Seats | 50 booked, 0 in two bookings |
+| Audit rows | 300 written, none lost |
+
+The first run found a real problem: every audit row took a second database connection while the request held
+one, so 50 users starved the pool of 10 (106 s, a timeout, most audit rows lost). Audit rows are now queued and
+written by one background task on its own connection; the run above is after that fix.
+
+Latency under the burst comes from 50 requests sharing 10 database connections while each order request waits
+on Razorpay. If this matters at the real peak, the next steps are a larger pool and not holding a connection
+during the Razorpay call.
+
+A Razorpay rate limit ("Too many requests") on order creation returns `503` with `Retry-After: 5` and creates
+nothing (unit test).
+
+### Run it yourself
+
+```bash
+brew install postgresql@16
+PG=/opt/homebrew/opt/postgresql@16/bin
+$PG/initdb -D /tmp/tf-pg -U postgres --auth=trust && $PG/pg_ctl -D /tmp/tf-pg -o "-p 5433" -l /tmp/tf-pg.log start
+$PG/createdb -h localhost -p 5433 -U postgres ticketflow_test
+$PG/psql -h localhost -p 5433 -U postgres -d ticketflow_test -c "CREATE SCHEMA auth; CREATE FUNCTION auth.uid() RETURNS uuid LANGUAGE sql STABLE AS 'SELECT NULL::uuid';"
+for f in database/migrations/*.sql; do $PG/psql -h localhost -p 5433 -U postgres -d ticketflow_test -q -v ON_ERROR_STOP=1 -f "$f"; done
+cd backend
+export DATABASE_URL=postgresql://postgres@localhost:5433/ticketflow_test DATABASE_SSL=disable
+.venv/bin/pytest -q tests/test_payment_audit.py          # includes the append-only check
+PYTHONPATH=. .venv/bin/python ../scripts/perf/payment_concurrency.py --users 50
+```
 
 ## Migrations to apply
 

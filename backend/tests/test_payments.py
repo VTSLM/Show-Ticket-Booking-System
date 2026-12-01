@@ -47,6 +47,7 @@ async def test_checkout_uses_paise_and_persists_order(checkout):
 async def test_checkout_reuses_the_pending_order(checkout):
     conn, provider = checkout
     conn.fetchval.return_value = ORDER_ID
+    provider.order.payments.return_value = {"items": [{"id": "pay_1", "status": "failed"}]}
 
     response = await payments.create_order(payments.CreateOrderRequest(booking_id=BOOKING_ID), USER, conn)
 

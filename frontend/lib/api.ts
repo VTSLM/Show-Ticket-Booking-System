@@ -269,9 +269,24 @@ export const bookingsApi = {
   list: () => api.get<any[]>("/api/bookings"),
 };
 
+export type PaymentAttemptState = "none" | "failed" | "pending" | "captured" | "unknown";
+
+export interface PaymentAttempts {
+  booking_status: string;
+  state: PaymentAttemptState | null;
+  retry_allowed: boolean;
+  verify_available: boolean;
+  message: string;
+  attempts?: number;
+  last_method?: string | null;
+  last_error?: string | null;
+}
+
 export const paymentsApi = {
   createOrder: (booking_id: string) =>
     api.post<any>("/api/payments/orders", { booking_id }),
+  attempts: (booking_id: string) =>
+    api.get<PaymentAttempts>(`/api/payments/booking/${booking_id}/attempts`),
   verify: (booking_id: string, data: object) =>
     api.post<any>(`/api/payments/orders/${booking_id}/verify`, data),
 };
