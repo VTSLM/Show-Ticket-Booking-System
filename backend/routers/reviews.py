@@ -793,13 +793,13 @@ async def update_review(
         new_published_at = new_scheduled_for
 
     # A new version is recorded only when the text/rating actually changed
-        content_changed = (
-        new_rating != float(review["rating"])
-        or new_headline != review["headline"]
-        or new_content != review["content"]
-        or new_sections_json != review["sections_json"]
-        or new_media_url != review["media_url"]
-        or new_spoiler != review["is_spoiler"]
+    content_changed = (
+    new_rating != float(review["rating"])
+    or new_headline != review["headline"]
+    or new_content != review["content"]
+    or new_sections_json != review["sections_json"]
+    or new_media_url != review["media_url"]
+    or new_spoiler != review["is_spoiler"]
     )
     new_version = review["version"] + 1 if content_changed else review["version"]
 

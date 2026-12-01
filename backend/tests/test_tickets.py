@@ -1,4 +1,8 @@
-from unittest.mock import AsyncMock, MagicMock
+from urllib import response
+import uuid
+
+from routers import tickets
+from unittest.mock import AsyncMock, MagicMock, Mock
 import pytest
 from fastapi import FastAPI, HTTPException
 from fastapi.routing import APIRoute
@@ -335,3 +339,869 @@ async def test_verify_ticket_cancelled():
     assert result["valid"] is False
     assert result["status"] == "cancelled"
     assert "cancelled" in result["message"]
+
+
+# ============================================================
+# F06 WHITE-BOX TESTS — MISSING COVERAGE
+# ============================================================
+
+
+@pytest.mark.asyncio
+async def test_parse_booking_id_accepts_plain_uuid():
+    """F06-WB-01: Plain UUID booking ID is accepted."""
+    booking_id = "f8fca959-7eb1-4ad1-acc2-c954ad56bcdc"
+
+    result = tickets._parse_booking_id(None, booking_id)
+
+    assert result == booking_id
+
+
+@pytest.mark.asyncio
+async def test_parse_booking_id_accepts_ticketflow_qr():
+    """F06-WB-02: TICKETFLOW QR prefix is stripped correctly."""
+    booking_id = "f8fca959-7eb1-4ad1-acc2-c954ad56bcdc"
+
+    result = tickets._parse_booking_id(
+        f"TICKETFLOW:{booking_id}",
+        None,
+    )
+
+    assert result == booking_id
+
+
+@pytest.mark.asyncio
+async def test_parse_booking_id_rejects_missing_data():
+    """F06-WB-03: Missing booking ID and QR data return 400."""
+    with pytest.raises(HTTPException) as error:
+        tickets._parse_booking_id(None, None)
+
+    assert error.value.status_code == 400
+    assert error.value.detail == "Missing booking_id or qr_data in request"
+
+
+@pytest.mark.asyncio
+async def test_parse_booking_id_rejects_invalid_uuid():
+    """F06-WB-04: Invalid QR booking ID returns 400."""
+    with pytest.raises(HTTPException) as error:
+        tickets._parse_booking_id(
+            "TICKETFLOW:not-a-valid-uuid",
+            None,
+        )
+
+    assert error.value.status_code == 400
+    assert error.value.detail == "Invalid booking ID format in ticket QR code"
+
+
+@pytest.mark.asyncio
+async def test_get_full_booking_returns_booking():
+    """F06-WB-05: Full booking helper converts database row to dict."""
+    conn = AsyncMock()
+
+    row = {
+        "id": "booking-1",
+        "status": "confirmed",
+        "total_amount": 450,
+        "show_id": "show-1",
+        "event_title": "Test Movie",
+        "language": "English",
+        "genre": "Action",
+        "poster_url": "poster.jpg",
+        "start_time": "2026-12-01T18:00:00",
+        "venue_name": "Test Venue",
+        "city": "Ahmedabad",
+        "screen_name": "Screen 1",
+        "user_name": "Test User",
+        "user_email": "test@example.com",
+    }
+
+    conn.fetchrow.return_value = row
+
+    result = await tickets._get_full_booking(
+        "booking-1",
+        "user-1",
+        conn,
+    )
+
+    assert result == row
+    conn.fetchrow.assert_awaited_once()
+
+
+@pytest.mark.asyncio
+async def test_get_full_booking_returns_none_when_missing():
+    """F06-WB-06: Missing booking returns None."""
+    conn = AsyncMock()
+    conn.fetchrow.return_value = None
+
+    result = await tickets._get_full_booking(
+        "booking-1",
+        "user-1",
+        conn,
+    )
+
+    assert result is None
+
+
+@pytest.mark.asyncio
+async def test_get_booking_seats_returns_seats_and_zones():
+    """F06-WB-07: Booking seats helper returns normal seats and standing zones."""
+    conn = AsyncMock()
+
+    conn.fetch.return_value = [
+        {
+            "row_label": "A",
+            "seat_number": 1,
+            "seat_type": "regular",
+            "price": 250,
+        }
+    ]
+
+    tickets.transfers.zones_left_on_booking = AsyncMock(
+        return_value=[
+            {
+                "name": "Fan Pit",
+                "quantity": 2,
+                "unit_price": 500,
+            },
+            {
+                "name": "Empty Zone",
+                "quantity": 0,
+                "unit_price": 300,
+            },
+        ]
+    )
+
+    result = await tickets._get_booking_seats(
+        "booking-1",
+        conn,
+    )
+
+    assert len(result) == 2
+
+    assert result[0] == {
+        "row_label": "A",
+        "seat_number": 1,
+        "seat_type": "regular",
+        "price": 250,
+    }
+
+    assert result[1] == {
+        "row_label": "Fan Pit",
+        "seat_number": " × 2",
+        "seat_type": "standing",
+        "price": 1000,
+    }
+
+
+@pytest.mark.asyncio
+async def test_confirm_and_generate_ticket_rejects_missing_booking():
+    """F06-WB-08: Ticket generation rejects an unknown booking."""
+    conn = AsyncMock()
+
+    tickets._get_full_booking = AsyncMock(return_value=None)
+
+    user = {"id": "user-1"}
+
+    with pytest.raises(HTTPException) as error:
+        await tickets.confirm_and_generate_ticket(
+            "booking-1",
+            user,
+            conn,
+        )
+
+    assert error.value.status_code == 404
+    assert error.value.detail == "Booking not found"
+
+
+@pytest.mark.asyncio
+async def test_confirm_and_generate_ticket_rejects_unconfirmed_booking():
+    """F06-WB-09: Ticket cannot be generated before payment confirmation."""
+    conn = AsyncMock()
+
+    tickets._get_full_booking = AsyncMock(
+        return_value={
+            "status": "pending",
+        }
+    )
+
+    user = {"id": "user-1"}
+
+    with pytest.raises(HTTPException) as error:
+        await tickets.confirm_and_generate_ticket(
+            "booking-1",
+            user,
+            conn,
+        )
+
+    assert error.value.status_code == 400
+    assert error.value.detail == (
+        "Payment not completed yet. Complete payment first."
+    )
+
+
+@pytest.mark.asyncio
+async def test_confirm_and_generate_ticket_returns_existing_ticket():
+    """F06-WB-10: Existing ticket is not generated twice."""
+    conn = AsyncMock()
+
+    tickets._get_full_booking = AsyncMock(
+        return_value={
+            "status": "confirmed",
+        }
+    )
+
+    conn.fetchrow.return_value = {
+        "id": "existing-ticket-id"
+    }
+
+    user = {"id": "user-1"}
+
+    result = await tickets.confirm_and_generate_ticket(
+        "booking-1",
+        user,
+        conn,
+    )
+
+    assert result == {
+        "message": "Ticket already generated",
+        "ticket_id": "existing-ticket-id",
+    }
+
+
+@pytest.mark.asyncio
+async def test_confirm_and_generate_ticket_generates_ticket_and_emails(
+    monkeypatch,
+):
+    """F06-WB-11: Confirmed booking generates QR, ticket and email."""
+    conn = AsyncMock()
+
+    tickets._get_full_booking = AsyncMock(
+        return_value={
+            "status": "confirmed",
+            "show_id": "show-1",
+            "event_title": "Test Movie",
+            "venue_name": "Test Venue",
+            "city": "Ahmedabad",
+            "screen_name": "Screen 1",
+            "start_time": "2026-12-01T18:00:00",
+            "total_amount": 450,
+            "user_name": "Test User",
+            "user_email": "test@example.com",
+        }
+    )
+
+    conn.fetchrow.return_value = None
+    conn.fetchval.return_value = "ticket-123"
+
+    tickets.generate_qr_bytes = Mock(return_value="QR_BYTES")
+    tickets._get_booking_seats = AsyncMock(
+        return_value=[
+            {
+                "row_label": "A",
+                "seat_number": 1,
+                "seat_type": "regular",
+                "price": 450,
+            }
+        ]
+    )
+
+    tickets.format_show_datetime = Mock(
+        return_value="01 Dec 2026, 06:00 PM"
+    )
+
+    send_email = AsyncMock()
+    monkeypatch.setattr(
+        tickets,
+        "send_ticket_email",
+        send_email,
+    )
+
+    result = await tickets.confirm_and_generate_ticket(
+        "booking-1",
+        {"id": "user-1"},
+        conn,
+    )
+
+    assert result == {
+        "message": "Ticket generated and emailed",
+        "ticket_id": "ticket-123",
+    }
+
+    tickets.generate_qr_bytes.assert_called_once_with(
+        "TICKETFLOW:booking-1"
+    )
+
+    send_email.assert_awaited_once()
+
+    email_data = send_email.await_args.args[0]
+
+    assert email_data["ticket_id"] == "ticket-123"
+    assert email_data["booking_id"] == "booking-1"
+    assert email_data["qr_b64"] == "QR_BYTES"
+    assert email_data["event_title"] == "Test Movie"
+
+
+@pytest.mark.asyncio
+async def test_confirm_and_generate_ticket_survives_email_failure(
+    monkeypatch,
+):
+    """F06-WB-12: Email failure is non-fatal after ticket creation."""
+    conn = AsyncMock()
+
+    tickets._get_full_booking = AsyncMock(
+        return_value={
+            "status": "confirmed",
+            "show_id": "show-1",
+            "event_title": "Test Movie",
+            "venue_name": "Test Venue",
+            "city": "Ahmedabad",
+            "screen_name": "Screen 1",
+            "start_time": "2026-12-01T18:00:00",
+            "total_amount": 450,
+            "user_name": "Test User",
+            "user_email": "test@example.com",
+        }
+    )
+
+    conn.fetchrow.return_value = None
+    conn.fetchval.return_value = "ticket-123"
+
+    tickets.generate_qr_bytes = Mock(return_value="QR_BYTES")
+    tickets._get_booking_seats = AsyncMock(return_value=[])
+    tickets.format_show_datetime = Mock(
+        return_value="01 Dec 2026, 06:00 PM"
+    )
+
+    monkeypatch.setattr(
+        tickets,
+        "send_ticket_email",
+        AsyncMock(side_effect=Exception("SMTP unavailable")),
+    )
+
+    result = await tickets.confirm_and_generate_ticket(
+        "booking-1",
+        {"id": "user-1"},
+        conn,
+    )
+
+    assert result["message"] == "Ticket generated and emailed"
+    assert result["ticket_id"] == "ticket-123"
+
+
+@pytest.mark.asyncio
+async def test_download_ticket_pdf_rejects_missing_booking():
+    """F06-WB-13: PDF endpoint rejects an unknown booking."""
+    conn = AsyncMock()
+
+    tickets._get_full_booking = AsyncMock(return_value=None)
+
+    with pytest.raises(HTTPException) as error:
+        await tickets.download_ticket_pdf(
+            "booking-1",
+            {"id": "user-1"},
+            conn,
+        )
+
+    assert error.value.status_code == 404
+    assert error.value.detail == "Booking not found"
+
+
+@pytest.mark.asyncio
+async def test_download_ticket_pdf_rejects_unconfirmed_booking():
+    """F06-WB-14: PDF is unavailable before payment confirmation."""
+    conn = AsyncMock()
+
+    tickets._get_full_booking = AsyncMock(
+        return_value={"status": "pending"}
+    )
+
+    with pytest.raises(HTTPException) as error:
+        await tickets.download_ticket_pdf(
+            "booking-1",
+            {"id": "user-1"},
+            conn,
+        )
+
+    assert error.value.status_code == 403
+    assert error.value.detail == (
+        "Ticket PDF is only available after payment is complete"
+    )
+
+
+@pytest.mark.asyncio
+async def test_download_ticket_pdf_returns_pdf_response():
+    """F06-WB-15: Confirmed booking returns an application/pdf response."""
+    conn = AsyncMock()
+
+    tickets._get_full_booking = AsyncMock(
+        return_value={
+            "status": "confirmed",
+            "event_title": "Test Movie",
+            "venue_name": "Test Venue",
+            "screen_name": "Screen 1",
+            "start_time": "2026-12-01T18:00:00",
+            "total_amount": 450,
+            "user_name": "Test User",
+        }
+    )
+
+    tickets.generate_qr_bytes = Mock(return_value="QR_BYTES")
+    tickets._get_booking_seats = AsyncMock(return_value=[])
+
+    tickets.format_show_datetime = Mock(
+        return_value="01 Dec 2026, 06:00 PM"
+    )
+
+    tickets.build_ticket_pdf = Mock(
+        return_value=b"%PDF-test-content"
+    )
+
+    response = await tickets.download_ticket_pdf(
+        "booking-12345678",
+        {"id": "user-1"},
+        conn,
+    )
+
+    assert response.media_type == "application/pdf"
+    assert response.headers["Content-Disposition"].startswith(
+    'attachment; filename="ticket_booking-'
+    )
+    assert response.headers["Content-Disposition"].endswith('.pdf"')
+
+    tickets.generate_qr_bytes.assert_called_once_with(
+        "TICKETFLOW:booking-12345678"
+    )
+
+    tickets.build_ticket_pdf.assert_called_once()
+
+
+@pytest.mark.asyncio
+async def test_verify_ticket_rejects_invalid_booking_id():
+    """F06-WB-16: Ticket verification rejects invalid UUID format."""
+    conn = AsyncMock()
+
+    result = await tickets.verify_ticket(
+        "not-a-uuid",
+        conn,
+    )
+
+    assert result == {
+        "valid": False,
+        "message": "Invalid ticket ID format",
+    }
+
+    conn.fetchrow.assert_not_awaited()
+
+
+@pytest.mark.asyncio
+async def test_verify_ticket_returns_not_found():
+    """F06-WB-17: Ticket verification returns not found."""
+    conn = AsyncMock()
+    conn.fetchrow.return_value = None
+
+    booking_id = "f8fca959-7eb1-4ad1-acc2-c954ad56bcdc"
+
+    result = await tickets.verify_ticket(
+        booking_id,
+        conn,
+    )
+
+    assert result == {
+        "valid": False,
+        "message": "Ticket not found",
+    }
+
+
+@pytest.mark.asyncio
+async def test_verify_ticket_returns_valid_ticket():
+    """F06-WB-18: Valid unused ticket is accepted."""
+    conn = AsyncMock()
+
+    conn.fetchrow.return_value = {
+        "id": "ticket-1",
+        "status": "valid",
+        "is_used": False,
+    }
+
+    booking_id = "f8fca959-7eb1-4ad1-acc2-c954ad56bcdc"
+
+    result = await tickets.verify_ticket(
+        booking_id,
+        conn,
+    )
+
+    assert result == {
+        "valid": True,
+        "status": "valid",
+        "used": False,
+        "message": "Ticket is valid and ready for entry",
+    }
+
+
+@pytest.mark.asyncio
+async def test_verify_ticket_returns_used_ticket():
+    """F06-WB-19: Used ticket is rejected."""
+    conn = AsyncMock()
+
+    conn.fetchrow.return_value = {
+        "id": "ticket-1",
+        "status": "used",
+        "is_used": True,
+    }
+
+    booking_id = "f8fca959-7eb1-4ad1-acc2-c954ad56bcdc"
+
+    result = await tickets.verify_ticket(
+        booking_id,
+        conn,
+    )
+
+    assert result == {
+        "valid": False,
+        "status": "used",
+        "used": True,
+        "message": "Ticket has already been scanned and used",
+    }
+
+
+@pytest.mark.asyncio
+async def test_verify_ticket_returns_cancelled_ticket():
+    """F06-WB-20: Cancelled ticket is rejected."""
+    conn = AsyncMock()
+
+    conn.fetchrow.return_value = {
+        "id": "ticket-1",
+        "status": "cancelled",
+        "is_used": False,
+    }
+
+    booking_id = "f8fca959-7eb1-4ad1-acc2-c954ad56bcdc"
+
+    result = await tickets.verify_ticket(
+        booking_id,
+        conn,
+    )
+
+    assert result == {
+        "valid": False,
+        "status": "cancelled",
+        "used": False,
+        "message": "Ticket has been cancelled",
+    }
+
+
+@pytest.mark.asyncio
+async def test_scan_ticket_rejects_missing_booking_data():
+    """F06-WB-21: Scanner rejects requests without booking ID or QR."""
+    conn = AsyncMock()
+
+    with pytest.raises(HTTPException) as error:
+        await tickets.scan_ticket(
+            tickets.TicketScanRequest(),
+            {"id": "manager-1", "roles": ["manager"]},
+            conn,
+        )
+
+    assert error.value.status_code == 400
+    assert error.value.detail == (
+        "Missing booking_id or qr_data in request"
+    )
+
+
+@pytest.mark.asyncio
+async def test_scan_ticket_rejects_invalid_booking_uuid():
+    """F06-WB-22: Scanner rejects invalid booking UUID."""
+    conn = AsyncMock()
+
+    with pytest.raises(HTTPException) as error:
+        await tickets.scan_ticket(
+            tickets.TicketScanRequest(
+                booking_id="not-a-uuid"
+            ),
+            {"id": "manager-1", "roles": ["manager"]},
+            conn,
+        )
+
+    assert error.value.status_code == 400
+    assert error.value.detail == (
+        "Invalid booking ID format in ticket QR code"
+    )
+
+
+@pytest.mark.asyncio
+async def test_scan_ticket_by_booking_id_rejects_invalid_uuid():
+    """F06-WB-23: Booking-ID scanner rejects invalid UUID."""
+    conn = AsyncMock()
+
+    with pytest.raises(HTTPException) as error:
+        await tickets.scan_ticket_by_booking_id(
+            "not-a-uuid",
+            {"id": "manager-1", "roles": ["manager"]},
+            conn,
+        )
+
+    assert error.value.status_code == 400
+    assert error.value.detail == "Invalid booking ID format"
+
+
+@pytest.mark.asyncio
+async def test_scan_locked_ticket_returns_404_when_ticket_missing():
+    """F06-WB-24: Scanner returns 404 when ticket does not exist."""
+    conn = AsyncMock()
+
+    conn.fetchrow.return_value = None
+
+    with pytest.raises(HTTPException) as error:
+        await tickets._scan_locked_ticket(
+            "f8fca959-7eb1-4ad1-acc2-c954ad56bcdc",
+            {"id": "manager-1", "roles": ["manager"]},
+            conn,
+        )
+
+    assert error.value.status_code == 404
+    assert error.value.detail == "Ticket not found for this booking"
+
+
+@pytest.mark.asyncio
+async def test_scan_locked_ticket_rejects_non_owner():
+    """F06-WB-25: Non-admin/non-owner cannot scan the ticket."""
+    conn = AsyncMock()
+
+    conn.fetchrow.return_value = {
+        "id": "ticket-1",
+        "booking_id": "booking-1",
+        "status": "valid",
+        "is_used": False,
+        "is_owner": False,
+        "user_name": "Customer",
+        "user_email": "customer@example.com",
+        "event_title": "Movie",
+        "start_time": "2026-12-01T18:00:00",
+        "venue_name": "Venue",
+        "screen_name": "Screen 1",
+    }
+
+    with pytest.raises(HTTPException) as error:
+        await tickets._scan_locked_ticket(
+            "f8fca959-7eb1-4ad1-acc2-c954ad56bcdc",
+            {"id": "manager-1", "roles": ["manager"]},
+            conn,
+        )
+
+    assert error.value.status_code == 404
+
+
+@pytest.mark.asyncio
+async def test_scan_locked_ticket_rejects_cancelled_ticket():
+    """F06-WB-26: Cancelled ticket cannot be scanned."""
+    conn = AsyncMock()
+
+    conn.fetchrow.return_value = {
+        "id": "ticket-1",
+        "booking_id": "booking-1",
+        "status": "cancelled",
+        "is_used": False,
+        "is_owner": True,
+    }
+
+    with pytest.raises(HTTPException) as error:
+        await tickets._scan_locked_ticket(
+            "f8fca959-7eb1-4ad1-acc2-c954ad56bcdc",
+            {"id": "manager-1", "roles": ["manager"]},
+            conn,
+        )
+
+    assert error.value.status_code == 400
+    assert error.value.detail == (
+        "Ticket has been cancelled and cannot be used for entry"
+    )
+
+
+@pytest.mark.asyncio
+async def test_scan_locked_ticket_rejects_already_used_ticket():
+    """F06-WB-27: Already-used ticket cannot be scanned again."""
+    conn = AsyncMock()
+
+    conn.fetchrow.return_value = {
+        "id": "ticket-1",
+        "booking_id": "booking-1",
+        "status": "used",
+        "is_used": True,
+        "is_owner": True,
+    }
+
+    with pytest.raises(HTTPException) as error:
+        await tickets._scan_locked_ticket(
+            "f8fca959-7eb1-4ad1-acc2-c954ad56bcdc",
+            {"id": "manager-1", "roles": ["manager"]},
+            conn,
+        )
+
+    assert error.value.status_code == 409
+    assert error.value.detail == (
+        "Ticket has already been scanned and used. Duplicate entry is not permitted."
+    )
+
+
+@pytest.mark.asyncio
+async def test_scan_locked_ticket_rejects_all_transferred_seats():
+    """F06-WB-28: Booking with all seats transferred cannot be scanned."""
+    conn = AsyncMock()
+
+    conn.fetchrow.return_value = {
+        "id": "ticket-1",
+        "booking_id": "booking-1",
+        "status": "valid",
+        "is_used": False,
+        "is_owner": True,
+        "user_name": "Customer",
+        "user_email": "customer@example.com",
+        "event_title": "Movie",
+        "start_time": "2026-12-01T18:00:00",
+        "venue_name": "Venue",
+        "screen_name": "Screen 1",
+    }
+
+    tickets.transfers.seats_left_on_booking = AsyncMock(
+        return_value=(2, [])
+    )
+    tickets.transfers.zones_left_on_booking = AsyncMock(
+        return_value=[
+            {
+                "booking_zone_id": "zone-1",
+                "name": "Fan Pit",
+                "quantity": 0,
+            }
+        ]
+    )
+
+    with pytest.raises(HTTPException) as error:
+        await tickets._scan_locked_ticket(
+            "f8fca959-7eb1-4ad1-acc2-c954ad56bcdc",
+            {"id": "manager-1", "roles": ["manager"]},
+            conn,
+        )
+
+    assert error.value.status_code == 409
+    assert error.value.detail == (
+        "All seats on this booking were transferred. "
+        "Scan the QR codes the recipients hold."
+    )
+
+
+@pytest.mark.asyncio
+async def test_scan_locked_ticket_rejects_concurrent_consumption():
+    """F06-WB-29: Concurrent scanner losing the atomic update gets 409."""
+    conn = AsyncMock()
+
+    conn.fetchrow.side_effect = [
+        {
+            "id": "ticket-1",
+            "booking_id": "booking-1",
+            "status": "valid",
+            "is_used": False,
+            "is_owner": True,
+            "user_name": "Customer",
+            "user_email": "customer@example.com",
+            "event_title": "Movie",
+            "start_time": "2026-12-01T18:00:00",
+            "venue_name": "Venue",
+            "screen_name": "Screen 1",
+        },
+        None,
+    ]
+
+    tickets.transfers.seats_left_on_booking = AsyncMock(
+        return_value=(1, [{"seat": "A1"}])
+    )
+    tickets.transfers.zones_left_on_booking = AsyncMock(
+        return_value=[]
+    )
+
+    with pytest.raises(HTTPException) as error:
+        await tickets._scan_locked_ticket(
+            "f8fca959-7eb1-4ad1-acc2-c954ad56bcdc",
+            {"id": "manager-1", "roles": ["manager"]},
+            conn,
+        )
+
+    assert error.value.status_code == 409
+    assert error.value.detail == (
+        "Ticket was already scanned and consumed by another scanner"
+    )
+
+def test_parse_booking_id_accepts_plain_qr_data():
+    """F06-WB-01b: Plain QR data is accepted as a booking ID."""
+    booking_id = str(uuid.uuid4())
+
+    result = tickets._parse_booking_id(
+        qr_data=booking_id,
+        booking_id=None,
+    )
+
+    assert result == booking_id
+
+@pytest.mark.asyncio
+async def test_scan_ticket_handles_transfer_qr(monkeypatch):
+    """F06-WB-30: Transfer QR is delegated to the transfer scanner."""
+    conn = AsyncMock()
+
+    expected = {
+        "success": True,
+        "message": "Transfer QR scanned successfully",
+    }
+
+    scan_transfer_qr = AsyncMock(return_value=expected)
+    monkeypatch.setattr(
+        tickets.transfers,
+        "scan_transfer_qr",
+        scan_transfer_qr,
+    )
+
+    body = tickets.TicketScanRequest(
+        qr_data=f"{tickets.transfers.TRANSFER_QR_PREFIX}transfer-123",
+        booking_id=None,
+    )
+
+    result = await tickets.scan_ticket(
+        body=body,
+        current_user={"id": "manager-1", "role": "manager"},
+        conn=conn,
+    )
+
+    assert result == expected
+    scan_transfer_qr.assert_awaited_once_with(
+        conn,
+        {"id": "manager-1", "role": "manager"},
+        "transfer-123",
+    )
+
+@pytest.mark.asyncio
+async def test_scan_ticket_rejects_invalid_transfer_qr(monkeypatch):
+    """F06-WB-31: Transfer scanner errors are converted to HTTP 4xx."""
+    conn = AsyncMock()
+
+    error = tickets.transfers.TransferError(
+        status_code=409,
+        detail="Transfer QR has already been used",
+    )
+
+    monkeypatch.setattr(
+        tickets.transfers,
+        "scan_transfer_qr",
+        AsyncMock(side_effect=error),
+    )
+
+    body = tickets.TicketScanRequest(
+        qr_data=f"{tickets.transfers.TRANSFER_QR_PREFIX}transfer-123",
+        booking_id=None,
+    )
+
+    with pytest.raises(HTTPException) as exc_info:
+        await tickets.scan_ticket(
+            body=body,
+            current_user={"id": "manager-1", "role": "manager"},
+            conn=conn,
+        )
+
+    assert exc_info.value.status_code == 409
+    assert exc_info.value.detail == "Transfer QR has already been used"
