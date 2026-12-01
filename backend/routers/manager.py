@@ -113,7 +113,7 @@ class CouponCreate(BaseModel):
     code: str = Field(min_length=3, max_length=30)
     percent_off: Decimal = Field(
         gt=0,
-        lt=100,
+        le=100,
         max_digits=5,
         decimal_places=2,
     )
