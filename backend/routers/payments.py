@@ -11,6 +11,7 @@ from database import get_conn
 from dependencies import get_current_user
 from config import RAZORPAY_KEY_ID, RAZORPAY_KEY_SECRET
 
+from services import payment_retry
 from services.payment_audit import AuditEvent, audited
 from services.terms_service import resolve_show_terms, check_terms_acceptance
 
@@ -41,6 +42,26 @@ async def get_payment_for_booking(
     if not row:
         raise HTTPException(status_code=404, detail="No payment found for this booking")
     return dict(row)
+
+
+@router.get("/booking/{booking_id}/attempts")
+async def get_payment_attempts(
+    booking_id: str,
+    current_user: dict = Depends(get_current_user),
+    conn: asyncpg.Connection = Depends(get_conn),
+):
+    """Whether the customer may pay again, possibly with another method (FR-13)."""
+    booking = await conn.fetchrow(
+        "SELECT status FROM bookings WHERE id = $1::uuid AND user_id = $2::uuid",
+        booking_id, str(current_user["id"]),
+    )
+    if not booking:
+        raise HTTPException(status_code=404, detail="Booking not found")
+    if booking["status"] != "pending":
+        return {"booking_status": booking["status"], "state": None, "retry_allowed": False,
+                "verify_available": False, "message": f"This booking is {booking['status']}."}
+    result = await payment_retry.check_attempts(conn, get_razorpay(), booking_id, str(current_user["id"]))
+    return {"booking_status": "pending", **result}
 
 
 @router.post("/orders")
@@ -102,6 +123,11 @@ async def _create_order(req: CreateOrderRequest, current_user: dict, conn: async
             req.booking_id, booking["total_amount"],
         )
         reused_order = bool(order_id)
+        if order_id:
+            # FR-13: reopen checkout only if no earlier attempt on this order can still take money.
+            attempts = await payment_retry.check_attempts(conn, get_razorpay(), req.booking_id, user_id, order_id)
+            if not attempts["retry_allowed"]:
+                raise HTTPException(status_code=409, detail=attempts["message"])
         if not order_id:
             try:
                 order = await run_in_threadpool(
