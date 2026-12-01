@@ -279,6 +279,8 @@ export const paymentsApi = {
 export const ticketsApi = {
   confirm: (booking_id: string) =>
     api.post<any>(`/api/tickets/bookings/${booking_id}/confirm`),
+  confirmFree: (booking_id: string) =>
+    api.post<{ ticket_id: string }>(`/api/tickets/bookings/${booking_id}/confirm-free`),
   pdfUrl: (booking_id: string) => `${API_URL}/api/tickets/bookings/${booking_id}/pdf`,
   verify: (booking_id: string) =>
     api.get<any>(`/api/tickets/bookings/${booking_id}/verify`, false),

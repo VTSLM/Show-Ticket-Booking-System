@@ -252,6 +252,8 @@ export default function BookingDetailPage() {
   const totalSeats = seats.length;
   const isCancelled = booking.status === "cancelled";
   const isConfirmed = booking.status === "confirmed";
+  const isFree = Number(booking.total_amount) === 0;
+  const totalLabel = isConfirmed && !isFree ? "Total Paid" : booking.status === "pending" ? "Amount Due" : "Booking Total";
   const calendarEvent = isConfirmed ? bookingToCalendarEvent(booking, bookingId) : null;
 
   return (
@@ -491,7 +493,7 @@ export default function BookingDetailPage() {
                 </div>
               )}
               <div className="info-row" style={{ borderBottom: "none" }}>
-                <span className="info-label" style={{ fontWeight: 700, color: "var(--foreground)" }}>{isConfirmed ? "Total Paid" : booking.status === "pending" ? "Amount Due" : "Booking Total"}</span>
+                <span className="info-label" style={{ fontWeight: 700, color: "var(--foreground)" }}>{totalLabel}</span>
                 <span style={{ fontSize: 20, fontWeight: 800, color: "var(--blue)" }}>
                   ₹{parseFloat(booking.total_amount).toFixed(2)}
                 </span>
@@ -576,7 +578,7 @@ export default function BookingDetailPage() {
                   className="action-btn btn-download"
                   style={{ textDecoration: "none" }}
                 >
-                  💳 Complete Payment
+                  {isFree ? "Continue to confirmation" : "💳 Complete Payment"}
                 </Link>
               )}
 

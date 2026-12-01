@@ -1049,7 +1049,7 @@ export default function ManagerPage() {
                     style={inputStyle}
                     type="number"
                     min="0.01"
-                    max="99.99"
+                    max="100"
                     step="0.01"
                     value={newCoupon.percent_off}
                     onChange={e => setNewCoupon(current => ({ ...current, percent_off: e.target.value }))}
