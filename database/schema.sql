@@ -235,6 +235,25 @@ $$;
 
 
 --
+-- Name: payment_audit_log_block_changes(); Type: FUNCTION; Schema: public; Owner: -
+--
+
+CREATE FUNCTION public.payment_audit_log_block_changes() RETURNS trigger
+    LANGUAGE plpgsql
+    AS $$
+BEGIN
+    IF TG_OP = 'DELETE'
+       AND current_setting('ticketflow.payment_audit_purge', true) = 'on'
+       AND OLD.created_at < now() - interval '8 years' THEN
+        RETURN OLD;
+    END IF;
+    RAISE EXCEPTION 'payment_audit_log is append-only (% not allowed)', TG_OP
+        USING ERRCODE = 'insufficient_privilege';
+END;
+$$;
+
+
+--
 -- Name: prevent_venue_audit_mutation(); Type: FUNCTION; Schema: public; Owner: -
 --
 
@@ -243,6 +262,25 @@ CREATE FUNCTION public.prevent_venue_audit_mutation() RETURNS trigger
     AS $$
 BEGIN
     RAISE EXCEPTION 'venue verification audit rows are immutable';
+END;
+$$;
+
+
+--
+-- Name: purge_payment_audit_log(); Type: FUNCTION; Schema: public; Owner: -
+--
+
+CREATE FUNCTION public.purge_payment_audit_log() RETURNS integer
+    LANGUAGE plpgsql
+    AS $$
+DECLARE
+    removed integer;
+BEGIN
+    PERFORM set_config('ticketflow.payment_audit_purge', 'on', true);
+    DELETE FROM public.payment_audit_log WHERE created_at < now() - interval '8 years';
+    GET DIAGNOSTICS removed = ROW_COUNT;
+    PERFORM set_config('ticketflow.payment_audit_purge', 'off', true);
+    RETURN removed;
 END;
 $$;
 
@@ -664,6 +702,49 @@ CREATE TABLE public.organizer_profiles (
 
 
 --
+-- Name: payment_audit_log; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.payment_audit_log (
+    id bigint NOT NULL,
+    created_at timestamp with time zone DEFAULT clock_timestamp() NOT NULL,
+    operation text NOT NULL,
+    source text NOT NULL,
+    outcome text NOT NULL,
+    booking_id uuid,
+    actor_user_id uuid,
+    gateway_order_id text,
+    gateway_payment_id text,
+    gateway_refund_id text,
+    gateway_settlement_id text,
+    gateway_event_id text,
+    amount_paise bigint,
+    currency character varying(3),
+    http_status integer,
+    duration_ms integer,
+    request jsonb DEFAULT '{}'::jsonb NOT NULL,
+    response jsonb DEFAULT '{}'::jsonb NOT NULL,
+    error text,
+    CONSTRAINT payment_audit_log_outcome_check CHECK ((outcome = ANY (ARRAY['success'::text, 'pending'::text, 'rejected'::text, 'gateway_error'::text, 'app_error'::text]))),
+    CONSTRAINT payment_audit_log_source_check CHECK ((source = ANY (ARRAY['api'::text, 'webhook'::text, 'gateway'::text, 'admin'::text, 'job'::text])))
+);
+
+
+--
+-- Name: payment_audit_log_id_seq; Type: SEQUENCE; Schema: public; Owner: -
+--
+
+ALTER TABLE public.payment_audit_log ALTER COLUMN id ADD GENERATED ALWAYS AS IDENTITY (
+    SEQUENCE NAME public.payment_audit_log_id_seq
+    START WITH 1
+    INCREMENT BY 1
+    NO MINVALUE
+    NO MAXVALUE
+    CACHE 1
+);
+
+
+--
 -- Name: payment_orders; Type: TABLE; Schema: public; Owner: -
 --
 
@@ -679,6 +760,52 @@ CREATE TABLE public.payment_orders (
     updated_at timestamp with time zone DEFAULT now() NOT NULL,
     CONSTRAINT payment_orders_amount_check CHECK ((amount > (0)::numeric)),
     CONSTRAINT payment_orders_status_check CHECK (((status)::text = ANY ((ARRAY['creating'::character varying, 'created'::character varying, 'verification_pending'::character varying, 'authorized'::character varying, 'successful'::character varying, 'successful_needs_review'::character varying, 'failed'::character varying, 'cancelled'::character varying])::text[])))
+);
+
+
+--
+-- Name: payment_settlement_items; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.payment_settlement_items (
+    id uuid DEFAULT gen_random_uuid() NOT NULL,
+    gateway_settlement_id text NOT NULL,
+    entity_id text NOT NULL,
+    entity_type text NOT NULL,
+    gateway_order_id text,
+    gateway_payment_id text,
+    amount_paise bigint NOT NULL,
+    fee_paise bigint DEFAULT 0 NOT NULL,
+    tax_paise bigint DEFAULT 0 NOT NULL,
+    credit_paise bigint DEFAULT 0 NOT NULL,
+    debit_paise bigint DEFAULT 0 NOT NULL,
+    currency character varying(3) DEFAULT 'INR'::character varying NOT NULL,
+    settled_at timestamp with time zone,
+    imported_at timestamp with time zone DEFAULT now() NOT NULL
+);
+
+
+--
+-- Name: payment_settlements; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.payment_settlements (
+    id uuid DEFAULT gen_random_uuid() NOT NULL,
+    gateway character varying(20) DEFAULT 'razorpay'::character varying NOT NULL,
+    gateway_settlement_id text NOT NULL,
+    status text NOT NULL,
+    gross_paise bigint NOT NULL,
+    fees_paise bigint DEFAULT 0 NOT NULL,
+    tax_paise bigint DEFAULT 0 NOT NULL,
+    net_paise bigint NOT NULL,
+    currency character varying(3) DEFAULT 'INR'::character varying NOT NULL,
+    utr text,
+    settled_at timestamp with time zone,
+    source text DEFAULT 'api'::text NOT NULL,
+    imported_at timestamp with time zone DEFAULT now() NOT NULL,
+    updated_at timestamp with time zone DEFAULT now() NOT NULL,
+    CONSTRAINT chk_payment_settlements_amounts CHECK (((gross_paise >= 0) AND (fees_paise >= 0) AND (tax_paise >= 0))),
+    CONSTRAINT payment_settlements_source_check CHECK ((source = ANY (ARRAY['api'::text, 'fixture'::text])))
 );
 
 
@@ -1579,6 +1706,14 @@ ALTER TABLE ONLY public.organizer_profiles
 
 
 --
+-- Name: payment_audit_log payment_audit_log_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.payment_audit_log
+    ADD CONSTRAINT payment_audit_log_pkey PRIMARY KEY (id);
+
+
+--
 -- Name: payment_orders payment_orders_pkey; Type: CONSTRAINT; Schema: public; Owner: -
 --
 
@@ -1592,6 +1727,22 @@ ALTER TABLE ONLY public.payment_orders
 
 ALTER TABLE ONLY public.payment_orders
     ADD CONSTRAINT payment_orders_razorpay_order_id_key UNIQUE (razorpay_order_id);
+
+
+--
+-- Name: payment_settlement_items payment_settlement_items_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.payment_settlement_items
+    ADD CONSTRAINT payment_settlement_items_pkey PRIMARY KEY (id);
+
+
+--
+-- Name: payment_settlements payment_settlements_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.payment_settlements
+    ADD CONSTRAINT payment_settlements_pkey PRIMARY KEY (id);
 
 
 --
@@ -1944,6 +2095,22 @@ ALTER TABLE ONLY public.review_upvotes
 
 ALTER TABLE ONLY public.review_versions
     ADD CONSTRAINT unique_review_version UNIQUE (review_id, version_number);
+
+
+--
+-- Name: payment_settlement_items uq_payment_settlement_items; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.payment_settlement_items
+    ADD CONSTRAINT uq_payment_settlement_items UNIQUE (gateway_settlement_id, entity_id, entity_type);
+
+
+--
+-- Name: payment_settlements uq_payment_settlements_gateway_id; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.payment_settlements
+    ADD CONSTRAINT uq_payment_settlements_gateway_id UNIQUE (gateway, gateway_settlement_id);
 
 
 --
@@ -2303,6 +2470,41 @@ CREATE INDEX idx_organizer_profiles_verification_status ON public.organizer_prof
 
 
 --
+-- Name: idx_payment_audit_booking; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX idx_payment_audit_booking ON public.payment_audit_log USING btree (booking_id, created_at DESC);
+
+
+--
+-- Name: idx_payment_audit_created; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX idx_payment_audit_created ON public.payment_audit_log USING btree (created_at DESC);
+
+
+--
+-- Name: idx_payment_audit_operation; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX idx_payment_audit_operation ON public.payment_audit_log USING btree (operation, created_at DESC);
+
+
+--
+-- Name: idx_payment_audit_order; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX idx_payment_audit_order ON public.payment_audit_log USING btree (gateway_order_id);
+
+
+--
+-- Name: idx_payment_audit_payment; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX idx_payment_audit_payment ON public.payment_audit_log USING btree (gateway_payment_id);
+
+
+--
 -- Name: idx_payment_orders_booking_created; Type: INDEX; Schema: public; Owner: -
 --
 
@@ -2314,6 +2516,13 @@ CREATE INDEX idx_payment_orders_booking_created ON public.payment_orders USING b
 --
 
 CREATE INDEX idx_payment_orders_created_by ON public.payment_orders USING btree (created_by);
+
+
+--
+-- Name: idx_payment_settlements_settled_at; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX idx_payment_settlements_settled_at ON public.payment_settlements USING btree (settled_at DESC);
 
 
 --
@@ -2461,6 +2670,20 @@ CREATE INDEX idx_screens_venue_id ON public.screens USING btree (venue_id);
 --
 
 CREATE INDEX idx_seats_screen_id ON public.seats USING btree (screen_id);
+
+
+--
+-- Name: idx_settlement_items_order; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX idx_settlement_items_order ON public.payment_settlement_items USING btree (gateway_order_id);
+
+
+--
+-- Name: idx_settlement_items_payment; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX idx_settlement_items_payment ON public.payment_settlement_items USING btree (gateway_payment_id);
 
 
 --
@@ -2832,6 +3055,20 @@ CREATE TRIGGER trg_events_updated_at BEFORE UPDATE ON public.events FOR EACH ROW
 --
 
 CREATE TRIGGER trg_organizer_profiles_updated_at BEFORE UPDATE ON public.organizer_profiles FOR EACH ROW EXECUTE FUNCTION public.set_updated_at();
+
+
+--
+-- Name: payment_audit_log trg_payment_audit_log_no_truncate; Type: TRIGGER; Schema: public; Owner: -
+--
+
+CREATE TRIGGER trg_payment_audit_log_no_truncate BEFORE TRUNCATE ON public.payment_audit_log FOR EACH STATEMENT EXECUTE FUNCTION public.payment_audit_log_block_changes();
+
+
+--
+-- Name: payment_audit_log trg_payment_audit_log_no_update; Type: TRIGGER; Schema: public; Owner: -
+--
+
+CREATE TRIGGER trg_payment_audit_log_no_update BEFORE DELETE OR UPDATE ON public.payment_audit_log FOR EACH ROW EXECUTE FUNCTION public.payment_audit_log_block_changes();
 
 
 --
@@ -3782,10 +4019,28 @@ ALTER TABLE public.notifications ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.organizer_profiles ENABLE ROW LEVEL SECURITY;
 
 --
+-- Name: payment_audit_log; Type: ROW SECURITY; Schema: public; Owner: -
+--
+
+ALTER TABLE public.payment_audit_log ENABLE ROW LEVEL SECURITY;
+
+--
 -- Name: payment_orders; Type: ROW SECURITY; Schema: public; Owner: -
 --
 
 ALTER TABLE public.payment_orders ENABLE ROW LEVEL SECURITY;
+
+--
+-- Name: payment_settlement_items; Type: ROW SECURITY; Schema: public; Owner: -
+--
+
+ALTER TABLE public.payment_settlement_items ENABLE ROW LEVEL SECURITY;
+
+--
+-- Name: payment_settlements; Type: ROW SECURITY; Schema: public; Owner: -
+--
+
+ALTER TABLE public.payment_settlements ENABLE ROW LEVEL SECURITY;
 
 --
 -- Name: payments; Type: ROW SECURITY; Schema: public; Owner: -

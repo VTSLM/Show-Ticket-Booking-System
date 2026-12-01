@@ -18,6 +18,7 @@ from services.cancellation_policy_service import (
     evaluate_cancellation_eligibility,
 )
 from services import refund_status as rs
+from services.payment_audit import AuditEvent, audited
 from services.refund_service import (
     initiate_razorpay_refund,
     refund_and_record,
@@ -528,7 +529,18 @@ async def razorpay_refund_webhook(
     - refund.failed
     """
     body = await request.body()
+    audit = AuditEvent("webhook.refund", source="webhook", actor_user_id=None)
+    async with audited(audit):
+        result = await _process_refund_webhook(body, x_razorpay_signature, conn, audit)
+        audit.response = result
+        if result.get("status") in ("ignored", "duplicate"):
+            audit.outcome = "rejected" if result.get("status") == "ignored" else "success"
+        return result
 
+
+async def _process_refund_webhook(
+    body: bytes, x_razorpay_signature: Optional[str], conn: asyncpg.Connection, audit: AuditEvent
+) -> dict:
     if not RAZORPAY_WEBHOOK_SECRET:
         raise HTTPException(status_code=500, detail="Razorpay webhook secret not configured on server")
 
@@ -546,6 +558,12 @@ async def razorpay_refund_webhook(
     payload = data.get("payload", {}).get("refund", {}).get("entity", {})
     refund_id = payload.get("id")
     rz_payment_id = payload.get("payment_id")
+    audit.operation = f"webhook.{event or 'unknown'}"
+    audit.gateway_refund_id = refund_id
+    audit.gateway_payment_id = rz_payment_id
+    audit.amount_paise = payload.get("amount")
+    audit.currency = payload.get("currency")
+    audit.request = {"event": event, "refund": payload}
 
     if not refund_id:
         return {"status": "ignored", "reason": "No refund entity found"}
@@ -581,6 +599,7 @@ async def razorpay_refund_webhook(
 
     db_refund_id = refund_row["id"]
     booking_id = refund_row["booking_id"]
+    audit.booking_id = str(booking_id)
     user_id = str(refund_row["user_id"])
     refund_amount = float(refund_row["amount"])
     current = rs.normalize(refund_row.get("status"))

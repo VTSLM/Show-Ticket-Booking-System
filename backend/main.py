@@ -5,6 +5,7 @@ from fastapi.middleware.cors import CORSMiddleware
 
 from config import CORS_ORIGINS, IS_PRODUCTION, check_production_settings
 from database import get_pool, close_pool
+from services import payment_audit
 from error_handling import CatchUnhandledErrors
 from firebase_admin_setup import init_firebase
 from path_ids import validate_path_ids
@@ -32,6 +33,7 @@ from routers.chat import router as chat_router
 from routers.manager_analytics import router as manager_analytics_router
 from routers.ticket_transfers import router as ticket_transfers_router
 from routers.recommendations import router as recommendations_router
+from routers.payment_admin import router as payment_admin_router
 from services.ticket_transfer import expire_pending_transfers
 from services.transfer_demo_payments import reconcile_pending
 from services.transfer_notifier import deliver_pending
@@ -109,6 +111,7 @@ async def lifespan(app: FastAPI):
     yield
     cleanup_task.cancel()
     listen_task.cancel()
+    await payment_audit.close()
     await close_pool()
 
 
@@ -165,6 +168,7 @@ app.include_router(chat_router)
 app.include_router(manager_analytics_router)
 app.include_router(ticket_transfers_router)
 app.include_router(recommendations_router)
+app.include_router(payment_admin_router)
 
 @app.get("/")
 def root():

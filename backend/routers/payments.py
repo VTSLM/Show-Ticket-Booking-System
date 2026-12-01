@@ -11,6 +11,7 @@ from database import get_conn
 from dependencies import get_current_user
 from config import RAZORPAY_KEY_ID, RAZORPAY_KEY_SECRET
 
+from services.payment_audit import AuditEvent, audited
 from services.terms_service import resolve_show_terms, check_terms_acceptance
 
 router = APIRouter(prefix="/api/payments", tags=["payments"])
@@ -48,6 +49,21 @@ async def create_order(
     current_user: dict = Depends(get_current_user),
     conn: asyncpg.Connection = Depends(get_conn)
 ):
+    event = AuditEvent(
+        "payment.order.create", booking_id=req.booking_id, actor_user_id=str(current_user["id"]),
+        request={"booking_id": req.booking_id},
+    )
+    async with audited(event):
+        result = await _create_order(req, current_user, conn)
+        event.gateway_order_id = result["razorpay_order_id"]
+        event.amount_paise = result["amount"]
+        event.currency = result["currency"]
+        event.response = {"order_id": result["razorpay_order_id"], "amount": result["amount"],
+                          "reused": result.get("reused_order", False)}
+        return result
+
+
+async def _create_order(req: CreateOrderRequest, current_user: dict, conn: asyncpg.Connection) -> dict:
     user_id = str(current_user["id"])
     async with conn.transaction():
         # Serialize checkout requests for the same booking, including retries.
@@ -85,6 +101,7 @@ async def create_order(
                ORDER BY created_at DESC LIMIT 1""",
             req.booking_id, booking["total_amount"],
         )
+        reused_order = bool(order_id)
         if not order_id:
             try:
                 order = await run_in_threadpool(
@@ -121,7 +138,8 @@ async def create_order(
         "amount": amount_paise,
         "currency": "INR",
         "key_id": RAZORPAY_KEY_ID,
-        "booking_id": req.booking_id
+        "booking_id": req.booking_id,
+        "reused_order": reused_order,
     }
 
 
@@ -138,6 +156,20 @@ async def verify_payment(
     current_user: dict = Depends(get_current_user),
     conn: asyncpg.Connection = Depends(get_conn)
 ):
+    event = AuditEvent(
+        "payment.verify", booking_id=booking_id, actor_user_id=str(current_user["id"]),
+        gateway_order_id=req.razorpay_order_id, gateway_payment_id=req.razorpay_payment_id,
+        request={"order_id": req.razorpay_order_id, "payment_id": req.razorpay_payment_id},
+    )
+    async with audited(event):
+        result = await _verify_payment(booking_id, req, current_user, conn)
+        event.response = {"status": result["status"], "receipt": result.get("receipt_number")}
+        return result
+
+
+async def _verify_payment(
+    booking_id: str, req: VerifyRequest, current_user: dict, conn: asyncpg.Connection
+) -> dict:
     # Recheck ownership, the order and the signature before confirming or replaying a payment.
     async with conn.transaction():
         booking = await conn.fetchrow(
