@@ -5,6 +5,7 @@ from fastapi.middleware.cors import CORSMiddleware
 
 from config import CORS_ORIGINS, IS_PRODUCTION, check_production_settings
 from database import get_pool, close_pool
+from services import payment_audit
 from error_handling import CatchUnhandledErrors
 from firebase_admin_setup import init_firebase
 from path_ids import validate_path_ids
@@ -109,6 +110,7 @@ async def lifespan(app: FastAPI):
     yield
     cleanup_task.cancel()
     listen_task.cancel()
+    await payment_audit.close()
     await close_pool()
 
 

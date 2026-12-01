@@ -12,6 +12,7 @@ import razorpay
 
 from config import RAZORPAY_KEY_ID, RAZORPAY_KEY_SECRET
 from database import get_pool
+from services.payment_audit import AuditEvent, audited
 
 logger = logging.getLogger(__name__)
 
@@ -57,7 +58,18 @@ async def initiate_razorpay_refund(
             razorpay_payment_id, payload, timeout=timeout
         )
 
-    result = await loop.run_in_executor(None, _do_refund)
+    event = AuditEvent(
+        "refund.create", source="gateway", gateway_payment_id=razorpay_payment_id,
+        amount_paise=amount_paise, currency="INR", request=payload,
+        booking_id=(notes or {}).get("booking_id"),
+    )
+    async with audited(event):
+        result = await loop.run_in_executor(None, _do_refund)
+        if isinstance(result, dict):
+            event.gateway_refund_id = result.get("id")
+            event.response = result
+            if str(result.get("status", "")).lower() == "pending":
+                event.outcome = "pending"
     return result["id"] if isinstance(result, dict) else str(result)
 
 
