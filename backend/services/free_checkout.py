@@ -32,7 +32,7 @@ async def confirm_free_booking(conn: asyncpg.Connection, booking_id: str, user_i
 
     seats = await conn.fetch(
         """SELECT ss.id,
-                  ss.status = 'locked' AND ss.locked_by = $2::uuid
+                  ss.payment_booking_id IS NULL AND ss.status = 'locked' AND ss.locked_by = $2::uuid
                   AND ss.locked_until > clock_timestamp() AS held
            FROM booking_seats bs
            JOIN show_seats ss ON ss.id = bs.show_seat_id
