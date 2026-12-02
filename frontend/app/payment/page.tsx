@@ -268,16 +268,17 @@ function PaymentForm() {
 
   return (
     <div className="mx-auto w-full max-w-lg px-4 py-8 sm:py-12">
-      <section aria-labelledby="checkout-title" className="card space-y-6 p-5 sm:p-8">
-        <header>
+      <section aria-labelledby="checkout-title" className="card space-y-6 p-6 sm:p-8">
+        <header className="space-y-1">
+          <p className="text-xs font-semibold uppercase tracking-widest text-[var(--muted)]">Booking checkout</p>
           <h1 id="checkout-title" className="text-2xl font-bold tracking-tight">
             {total === 0 ? "Free booking" : "Complete Payment"}
           </h1>
           {booking.event_title && (
-            <p className="mt-1 break-words text-sm text-[var(--muted)]">{booking.event_title}</p>
+            <p className="break-words text-sm text-[var(--muted)]">{booking.event_title}</p>
           )}
         </header>
-        <dl className="space-y-3 text-sm text-[var(--muted)]">
+        <dl className="space-y-4 border-t border-[var(--border)] pt-5 text-sm text-[var(--muted)]">
           <div className="flex items-start justify-between gap-4">
             <dt className="shrink-0">Booking ID</dt>
             <dd className="min-w-0 break-all text-right font-mono text-xs leading-5 text-[var(--foreground)]">
