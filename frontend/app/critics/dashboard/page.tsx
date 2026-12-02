@@ -141,40 +141,40 @@ export default function CriticDashboardPage() {
       {data && (
         <>
           <section className="grid grid-cols-2 gap-4 sm:grid-cols-4">
-            <div className="card text-center">
+            <div className="card p-5 text-center">
               <p className="text-xs font-semibold uppercase tracking-widest text-slate-400">Total Views</p>
               <p className="mt-2 text-3xl font-bold text-blue-400">{data.total_views}</p>
             </div>
-            <div className="card text-center">
+            <div className="card p-5 text-center">
               <p className="text-xs font-semibold uppercase tracking-widest text-slate-400">Helpful Votes</p>
               <p className="mt-2 text-3xl font-bold text-emerald-400">{data.total_upvotes}</p>
             </div>
-            <div className="card text-center">
+            <div className="card p-5 text-center">
               <p className="text-xs font-semibold uppercase tracking-widest text-slate-400">Shares</p>
               <p className="mt-2 text-3xl font-bold text-purple-400">{data.total_shares}</p>
             </div>
-            <div className="card text-center">
+            <div className="card p-5 text-center">
               <p className="text-xs font-semibold uppercase tracking-widest text-slate-400">Comments</p>
               <p className="mt-2 text-3xl font-bold text-amber-400">{data.total_comments}</p>
             </div>
           </section>
 
           <section className="grid grid-cols-2 gap-4 sm:grid-cols-4">
-            <div className="card text-center">
+            <div className="card p-5 text-center">
               <p className="text-xs uppercase tracking-widest text-slate-400">Total Reviews</p>
               <p className="mt-1 text-2xl font-bold text-white">{data.total_reviews}</p>
             </div>
-            <div className="card text-center">
+            <div className="card p-5 text-center">
               <p className="text-xs uppercase tracking-widest text-slate-400">Published</p>
               <p className="mt-1 text-2xl font-bold text-emerald-300">{data.published_count}</p>
             </div>
-            <div className="card text-center">
+            <div className="card p-5 text-center">
               <p className="text-xs uppercase tracking-widest text-slate-400">Drafts / Scheduled</p>
               <p className="mt-1 text-2xl font-bold text-amber-300">
                 {data.draft_count} / {data.scheduled_count}
               </p>
             </div>
-            <div className="card text-center">
+            <div className="card p-5 text-center">
               <p className="text-xs uppercase tracking-widest text-slate-400">Avg Score</p>
               <p className="mt-1 text-2xl font-bold text-blue-300">
                 {data.average_rating.toFixed(1)}
@@ -183,7 +183,7 @@ export default function CriticDashboardPage() {
             </div>
           </section>
 
-          <section className="card space-y-4">
+          <section className="card p-5 space-y-4">
             <div className="flex flex-wrap items-center justify-between gap-3">
               <h2 className="text-lg font-bold text-white">Review Performance</h2>
               <div className="flex flex-wrap gap-2">

@@ -137,7 +137,8 @@ class ReviewOut(ReviewBase):
     upvotes_count: int = 0
     has_upvoted: bool = False
     has_reported: bool = False            # current user already reported this review
-    is_verified_attendee: bool = False    # reviewer booked a ticket for this event
+    is_verified_attendee: bool = False    # review written after the reviewer's show ended
+    is_verified_pending: bool = False     # has a ticket but the review predates the show
     watched_at: Optional[datetime] = None     # start time of the show the reviewer booked
     watched_venue: Optional[str] = None       # venue name of that show
     watched_city: Optional[str] = None        # venue city of that show

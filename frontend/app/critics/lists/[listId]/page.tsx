@@ -241,7 +241,7 @@ export default function CriticListDetailPage() {
       </div>
 
       {/* Header Card */}
-      <section className="card space-y-3">
+      <section className="card p-5 space-y-3">
         <div className="flex flex-wrap items-start justify-between gap-2">
           <h1 className="text-3xl font-extrabold text-white">{list.title}</h1>
           <span
@@ -278,7 +278,7 @@ export default function CriticListDetailPage() {
 
       {/* Owner Editor */}
       {canEdit && editing ? (
-        <section className="card space-y-5 border-blue-500/40">
+        <section className="card p-5 space-y-5 border-blue-500/40">
           <h2 className="text-lg font-bold text-white">Edit List Details &amp; Items</h2>
 
           <div className="space-y-3">
@@ -424,7 +424,7 @@ export default function CriticListDetailPage() {
         /* Public / Read-Only Ranked Items View */
         <section className="space-y-3">
           {list.items.length === 0 ? (
-            <div className="card py-10 text-center text-sm text-slate-400">
+            <div className="card px-5 py-10 text-center text-sm text-slate-400">
               No shows have been added to this list yet.
               {canEdit && " Click 'Edit List & Rankings' above to add picks."}
             </div>
