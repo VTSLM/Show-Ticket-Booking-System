@@ -103,7 +103,13 @@ function PaymentForm() {
     setVerifying(true);
     setCheckoutError("");
     try {
-      await paymentsApi.verify(bookingId, response);
+      const result = await paymentsApi.verify(bookingId, response);
+      if (result.status !== "success") {
+        setCheckoutError("Your payment has not been confirmed. Check its status before trying to pay again.");
+        setVerifying(false);
+        setPaying(false);
+        return;
+      }
     } catch {
       setCheckoutError("We could not confirm your payment. Retry verification before trying to pay again.");
       setVerifying(false);

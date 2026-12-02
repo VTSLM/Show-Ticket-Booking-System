@@ -63,15 +63,17 @@ async def test_no_open_order_means_first_attempt():
     assert out["state"] == "none" and out["retry_allowed"] is True
 
 
-def _checkout_conn():
+def _checkout_conn(*, existing=True):
     conn = AsyncMock()
     conn.transaction = Mock(return_value=AsyncMock())
     conn.fetchrow.side_effect = [
-        {"status": "pending", "total_amount": Decimal("450.00"), "show_id": "show-1"},
+        {"status": "pending", "total_amount": Decimal("450.00"), "show_id": "show-1", "checkout_open": True},
         {"show_terms": None, "event_terms": None},
         {"id": "accepted"},
+        {"razorpay_order_id": ORDER_ID, "status": "created", "amount": Decimal("450.00")} if existing else None,
     ]
-    conn.fetchval.return_value = ORDER_ID
+    conn.fetch.return_value = []
+    conn.fetchval.return_value = True
     return conn
 
 
@@ -81,6 +83,7 @@ async def test_checkout_will_not_reopen_while_money_may_be_taken(monkeypatch, st
     provider = Mock()
     provider.order.payments.return_value = {"items": [{"id": "pay_1", "status": status}]}
     monkeypatch.setattr(payments, "get_razorpay", lambda: provider)
+    monkeypatch.setattr(payments, "fetch_order_payments", AsyncMock(return_value=[{"id": "pay_1", "status": status}]))
 
     with pytest.raises(HTTPException) as exc:
         await payments.create_order(payments.CreateOrderRequest(booking_id=BOOKING_ID), USER, _checkout_conn())
@@ -94,6 +97,7 @@ async def test_checkout_reopens_same_order_after_failure_so_method_can_change(mo
     provider = Mock()
     provider.order.payments.return_value = {"items": [{"id": "pay_1", "status": "failed", "method": "card"}]}
     monkeypatch.setattr(payments, "get_razorpay", lambda: provider)
+    monkeypatch.setattr(payments, "fetch_order_payments", AsyncMock(return_value=[{"id": "pay_1", "status": "failed"}]))
 
     res = await payments.create_order(payments.CreateOrderRequest(booking_id=BOOKING_ID), USER, _checkout_conn())
 
@@ -124,8 +128,9 @@ async def test_gateway_rate_limit_returns_retryable_503_and_creates_nothing(monk
     provider = Mock()
     provider.order.create.side_effect = razorpay.errors.BadRequestError("Too many requests")
     monkeypatch.setattr(payments, "get_razorpay", lambda: provider)
-    conn = _checkout_conn()
-    conn.fetchval.return_value = None
+    monkeypatch.setattr(payments, "RAZORPAY_KEY_ID", "rzp_test_stub")
+    monkeypatch.setattr(payments, "RAZORPAY_KEY_SECRET", "test-only")
+    conn = _checkout_conn(existing=False)
 
     with pytest.raises(HTTPException) as exc:
         await payments.create_order(payments.CreateOrderRequest(booking_id=BOOKING_ID), USER, conn)
@@ -133,3 +138,8 @@ async def test_gateway_rate_limit_returns_retryable_503_and_creates_nothing(monk
     assert exc.value.status_code == 503 and exc.value.headers == {"Retry-After": "5"}
     conn.execute.assert_not_awaited()
     assert audit_rows[-1].outcome == "gateway_error"
+
+
+def test_unrecognized_provider_attempt_does_not_allow_another_charge():
+    out = payment_retry.describe(payment_retry.classify([{"status": "unexpected"}]), [], ORDER_ID)
+    assert out["state"] == "unknown" and out["retry_allowed"] is False

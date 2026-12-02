@@ -20,14 +20,19 @@ def checkout(monkeypatch):
     conn = AsyncMock()
     conn.transaction = Mock(return_value=AsyncMock())
     conn.fetchrow.side_effect = [
-        {"status": "pending", "total_amount": Decimal("450.00"), "show_id": "show-1"},
+        {"status": "pending", "total_amount": Decimal("450.00"), "show_id": "show-1", "checkout_open": True},
         {"show_terms": None, "event_terms": None},
         {"id": "accepted"},
+        None,
     ]
-    conn.fetchval.return_value = None
+    conn.fetch.return_value = []
+    conn.fetchval.return_value = True  # Standing allocation was reserved at booking creation.
     provider = Mock()
-    provider.order.create.return_value = {"id": ORDER_ID}
+    provider.order.create.return_value = {"id": ORDER_ID, "amount": 45000, "currency": "INR"}
     monkeypatch.setattr(payments, "get_razorpay", lambda: provider)
+    monkeypatch.setattr(payments, "fetch_order_payments", AsyncMock(return_value=[]))
+    monkeypatch.setattr(payments, "RAZORPAY_KEY_ID", "rzp_test_stub")
+    monkeypatch.setattr(payments, "RAZORPAY_KEY_SECRET", "test-only")
     return conn, provider
 
 
@@ -46,14 +51,29 @@ async def test_checkout_uses_paise_and_persists_order(checkout):
 @pytest.mark.asyncio
 async def test_checkout_reuses_the_pending_order(checkout):
     conn, provider = checkout
-    conn.fetchval.return_value = ORDER_ID
-    provider.order.payments.return_value = {"items": [{"id": "pay_1", "status": "failed"}]}
+    responses = list(conn.fetchrow.side_effect)
+    responses[-1] = {"razorpay_order_id": ORDER_ID, "status": "created", "amount": Decimal("450.00")}
+    conn.fetchrow.side_effect = responses
 
     response = await payments.create_order(payments.CreateOrderRequest(booking_id=BOOKING_ID), USER, conn)
 
     assert response["razorpay_order_id"] == ORDER_ID
     provider.order.create.assert_not_called()
     conn.execute.assert_not_awaited()
+
+
+@pytest.mark.asyncio
+async def test_verification_pending_blocks_another_checkout(checkout):
+    conn, provider = checkout
+    responses = list(conn.fetchrow.side_effect)
+    responses[-1] = {"razorpay_order_id": ORDER_ID, "status": "verification_pending", "amount": Decimal("450.00")}
+    conn.fetchrow.side_effect = responses
+
+    with pytest.raises(HTTPException, match="still being checked") as error:
+        await payments.create_order(payments.CreateOrderRequest(booking_id=BOOKING_ID), USER, conn)
+
+    assert error.value.status_code == 409
+    provider.order.create.assert_not_called()
 
 
 @pytest.mark.asyncio
