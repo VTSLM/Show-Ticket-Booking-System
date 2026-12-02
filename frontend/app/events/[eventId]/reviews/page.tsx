@@ -34,7 +34,7 @@ const MIN_LEAD_MS = 2 * 60 * 1000; // pick a time at least 2 minutes ahead (serv
 const minScheduleInput = () => toLocalInput(new Date(Date.now() + MIN_LEAD_MS));
 const maxScheduleInput = () => toLocalInput(new Date(Date.now() + 364 * 24 * 60 * 60 * 1000));
 
-// "TF Verified" = reviews by people who booked a ticket for this event on TicketFlow
+// "TF Verified" = reviews written after the reviewer's TicketFlow show had ended
 type ReviewTab = Audience | "verified";
 
 // "Watched on 14 Nov, PVR Ahmedabad" — from the show the reviewer booked
@@ -115,7 +115,7 @@ function ScoreCard({
   total: number;
 }) {
   return (
-    <div className="card text-center">
+    <div className="card p-5 text-center">
       <p className="text-xs font-semibold uppercase tracking-widest text-slate-400">{label}</p>
       {total === 0 ? (
         <p className="mt-3 text-sm text-slate-500">No reviews yet</p>
@@ -301,7 +301,7 @@ function ReviewCard({
   };
 
   return (
-    <article id={`review-${review.id}`} className="card">
+    <article id={`review-${review.id}`} className="card p-5">
       <div className="flex items-start justify-between gap-4">
         <div>
           <p className="font-semibold text-white">
@@ -315,9 +315,9 @@ function ReviewCard({
             {review.is_verified_attendee && (
               <span
                 className="ml-2 rounded-md bg-emerald-500/20 px-2 py-0.5 text-xs text-emerald-300"
-                title="This reviewer booked a ticket for this event on TicketFlow"
+                title="Written after the reviewer attended this event, booked on TicketFlow"
               >
-                ✓ Verified attendee
+                ✓ TF Verified
               </span>
             )}
             {isCritic && (
@@ -332,10 +332,15 @@ function ReviewCard({
           <p className="text-xs text-slate-500">
             {fmtDate(review.published_at)}
             {review.version > 1 && " · edited"}
-            {review.is_verified_attendee && " · Booked on TicketFlow"}
+            {review.is_verified_attendee && " · Attended via TicketFlow"}
           </p>
           {watchedLine(review) && (
             <p className="text-xs text-emerald-300/80">🎟 {watchedLine(review)}</p>
+          )}
+          {isMine && review.is_verified_pending && (
+            <p className="mt-1 text-xs text-amber-300/90">
+              Not TF Verified yet. Edit your review after you have watched the show to get the tag.
+            </p>
           )}
         </div>
         {(() => {
@@ -947,7 +952,7 @@ export default function EventReviewsPage() {
       </div>
 
       {mine?.is_draft && !showForm && (
-        <div className="card mt-4 border border-slate-600 bg-slate-800/40">
+        <div className="card p-5 mt-4 border border-slate-600 bg-slate-800/40">
           <p className="text-xs font-semibold uppercase tracking-widest text-slate-300">
             📝 Draft — only you can see this
           </p>
@@ -973,7 +978,7 @@ export default function EventReviewsPage() {
       )}
 
       {mine?.is_scheduled && mine.scheduled_for && !showForm && (
-        <div className="card mt-4 border border-amber-500/40 bg-amber-500/5">
+        <div className="card p-5 mt-4 border border-amber-500/40 bg-amber-500/5">
           <p className="text-xs font-semibold uppercase tracking-widest text-amber-300">
             ⏰ Scheduled — only you can see this
           </p>
@@ -1003,7 +1008,7 @@ export default function EventReviewsPage() {
       )}
 
       {showForm && (
-        <form onSubmit={submit} className="card mt-4 space-y-3">
+        <form onSubmit={submit} className="card p-5 mt-4 space-y-3">
           <p className="font-semibold text-white">
             {editingId
               ? editingDraft

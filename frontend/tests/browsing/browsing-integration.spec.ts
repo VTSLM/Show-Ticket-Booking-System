@@ -6,9 +6,14 @@ test.describe("Browsing - Integration Tests", () => {
   }) => {
     await page.goto("/browse");
 
-    await expect(
-      page.getByText("Browse Shows", { exact: true })
-    ).toBeVisible();
+    // retried because a click before the page is interactive does nothing
+    await expect(async () => {
+      await page.getByRole("button", { name: "Menu", exact: true }).click({ timeout: 1000 });
+      await expect(
+        page.getByText("Browse Shows", { exact: true })
+      ).toBeVisible({ timeout: 1000 });
+    }).toPass();
+    await page.keyboard.press("Escape");
 
     await expect(page.getByText("Now showing")).toBeVisible();
 

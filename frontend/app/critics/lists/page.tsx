@@ -114,7 +114,7 @@ export default function CriticListsPage() {
       </div>
 
       {isCritic && showCreate && (
-        <form onSubmit={handleCreate} className="card space-y-4 border-blue-500/40">
+        <form onSubmit={handleCreate} className="card p-5 space-y-4 border-blue-500/40">
           <h2 className="text-lg font-bold text-white">Create Curated Ranked List</h2>
           <div>
             <label htmlFor="list-title" className="mb-1 block text-xs font-medium text-slate-300">
@@ -181,7 +181,7 @@ export default function CriticListsPage() {
                 <span className="text-xs text-slate-400">{myLists.length} list(s)</span>
               </div>
               {myLists.length === 0 ? (
-                <div className="card py-8 text-center text-sm text-slate-400">
+                <div className="card px-5 py-8 text-center text-sm text-slate-400">
                   You haven&apos;t created any ranked lists yet. Click{" "}
                   <button
                     type="button"
@@ -198,7 +198,7 @@ export default function CriticListsPage() {
                     <Link
                       key={list.id}
                       href={`/critics/lists/${list.id}`}
-                      className="card block space-y-2 transition-colors hover:border-blue-500/50"
+                      className="card p-5 block space-y-2 transition-colors hover:border-blue-500/50"
                     >
                       <div className="flex items-start justify-between gap-2">
                         <h3 className="font-bold text-white">{list.title}</h3>
@@ -238,7 +238,7 @@ export default function CriticListsPage() {
             </div>
 
             {topRated.length === 0 ? (
-              <div className="card py-10 text-center text-sm text-slate-400">
+              <div className="card px-5 py-10 text-center text-sm text-slate-400">
                 No critic reviews published yet.
               </div>
             ) : (
@@ -305,7 +305,7 @@ export default function CriticListsPage() {
             </div>
 
             {publicLists.length === 0 ? (
-              <div className="card py-10 text-center text-sm text-slate-400">
+              <div className="card px-5 py-10 text-center text-sm text-slate-400">
                 No curated critic lists published yet.
               </div>
             ) : (
@@ -314,7 +314,7 @@ export default function CriticListsPage() {
                   <Link
                     key={list.id}
                     href={`/critics/lists/${list.id}`}
-                    className="card flex flex-col justify-between space-y-3 transition-colors hover:border-blue-500/50"
+                    className="card p-5 flex flex-col justify-between space-y-3 transition-colors hover:border-blue-500/50"
                   >
                     <div className="space-y-1.5">
                       <h3 className="text-lg font-bold text-white">{list.title}</h3>
