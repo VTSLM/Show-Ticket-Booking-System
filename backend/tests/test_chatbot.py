@@ -696,6 +696,20 @@ def test_empty_model_env_falls_back(monkeypatch):
 
 @pytest.fixture
 def client(monkeypatch):
+    # Reset the application rate-limit buckets so this fixture is isolated from
+    # earlier requests made by the full-suite run.
+    try:
+        from rate_limit import RateLimitMiddleware
+        stack = app.middleware_stack
+        while stack is not None:
+            if isinstance(stack, RateLimitMiddleware):
+                stack.limiter._hits.clear()
+                stack.limiter._last_sweep = 0
+                break
+            stack = getattr(stack, "app", None)
+    except Exception:
+        pass
+
     captured = {}
 
     async def fake_answer(

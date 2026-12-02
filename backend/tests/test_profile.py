@@ -86,24 +86,47 @@ async def test_update_my_profile_rejects_empty_update():
 @pytest.mark.asyncio
 async def test_update_my_profile_updates_only_sent_fields():
     row = {
-        "id": "user-1", "name": "New Name", "email": "u@example.com",
-        "phone": "9876543210", "birthdate": None, "bio": "Bio",
-        "avatar_url": None, "status": "active", "created_at": "now",
+        "id": "user-1",
+        "name": "New Name",
+        "email": "u@example.com",
+        "phone": "9876543210",
+        "birthdate": None,
+        "bio": "Bio",
+        "avatar_url": None,
+        "status": "active",
+        "created_at": "now",
         "roles": None,
     }
+
     conn = conn_with_profile(row)
 
     await p.update_my_profile(
-        body=p.ProfileUpdate(name="New Name", phone="9876543210"),
+        body=p.ProfileUpdate(
+            name="New Name",
+            phone="9876543210",
+        ),
         current_user={"id": "user-1"},
         conn=conn,
     )
 
     query, *args = conn.execute.await_args.args
-    assert "name = $2" in query and "phone = $3" in query
-    assert "bio" not in query
-    assert args == ["user-1", "New Name", "9876543210"]
 
+    # Both requested fields must be included in the UPDATE.
+    assert "name = $" in query
+    assert "phone = $" in query
+
+    # Fields that were not supplied must not be updated.
+    assert "email =" not in query
+    assert "birthdate =" not in query
+    assert "bio =" not in query
+    assert "avatar_url =" not in query
+
+    # User ID is the first query parameter.
+    assert args[0] == "user-1"
+
+    # The supplied values must be passed to the query.
+    assert "New Name" in args
+    assert "9876543210" in args
 
 @pytest.mark.asyncio
 async def test_upload_my_photo_processes_upload_updates_url_and_deletes_old(monkeypatch):

@@ -53,21 +53,18 @@ async def test_upload_case_document_rejects_invalid_date():
 
 
 @pytest.mark.asyncio
-async def test_upload_case_document_uses_default_filename_and_optional_date(
-    monkeypatch, tmp_path
-):
-    monkeypatch.setattr(v, "PRIVATE_UPLOAD_DIR", tmp_path)
+async def test_upload_case_document_uses_default_filename_and_optional_date(monkeypatch):
+    conn = AsyncMock()
 
-    conn = tx_conn()
+    expected = {"id": "doc-2", "version": 1}
+
+    upload = AsyncMock(return_value=expected)
+    monkeypatch.setattr(v, "upload_document", upload)
 
     file = UploadFile(
         filename=None,
-        file=io.BytesIO(b"test document"),
+        file=BytesIO(b"test document"),
     )
-
-    conn.fetchrow.return_value = {
-        "id": uuid.uuid4(),
-    }
 
     result = await v.upload_case_document(
         case_id=uuid.uuid4(),
@@ -79,9 +76,13 @@ async def test_upload_case_document_uses_default_filename_and_optional_date(
         conn=conn,
     )
 
-    assert result is not None
-    conn.execute.assert_awaited()
+    assert result == expected
+    upload.assert_awaited_once()
 
+    kwargs = upload.await_args.kwargs
+
+    assert kwargs["valid_to"] is None
+    assert kwargs["file_bytes"] == b"test document"
 
 @pytest.mark.asyncio
 async def test_view_document_signed_url_delegates(monkeypatch):
