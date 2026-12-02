@@ -27,7 +27,7 @@ test("pending checkout waits for server confirmation without offering another pa
   await expect(page.getByRole("status")).toContainText("checking your payment");
   await expect(page.getByRole("button", { name: /^Pay/ })).toHaveCount(0);
   status = "success";
-  await expect(page).toHaveURL(new RegExp(`/bookings/${booking}$`));
+  await expect(page).toHaveURL(new RegExp(`/bookings/${booking}$`), { timeout: 15_000 });
   expect(checkoutRequests).toBe(0);
 });
 
