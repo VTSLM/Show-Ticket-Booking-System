@@ -11,3 +11,5 @@ Apply migration `0045_payment_callback_recovery.sql` before starting a backend w
 - Checkout retries and recovery share one bounded attempt lookup. Empty and failed-only attempt lists allow a retry on the same order. Unavailable or unrecognized responses keep checkout blocked while the prior attempt is checked.
 
 For rollout, verify capture and failure callbacks with a Test Mode booking, close checkout before the browser callback, and check that My Bookings still shows the ticket. Verify that repeated deliveries keep one payment and one ticket, and that an outage leaves the order recoverable. Use disposable data for expiry and late-capture checks.
+
+The [combined concurrency benchmark](payment-gateway/README.md#combined-recovery-benchmark) delivers a signed capture fixture before sending duplicate browser callbacks. The fixture-only run confirmed 50 bookings without duplicates. The Razorpay Test Mode repeat exposed request errors at peak, so provider-backed peak performance remains unverified.
