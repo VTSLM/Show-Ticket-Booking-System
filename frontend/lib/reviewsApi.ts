@@ -74,7 +74,8 @@ export interface Review {
   upvotes_count: number;
   has_upvoted: boolean;
   has_reported?: boolean; // current user already reported this review
-  is_verified_attendee?: boolean; // reviewer holds a ticket for a show of this event
+  is_verified_attendee?: boolean; // review written after the reviewer's show ended
+  is_verified_pending?: boolean; // has a ticket, but the review was written before the show
   watched_at?: string | null; // start time of the show the reviewer booked
   watched_venue?: string | null;
   watched_city?: string | null;

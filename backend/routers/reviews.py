@@ -77,19 +77,37 @@ def count_words(content: str, sections: Optional[dict] = None) -> int:
 # "r" must be the alias of the reviews table in any query that uses this fragment.
 PUBLIC_REVIEW_SQL = "(r.is_draft = false AND (r.scheduled_for IS NULL OR r.scheduled_for <= now()))"
 
-# "Verified attendee": the reviewer holds a ticket (not cancelled) for a show of this event.
-# "r" must be the alias of the reviews table.
-VERIFIED_ATTENDEE_SQL = """(
+# Reviewer holds a ticket (not cancelled) or a confirmed booking for a show of this event.
+# "r" must be the alias of the reviews table, "s" the shows table.
+_HOLDS_SHOW_SQL = """(
     EXISTS (
         SELECT 1 FROM tickets t
-        JOIN shows s ON s.id = t.show_id
-        WHERE t.user_id = r.user_id AND s.event_id = r.event_id AND t.status IN ('valid', 'used')
+        WHERE t.user_id = r.user_id AND t.show_id = s.id AND t.status IN ('valid', 'used')
     )
     OR EXISTS (
         SELECT 1 FROM bookings b
-        JOIN shows s2 ON s2.id = b.show_id
-        WHERE b.user_id = r.user_id AND s2.event_id = r.event_id
+        WHERE b.user_id = r.user_id AND b.show_id = s.id
           AND b.status::text IN ('confirmed', 'completed')
+    )
+)"""
+
+# "TF Verified": the review was last written AFTER the reviewer's show had ended.
+# Buying a ticket is not enough. A review posted before the show stays unverified
+# until the reviewer edits it once the show is over. "r" must be the reviews alias.
+VERIFIED_ATTENDEE_SQL = f"""EXISTS (
+    SELECT 1 FROM shows s
+    WHERE s.event_id = r.event_id AND s.status::text <> 'cancelled'
+      AND s.end_time <= r.updated_at
+      AND {_HOLDS_SHOW_SQL}
+)"""
+
+# Holds a ticket for this event but the review is not verified yet (shown to the author only).
+VERIFIED_PENDING_SQL = f"""(
+    NOT {VERIFIED_ATTENDEE_SQL}
+    AND EXISTS (
+        SELECT 1 FROM shows s
+        WHERE s.event_id = r.event_id AND s.status::text <> 'cancelled'
+          AND {_HOLDS_SHOW_SQL}
     )
 )"""
 
@@ -244,6 +262,7 @@ async def get_event_reviews(
            u.name as author_name, u.email as author_email, u.is_verified as author_verified,
            u.publication as author_publication, u.avatar_url as author_avatar, u.bio as author_bio,
            {VERIFIED_ATTENDEE_SQL} AS is_verified_attendee,
+           {VERIFIED_PENDING_SQL} AS is_verified_pending,
            w.watched_at, w.watched_venue, w.watched_city,
            array_agg(DISTINCT ro.code) FILTER (WHERE ro.code IS NOT NULL) as author_roles,
            COUNT(DISTINCT up.user_id) as upvotes_count,
@@ -375,6 +394,7 @@ async def get_event_reviews(
             has_upvoted=rid_str in upvoted_set,
             has_reported=rid_str in reported_set,
             is_verified_attendee=bool(r["is_verified_attendee"]),
+            is_verified_pending=bool(r["is_verified_pending"]),
             watched_at=r["watched_at"],
             watched_venue=r["watched_venue"],
             watched_city=r["watched_city"],

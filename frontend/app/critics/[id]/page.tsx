@@ -50,7 +50,7 @@ export default function CriticProfilePage() {
   return (
     <main className="container-page space-y-8 py-8">
       {/* ── Critic Header ── */}
-      <div className="card flex flex-col items-center gap-6 sm:flex-row sm:items-start">
+      <div className="card p-5 flex flex-col items-center gap-6 sm:flex-row sm:items-start">
         {profile.avatar_url ? (
           <img
             src={profile.avatar_url}
@@ -82,18 +82,18 @@ export default function CriticProfilePage() {
 
       {/* ── Critic Statistics ── */}
       <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
-        <div className="card text-center">
+        <div className="card p-5 text-center">
           <p className="text-xs font-semibold uppercase tracking-widest text-slate-400">Total Reviews</p>
           <p className="mt-2 text-3xl font-bold text-white">{profile.total_reviews}</p>
         </div>
-        <div className="card text-center">
+        <div className="card p-5 text-center">
           <p className="text-xs font-semibold uppercase tracking-widest text-slate-400">Average Rating</p>
           <p className="mt-2 text-3xl font-bold text-blue-400">
             {profile.average_rating.toFixed(1)}
             <span className="text-base text-slate-500">/10</span>
           </p>
         </div>
-        <div className="card text-center">
+        <div className="card p-5 text-center">
           <p className="text-xs font-semibold uppercase tracking-widest text-slate-400">Fresh Rate</p>
           <p className="mt-2 text-3xl font-bold text-emerald-400">{profile.fresh_percentage}%</p>
           <p className="text-xs text-slate-500">rated 6.0 or higher</p>
@@ -102,7 +102,7 @@ export default function CriticProfilePage() {
 
       {/* ── Rating Distribution ── */}
       {profile.total_reviews > 0 && (
-        <div className="card">
+        <div className="card p-5">
           <h2 className="text-sm font-semibold uppercase tracking-wider text-slate-400">Rating History & Distribution</h2>
           <div className="mt-4 grid grid-cols-10 gap-2 items-end h-28 pt-4">
             {Array.from({ length: 10 }, (_, i) => i + 1).map((score) => {
@@ -127,10 +127,10 @@ export default function CriticProfilePage() {
       <div className="space-y-4">
         <h2 className="text-xl font-bold text-white">Published Reviews ({profile.reviews.length})</h2>
         {profile.reviews.length === 0 ? (
-          <p className="card text-center text-slate-500">No published reviews yet.</p>
+          <p className="card p-5 text-center text-slate-500">No published reviews yet.</p>
         ) : (
           profile.reviews.map((rev) => (
-            <article key={rev.id} className="card space-y-3">
+            <article key={rev.id} className="card p-5 space-y-3">
               <div className="flex items-start justify-between gap-4">
                 <div>
                   <Link
