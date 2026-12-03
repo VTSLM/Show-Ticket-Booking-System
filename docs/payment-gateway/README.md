@@ -143,6 +143,21 @@ during the Razorpay call.
 A Razorpay rate limit ("Too many requests") on order creation returns `503` with `Retry-After: 5` and creates
 nothing (unit test).
 
+### Combined recovery benchmark
+
+The combined stack sends a signed capture fixture to the real webhook endpoint before sending both browser
+callbacks. The fixture-only mode also simulates order creation. The provider mode creates unpaid Razorpay
+Test Mode orders and simulates capture locally. The previous 250-request result above is the pre-recovery baseline.
+
+| Mode | Result | Booking and ticket checks |
+|------|--------|---------------------------|
+| [Local fixtures](results/nfr08_concurrency_combined_fixture_50users_2026-12-01_172013.json) | 300 of 300 requests succeeded in 1.74 s | 50 bookings confirmed, one order, payment record, ticket and receipt each, no duplicate seats |
+| [Razorpay Test Mode repeat](results/nfr08_concurrency_combined_provider_50users_2026-12-01_171918.json) | 30 of 297 attempted requests failed or timed out in 85.98 s | 49 bookings confirmed and no duplicates, so the provider-backed peak run remains unverified |
+
+The provider run recorded four order requests with HTTP 503. That run did not capture `Retry-After`
+headers, so its rate-limit count is unknown. The current harness counts only 503 responses with that header
+as rate limits. Neither benchmark charges a payment method.
+
 ### Run it yourself
 
 ```bash
@@ -157,6 +172,9 @@ export DATABASE_URL=postgresql://postgres@localhost:5433/ticketflow_test DATABAS
 .venv/bin/pytest -q tests/test_payment_audit.py          # includes the append-only check
 PYTHONPATH=. .venv/bin/python ../scripts/perf/payment_concurrency.py --users 50
 ```
+
+Add `--fixture-orders` to run the same workflow without calling Razorpay. Fixture mode accepts
+`RAZORPAY_KEY_ID=rzp_test_fixture` and `RAZORPAY_KEY_SECRET=fixture-only` as disposable test settings.
 
 ## Migrations to apply
 

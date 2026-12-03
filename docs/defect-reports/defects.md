@@ -177,3 +177,36 @@ During our in-depth functional testing of the discovery subsystem, we identified
 - **Priority:** Priority 2 (High)
 - **Evidence Reference:** `evidence_def_app_01.json`
 - **Status:** Open (Documented for sprint backlog)
+
+---
+
+## 5. Defects Discovered During Mutation Testing Audit (`test/mutation-testing`)
+
+Auditing surviving mutants against TicketFlow's backend and frontend codebases exposed the following edge-case defects and dead/redundant validation paths (logged without altering deployed production behavior per policy):
+
+### DEF-MUT-01: Already-Refunded Payments Treated as Refund-Eligible in Cancellation Calculation
+- **Defect ID:** `DEF-MUT-01`
+- **Source Location:** `backend/services/cancellation_policy_service.py` (lines 98–100, `evaluate_cancellation_eligibility`)
+- **Exposing Mutant:** `MUT-CANCELLATION_POLICY-047` (`booking.get("payment_status") == "refunded"` → `!= "refunded"` survived)
+- **Description:** `has_payment` evaluates to `True` when `payment_status` is `"successful"` **or** `"refunded"`. If a booking reaches eligibility evaluation with an already-`"refunded"` payment row, the calculator computes a positive `expected_refund`, causing `cancel_booking` to mark `refund_status = "PENDING"` and queue a duplicate Razorpay refund task.
+- **Expected Behavior:** Only `"successful"` payments should set `has_payment = True`; `"refunded"` payments should not be queued for a second refund.
+- **Severity:** Medium
+- **Status:** Open (Logged)
+
+### DEF-MUT-02: Whitespace-Only Bearer Token Collides Into Shared Empty-String Rate-Limit Bucket
+- **Defect ID:** `DEF-MUT-02`
+- **Source Location:** `backend/rate_limit.py` (lines 174–178, `RateLimitMiddleware._user_key`)
+- **Exposing Mutants:** `MUT-RATE_LIMITER-071`, `MUT-RATE_LIMITER-072`, `MUT-RATE_LIMITER-073`
+- **Description:** `_user_key` checks `auth.lower().startswith("bearer ") and len(auth) > 7` before hashing `auth[7:].strip()`. Any header like `Authorization: Bearer    ` (length > 7 due to trailing spaces) passes the length check, strips to `""`, and hashes `""` into a shared `"u:e3b0c44..."` bucket across all callers sending blank Bearer tokens instead of returning `None` and falling back to per-IP rate limiting.
+- **Expected Behavior:** Extract `token = auth[7:].strip()` first and check `if auth.lower().startswith("bearer ") and token:` before hashing.
+- **Severity:** Low
+- **Status:** Open (Logged)
+
+### DEF-MUT-11: Indentation Bug Causes `UnboundLocalError` (HTTP 500) on Standard Review Edits
+- **Defect ID:** `DEF-MUT-11`
+- **Source Location:** `backend/routers/reviews.py` (lines 796–804, `update_review`)
+- **Exposing Test:** `backend/tests/test_reviews_endpoints.py::test_submit_update_delete_and_versioning_endpoints`
+- **Description:** Line 796 (`        content_changed = (`) is indented 8 spaces instead of 4 spaces, placing the `content_changed` assignment inside the `elif body.scheduled_for is not None:` block (lines 788–794). Whenever a user calls `PATCH /api/reviews/{review_id}` without setting `scheduled_for` (or when `wants_draft` / `wants_publish` executes), line 804 (`new_version = review["version"] + 1 if content_changed else review["version"]`) raises `UnboundLocalError: cannot access local variable 'content_changed'`, resulting in an unhandled HTTP 500 error on all normal review edits.
+- **Expected Behavior:** Un-indent lines 796–803 by 4 spaces so `content_changed` is evaluated unconditionally at function body scope before line 804.
+- **Severity:** High / Critical (Breaks normal `PATCH /api/reviews/{review_id}` edits)
+- **Status:** Open (Logged)

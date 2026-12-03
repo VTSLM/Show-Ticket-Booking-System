@@ -217,3 +217,74 @@ async def test_delivery_never_raises():
     conn = MagicMock()
     conn.fetch = AsyncMock(side_effect=RuntimeError("db down"))
     assert await notifier.deliver_pending(conn) == 0
+
+
+@pytest.mark.asyncio
+async def test_notifier_whatsapp_email_and_missing_records(monkeypatch):
+    import httpx
+
+    assert notifier._rupees("bad") == "the amount"
+    assert "forwarded you tickets" in notifier.build_message("transfer.received", {"forwarded": True, "event_title": "X"})[1]
+    assert "sent you tickets" in notifier.build_message("transfer.received", {"forwarded": False, "event_title": "X"})[1]
+
+    monkeypatch.setattr(notifier, "TWILIO_ACCOUNT_SID", "sid")
+    monkeypatch.setattr(notifier, "TWILIO_AUTH_TOKEN", "tok")
+    monkeypatch.setattr(notifier, "TWILIO_WHATSAPP_FROM", "+14155238886")
+    assert notifier.whatsapp_configured() is True
+    monkeypatch.setattr(notifier, "TWILIO_AUTH_TOKEN", "")
+    assert notifier.whatsapp_configured() is False
+
+    # _send_whatsapp raises RuntimeError on status >= 300 and succeeds on 201
+    monkeypatch.setattr(notifier, "TWILIO_AUTH_TOKEN", "tok")
+    monkeypatch.setattr(notifier, "TWILIO_WHATSAPP_FROM", "whatsapp:+14155238886")
+
+    class _FakeClient:
+        def __init__(self, status_code):
+            self.status_code = status_code
+            self.posted = None
+
+        async def __aenter__(self):
+            return self
+
+        async def __aexit__(self, *a):
+            return False
+
+        async def post(self, url, auth, data):
+            self.posted = (url, auth, data)
+            m = MagicMock()
+            m.status_code = self.status_code
+            return m
+
+    ok_client = _FakeClient(201)
+    monkeypatch.setattr(httpx, "AsyncClient", lambda timeout=15: ok_client)
+    await notifier._send_whatsapp("+919876543210", "Hello")
+    assert ok_client.posted[2] == {"From": "whatsapp:+14155238886", "To": "whatsapp:+919876543210", "Body": "Hello"}
+
+    bad_client = _FakeClient(400)
+    monkeypatch.setattr(httpx, "AsyncClient", lambda timeout=15: bad_client)
+    with pytest.raises(RuntimeError, match="400"):
+        await notifier._send_whatsapp("+919876543210", "Hello")
+
+    # deliver_pending skips missing info, missing email, and unconfigured email
+    conn_miss = conn_for([delivery("email")])
+    conn_miss.fetchrow = AsyncMock(return_value=None)
+    await notifier.deliver_pending(conn_miss)
+    assert statuses(conn_miss) == {"d-email": "skipped"}
+
+    conn_no_mail = conn_for([delivery("email")])
+    conn_no_mail.fetchrow = AsyncMock(return_value={"name": "R", "email": None, "phone": None, "payload": {}})
+    await notifier.deliver_pending(conn_no_mail)
+    assert statuses(conn_no_mail) == {"d-email": "skipped"}
+
+    conn_noconf = conn_for([delivery("email")])
+    with patch.object(notifier, "GMAIL_USER", ""):
+        await notifier.deliver_pending(conn_noconf)
+    assert statuses(conn_noconf) == {"d-email": "skipped"}
+
+    # _send_email escapes HTML & links to FRONTEND_URL/tickets
+    sent_args = []
+    monkeypatch.setattr(notifier, "FRONTEND_URL", "https://app.example.com/")
+    monkeypatch.setattr(notifier, "_send_sync", lambda to, title, html_body, att: sent_args.append((to, title, html_body)))
+    await notifier._send_email("u@x.com", "<Asha>", "Titl", "Txt <ok>")
+    assert sent_args and sent_args[0][0] == "u@x.com"
+    assert "&lt;Asha&gt;" in sent_args[0][2] and "https://app.example.com/tickets" in sent_args[0][2]

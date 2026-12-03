@@ -271,3 +271,25 @@ def test_disclaimer_included_on_all_results():
     """Verify compliance disclaimer is attached to validation result metadata."""
     res = validate_pan("ABCPE1234F")
     assert FORMAT_VALIDATION_DISCLAIMER in res.disclaimer
+
+
+def test_identity_validators_additional_edge_cases():
+    from services.identity_validators import VALID_GST_STATE_CODES
+
+    assert "01" in VALID_GST_STATE_CODES
+    assert "38" in VALID_GST_STATE_CODES
+    assert validate_pan("  abcpe1234f  ", business_type="INDIVIDUAL").is_valid is True
+    assert validate_pan("ABCPE1234F", business_type=123).error_code == "INVALID_BUSINESS_TYPE"
+
+    with pytest.raises(ValueError):
+        calculate_gstin_checksum(12345678901234)  # type: ignore[arg-type]
+
+    res_optional = validate_organizer_identity(
+        pan="SHORT",
+        business_type=BusinessType.COMPANY,
+        gstin="   ",
+        ifsc="   ",
+    )
+    assert res_optional["pan"].is_valid is False
+    assert "gstin" not in res_optional
+    assert "ifsc" not in res_optional

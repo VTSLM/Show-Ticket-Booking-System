@@ -68,6 +68,12 @@ test("a positive booking total keeps the regular Razorpay checkout", async ({ pa
     },
   }));
 
+  await page.route(`**/api/payments/orders/${bookingId}/status`, (route) => route.fulfill({
+    json: { booking_id: bookingId, status: "open" },
+  }));
+  await page.route(`**/api/payments/booking/${bookingId}/attempts`, (route) => route.fulfill({
+    json: { booking_status: "pending", state: "none", retry_allowed: true },
+  }));
   await page.goto(`/payment?booking_id=${bookingId}`);
   await expect(page.getByRole("button", { name: "Pay ₹499.95" })).toBeEnabled();
   await expect(page.getByRole("button", { name: "Confirm free booking" })).toHaveCount(0);

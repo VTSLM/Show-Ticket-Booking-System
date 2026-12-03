@@ -3,11 +3,12 @@
 N users (default 50) each hold a pending booking and pay at the same moment:
   1. double-click Pay        -> 2 concurrent POST /api/payments/orders
   2. check earlier attempts  -> GET  /api/payments/booking/{id}/attempts
-  3. Razorpay success handler fires twice (browser + retry)
+  3. deliver a signed captured-payment fixture -> POST /api/payments/webhook
+  4. Razorpay success handler fires twice (browser + retry)
                              -> 2 concurrent POST /api/payments/orders/{id}/verify
-Orders are created in Razorpay TEST mode. The verify step uses a correctly
-signed made-up payment ID, as the browser would send after checkout.
-Afterwards the database is checked for duplicate orders, payments, receipts and seats.
+Orders are created in Razorpay TEST mode. Captures are simulated by the
+local webhook fixture. No payment is charged. The database is checked for
+duplicate orders, payments, receipts, tickets and seats.
 
 Runs only against a LOCAL database (never the shared Supabase):
     cd backend
@@ -23,13 +24,13 @@ import hmac
 import json
 import os
 import platform
+import secrets
 import statistics
-import subprocess
 import sys
 import time
 import uuid
 from collections import Counter, defaultdict
-from datetime import datetime, timedelta, timezone
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from urllib.parse import urlparse
 
@@ -65,7 +66,7 @@ async def seed(conn: asyncpg.Connection, users: int, run_id: str) -> list[dict]:
         "INSERT INTO events (title, event_type, status) VALUES ($1, 'movie', 'published') RETURNING id",
         f"Load test {run_id}",
     )
-    start = datetime.now(timezone.utc) + timedelta(days=3)
+    start = datetime.now(UTC) + timedelta(days=3)
     show = await conn.fetchval(
         "INSERT INTO shows (event_id, screen_id, start_time, end_time) VALUES ($1, $2, $3, $4) RETURNING id",
         event, screen, start, start + timedelta(hours=2),
@@ -104,19 +105,23 @@ async def seed(conn: asyncpg.Connection, users: int, run_id: str) -> list[dict]:
 class Recorder:
     def __init__(self):
         self.calls: list[tuple[str, int, float]] = []
+        self.gateway_rate_limited = 0
 
     async def call(self, client: httpx.AsyncClient, name: str, method: str, url: str, user: str, **kw):
         t0 = time.perf_counter()
         try:
-            r = await client.request(method, url, headers={"Authorization": f"Bearer loadtest:{user}"}, **kw)
-            status, body = r.status_code, (r.json() if r.content else {})
+            headers = {"Authorization": f"Bearer loadtest:{user}", **kw.pop("headers", {})}
+            r = await client.request(method, url, headers=headers, **kw)
+            status, body = r.status_code, (r.json() if r.headers.get("content-type", "").startswith("application/json") else {})
+            if name == "create_order" and status == 503 and "retry-after" in r.headers:
+                self.gateway_rate_limited += 1
         except httpx.HTTPError as exc:
             status, body = 0, {"error": type(exc).__name__}
         self.calls.append((name, status, (time.perf_counter() - t0) * 1000))
         return status, body
 
 
-async def one_user(client, rec: Recorder, u: dict, start: asyncio.Event, key_secret: str) -> dict:
+async def one_user(client, rec: Recorder, u: dict, start: asyncio.Event, key_secret: str, webhook_secret: str) -> dict:
     await start.wait()
     b = u["booking"]
     orders = await asyncio.gather(*[
@@ -128,21 +133,40 @@ async def one_user(client, rec: Recorder, u: dict, start: asyncio.Event, key_sec
     if len(order_ids) != 1:
         return {"booking": b, "order_ids": list(order_ids), "verified": 0}
     order_id = order_ids.pop()
+    order = next(body for status, body in orders if status == 200)
     payment_id = "pay_LT" + uuid.uuid4().hex[:12]
+    event_id = "loadCapture" + uuid.uuid4().hex
+    body = json.dumps({
+        "event": "payment.captured", "created_at": int(time.time()),
+        "payload": {"payment": {"entity": {
+            "id": payment_id, "order_id": order_id, "status": "captured",
+            "amount": order["amount"], "currency": order["currency"],
+        }}},
+    }).encode()
+    status, delivered = await rec.call(
+        client, "webhook", "POST", "/api/payments/webhook", u["user"], content=body, headers={
+            "Content-Type": "application/json",
+            "X-Razorpay-Event-Id": event_id,
+            "X-Razorpay-Signature": hmac.new(webhook_secret.encode(), body, hashlib.sha256).hexdigest(),
+        },
+    )
+    if status != 200 or delivered.get("status") != "queued":
+        return {"booking": b, "order_ids": [order_id], "verified": 0}
     sig = hmac.new(key_secret.encode(), f"{order_id}|{payment_id}".encode(), hashlib.sha256).hexdigest()
     payload = {"razorpay_order_id": order_id, "razorpay_payment_id": payment_id, "razorpay_signature": sig}
     verifies = await asyncio.gather(*[
         rec.call(client, "verify", "POST", f"/api/payments/orders/{b}/verify", u["user"], json=payload)
         for _ in range(2)
     ])
-    receipts = {body.get("receipt_number") for s, body in verifies if s == 200}
-    return {"booking": b, "order_ids": [order_id], "verified": sum(s == 200 for s, _ in verifies), "receipts": list(receipts)}
+    receipts = [body["receipt_number"] for s, body in verifies
+                if s == 200 and body.get("status") == "success" and body.get("receipt_number")]
+    return {"booking": b, "order_ids": [order_id], "receipts": receipts}
 
 
 async def check_db(conn: asyncpg.Connection, seeded: list[dict]) -> dict:
     ids = [u["booking"] for u in seeded]
-    q = lambda sql: conn.fetchval(sql, ids)  # noqa: E731
-    per_booking_max = lambda table: conn.fetchval(  # noqa: E731
+    q = lambda sql: conn.fetchval(sql, ids)
+    per_booking_max = lambda table: conn.fetchval(
         f"SELECT COALESCE(max(n), 0) FROM (SELECT count(*) n FROM {table} WHERE booking_id = ANY($1::uuid[]) GROUP BY booking_id) x",
         ids,
     )
@@ -154,22 +178,32 @@ async def check_db(conn: asyncpg.Connection, seeded: list[dict]) -> dict:
         "max_payments_per_booking": await per_booking_max("payments"),
         "receipts": await q("""SELECT count(*) FROM receipts r JOIN payments p ON p.id = r.payment_id
                                WHERE p.booking_id = ANY($1::uuid[])"""),
+        "tickets": await q("SELECT count(*) FROM tickets WHERE booking_id = ANY($1::uuid[])"),
+        "max_tickets_per_booking": await per_booking_max("tickets"),
         "seats_booked": await q("""SELECT count(*) FROM show_seats WHERE status = 'booked' AND id IN
                                    (SELECT show_seat_id FROM booking_seats WHERE booking_id = ANY($1::uuid[]))"""),
         "seats_in_two_bookings": await q("""SELECT count(*) FROM (SELECT show_seat_id FROM booking_seats
                                    WHERE booking_id = ANY($1::uuid[]) GROUP BY 1 HAVING count(*) > 1) x"""),
         "audit_rows": await q("SELECT count(*) FROM payment_audit_log WHERE booking_id = ANY($1::uuid[])"),
+        "webhook_audit_rows": await q("""SELECT count(*) FROM payment_audit_log a
+            JOIN payment_orders po ON po.razorpay_order_id = a.gateway_order_id
+            WHERE po.booking_id = ANY($1::uuid[]) AND a.operation = 'payment.webhook'"""),
+        "webhook_events": await q("""SELECT count(*) FROM payment_webhook_events e
+            JOIN payment_orders po ON po.razorpay_order_id = e.razorpay_order_id
+            WHERE po.booking_id = ANY($1::uuid[]) AND e.event_type = 'payment.captured'"""),
     }
 
 
 def pctl(values: list[float], p: float) -> float:
     s = sorted(values)
-    return s[min(len(s) - 1, max(0, int(round(p / 100 * len(s))) - 1))]
+    return s[min(len(s) - 1, max(0, round(p / 100 * len(s)) - 1))]
 
 
 async def main() -> None:
     ap = argparse.ArgumentParser()
     ap.add_argument("--users", type=int, default=50)
+    ap.add_argument("--fixture-orders", action="store_true",
+                    help="Use local checkout order fixtures to isolate app/DB throughput from Razorpay.")
     args = ap.parse_args()
     db_url = _guard()
     from config import RAZORPAY_KEY_SECRET
@@ -179,30 +213,38 @@ async def main() -> None:
     seeded = await seed(conn, args.users, run_id)
     print(f"seeded {len(seeded)} users with pending bookings (run {run_id})")
 
-    env = {**os.environ, "PYTHONPATH": str(ROOT / "backend")}
-    server = subprocess.Popen(
-        [sys.executable, "-m", "uvicorn", "--app-dir", str(ROOT / "scripts/perf"), "payment_load_app:app",
-         "--port", str(PORT), "--log-level", "warning"],
+    webhook_secret = secrets.token_urlsafe(32)
+    env = {**os.environ, "PYTHONPATH": str(ROOT / "backend"), "RAZORPAY_WEBHOOK_SECRET": webhook_secret,
+           "PAYMENT_LOAD_FIXTURE_ORDERS": "1" if args.fixture_orders else "0"}
+    server = await asyncio.create_subprocess_exec(
+        sys.executable, "-m", "uvicorn", "--app-dir", str(ROOT / "scripts/perf"), "payment_load_app:app",
+        "--host", "127.0.0.1", "--port", str(PORT), "--log-level", "warning",
         cwd=ROOT / "backend", env=env,
     )
     try:
         async with httpx.AsyncClient(base_url=BASE, timeout=60) as client:
             for _ in range(60):
                 try:
-                    await client.get("/health")
-                    break
+                    if (await client.get("/health")).status_code == 200:
+                        break
                 except httpx.HTTPError:
-                    await asyncio.sleep(0.5)
+                    pass
+                if server.returncode is not None:
+                    raise RuntimeError("Load-test server exited before health check")
+                await asyncio.sleep(0.5)
+            else:
+                raise RuntimeError("Load-test server never became healthy")
             rec = Recorder()
             start = asyncio.Event()
-            tasks = [asyncio.create_task(one_user(client, rec, u, start, RAZORPAY_KEY_SECRET)) for u in seeded]
+            tasks = [asyncio.create_task(one_user(client, rec, u, start, RAZORPAY_KEY_SECRET, webhook_secret)) for u in seeded]
             t0 = time.perf_counter()
             start.set()
             results = await asyncio.gather(*tasks)
             wall = time.perf_counter() - t0
     finally:
-        server.terminate()
-        server.wait(timeout=10)
+        if server.returncode is None:
+            server.terminate()
+        await asyncio.wait_for(server.wait(), timeout=10)
 
     db = await check_db(conn, seeded)
     await conn.close()
@@ -216,41 +258,50 @@ async def main() -> None:
     checks = {
         "every booking confirmed once": db["bookings_confirmed"] == n,
         "one Razorpay order per booking": db["payment_orders"] == n and db["max_orders_per_booking"] == 1,
-        "one payment (charge) per booking": db["payments"] == n and db["max_payments_per_booking"] == 1,
+        "one simulated payment record per booking": db["payments"] == n and db["max_payments_per_booking"] == 1,
         "one receipt per booking": db["receipts"] == n,
+        "one ticket per booking": db["tickets"] == n and db["max_tickets_per_booking"] == 1,
+        "one captured event and webhook audit per booking": db["webhook_events"] == n and db["webhook_audit_rows"] == n,
         "every seat booked, none twice": db["seats_booked"] == n and db["seats_in_two_bookings"] == 0,
         "double-clicks got the same order": all(len(r["order_ids"]) == 1 for r in results),
-        "duplicate verify returned the same receipt": all(len(r.get("receipts", [])) == 1 for r in results),
+        "duplicate verify returned the same receipt": all(len(r.get("receipts", [])) == 2 and
+                                                           len(set(r["receipts"])) == 1 for r in results),
+        "all requests succeeded": len(rec.calls) == n * 6 and all(200 <= status < 300 for _, status, _ in rec.calls),
     }
     report = {
         "requirement": "NFR-08",
-        "workload": {"concurrent_users": n, "requests_per_user": 5,
-                     "pattern": "all users start together; 2x create order (double click), 1x attempts check, 2x verify"},
+        "workload": {"concurrent_users": n, "requests_per_user": 6,
+                     "pattern": "2x create order, 1x attempts check, 1x signed capture webhook, 2x verify"},
         "environment": {
-            "date": datetime.now(timezone.utc).isoformat(),
+            "date": datetime.now(UTC).isoformat(),
             "machine": f"{platform.system()} {platform.release()} {platform.machine()}, {os.cpu_count()} CPU",
             "server": "uvicorn, 1 worker, asyncpg pool max 10",
             "database": "local PostgreSQL 16 (all migrations applied)",
-            "gateway": "Razorpay test mode (orders created for real; payment step signed locally)",
+            "gateway": ("Local order and signed capture fixtures; no provider calls"
+                        if args.fixture_orders else "Razorpay Test Mode orders; isolated signed capture fixtures; no charges"),
         },
         "requests": len(rec.calls),
         "wall_seconds": round(wall, 2),
         "throughput_rps": round(len(rec.calls) / wall, 1),
-        "error_rate": round(sum(1 for _, s, _ in rec.calls if s >= 500 or s == 0) / len(rec.calls), 4),
+        "error_rate": round(sum(1 for _, s, _ in rec.calls if not 200 <= s < 300) / len(rec.calls), 4),
         "status_counts": {k: dict(v) for k, v in statuses.items()},
         "latency_ms": {k: {"p50": round(statistics.median(v)), "p95": round(pctl(v, 95)), "max": round(max(v))}
                        for k, v in by_name.items()},
-        "gateway_rate_limited": statuses["create_order"].get(503, 0),
+        "gateway_rate_limited": rec.gateway_rate_limited,
         "database": db,
         "checks": checks,
         "passed": all(checks.values()),
     }
     out = ROOT / "docs/payment-gateway/results"
     out.mkdir(parents=True, exist_ok=True)
-    path = out / f"nfr08_concurrency_{n}users_{report['environment']['date'][:10]}.json"
+    mode = "fixture" if args.fixture_orders else "provider"
+    timestamp = datetime.fromisoformat(report["environment"]["date"]).strftime("%Y-%m-%d_%H%M%S")
+    path = out / f"nfr08_concurrency_combined_{mode}_{n}users_{timestamp}.json"
     path.write_text(json.dumps(report, indent=2) + "\n")
     print(json.dumps(report, indent=2))
     print(f"saved {path}")
+    if not report["passed"]:
+        raise SystemExit(1)
 
 
 if __name__ == "__main__":

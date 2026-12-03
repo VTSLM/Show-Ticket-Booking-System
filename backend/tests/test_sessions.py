@@ -388,3 +388,65 @@ async def test_get_current_user_rejects_revoked_session():
 
     assert exc.value.status_code == 401
     assert "revoked" in exc.value.detail.lower() or "logged out" in exc.value.detail.lower()
+
+
+@pytest.mark.asyncio
+async def test_session_service_edge_cases_touch_revoke_and_cleanup():
+    conn = AsyncMock()
+    uid = str(uuid.uuid4())
+    sid = str(uuid.uuid4())
+
+    assert session_service._is_valid_uuid("not-a-uuid") is False
+    assert session_service._is_valid_uuid(sid) is True
+
+    # Invalid UUID / not found / user mismatch / naive datetime
+    assert await session_service.validate_session(conn, "bad-id", uid) == (False, "Invalid session identifier", None)
+    conn.fetchrow.return_value = None
+    assert await session_service.validate_session(conn, sid, uid) == (False, "Session not found", None)
+    conn.fetchrow.return_value = {
+        "id": sid, "user_id": str(uuid.uuid4()), "role": "customer", "timeout_seconds": 1800,
+        "last_activity_at": datetime.now(timezone.utc), "created_at": datetime.now(timezone.utc), "revoked_at": None,
+    }
+    ok, reason, _ = await session_service.validate_session(conn, sid, uid)
+    assert ok is False and "does not match" in reason
+
+    naive_recent = datetime.now(timezone.utc).replace(tzinfo=None) - timedelta(seconds=10)
+    conn.fetchrow.return_value = {
+        "id": sid, "user_id": uid, "role": "customer", "timeout_seconds": 1800,
+        "last_activity_at": naive_recent, "created_at": naive_recent, "revoked_at": None,
+    }
+    ok_n, _, sess_n = await session_service.validate_session(conn, sid, uid)
+    assert ok_n is True and sess_n["id"] == sid
+
+    # touch_session: invalid id, throttled UPDATE 0, updated UPDATE 1
+    assert await session_service.touch_session(conn, "bad") is False
+    conn.execute.side_effect = ["UPDATE 0", "UPDATE 1"]
+    assert await session_service.touch_session(conn, sid, min_interval_seconds=15) is False
+    assert await session_service.touch_session(conn, sid, min_interval_seconds=15) is True
+    assert conn.execute.await_args.args[2] == 15
+
+    # heartbeat_session: invalid fails, valid refreshes and sets remaining_seconds
+    conn.fetchrow.return_value = None
+    hb_bad, _, _ = await session_service.heartbeat_session(conn, sid, uid)
+    assert hb_bad is False
+
+    conn.execute.side_effect = ["UPDATE 1"]
+    conn.fetchrow.return_value = {
+        "id": sid, "user_id": uid, "role": "manager", "timeout_seconds": 1200,
+        "last_activity_at": datetime.now(timezone.utc) - timedelta(seconds=5),
+        "created_at": datetime.now(timezone.utc) - timedelta(minutes=1),
+        "revoked_at": None,
+    }
+    hb_ok, hb_msg, hb_sess = await session_service.heartbeat_session(conn, sid, uid)
+    assert hb_ok is True and hb_msg == "Session refreshed" and hb_sess["remaining_seconds"] == 1200
+
+    # revoke_session: invalid, with user_id, without user_id
+    assert await session_service.revoke_session(conn, "bad") is False
+    conn.execute.side_effect = ["UPDATE 1", "UPDATE 0"]
+    assert await session_service.revoke_session(conn, sid, user_id=uid) is True
+    assert await session_service.revoke_session(conn, sid, user_id=None) is False
+
+    # revoke_all_user_sessions: count parsing and 0 fallback
+    conn.execute.side_effect = ["UPDATE 5", "UPDATE 0"]
+    assert await session_service.revoke_all_user_sessions(conn, uid) == 5
+    assert await session_service.revoke_all_user_sessions(conn, uid) == 0

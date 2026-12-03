@@ -1,18 +1,30 @@
 "use client";
 import { useState, useEffect, useMemo } from "react";
 import Link from "next/link";
-import { bookingsApi } from "@/lib/api";
+import { bookingsApi, downloadFile } from "@/lib/api";
 import { normalizeRefundStatus } from "@/lib/refundStatus";
 import { useAuth } from "@/contexts/AuthContext";
 import { useRouter } from "next/navigation";
+import toast from "react-hot-toast";
 
 type FilterTab = "all" | "upcoming" | "completed" | "cancelled" | "refund_pending" | "refunded";
+type BookingHistoryPeriod = "1_week" | "1_month" | "3_months" | "6_months" | "1_year";
+
+const bookingHistoryPeriods: { value: BookingHistoryPeriod; label: string }[] = [
+  { value: "1_week", label: "1 week" },
+  { value: "1_month", label: "1 month" },
+  { value: "3_months", label: "3 months" },
+  { value: "6_months", label: "6 months" },
+  { value: "1_year", label: "1 year" },
+];
 
 export default function BookingsPage() {
   const { user, loading: authLoading } = useAuth();
   const router = useRouter();
   const [bookings, setBookings] = useState<any[]>([]);
   const [loading, setLoading] = useState(true);
+  const [exporting, setExporting] = useState(false);
+  const [exportPeriod, setExportPeriod] = useState<BookingHistoryPeriod>("1_month");
   const [activeTab, setActiveTab] = useState<FilterTab>("all");
 
   useEffect(() => {
@@ -28,6 +40,28 @@ export default function BookingsPage() {
         .finally(() => setLoading(false));
     }
   }, [user, authLoading, router]);
+
+  const handleExportHistoryPdf = async () => {
+    setExporting(true);
+    try {
+      const pdf = await downloadFile(
+        `/api/bookings/export/pdf?period=${encodeURIComponent(exportPeriod)}`
+      );
+      const url = window.URL.createObjectURL(pdf);
+      const link = document.createElement("a");
+      link.href = url;
+      link.download = "ticketflow-booking-history.pdf";
+      document.body.appendChild(link);
+      link.click();
+      link.remove();
+      window.setTimeout(() => window.URL.revokeObjectURL(url), 1000);
+      toast.success("Booking history PDF downloaded");
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : "Could not download booking history PDF");
+    } finally {
+      setExporting(false);
+    }
+  };
 
   const fmtDate = (ts: string) => {
     try {
@@ -183,18 +217,80 @@ export default function BookingsPage() {
               🎟️ Tickets (Available · Split · Received)
             </Link>
             {!loading && bookings.length > 0 && (
-              <span
-                style={{
-                  background: "var(--surface, #11141e)",
-                  border: "1px solid var(--border, #292e3d)",
-                  borderRadius: 999,
-                  padding: "4px 14px",
-                  fontSize: 13,
-                  color: "var(--muted, #9ba3b5)",
-                }}
-              >
-                {bookings.length} total booking{bookings.length !== 1 ? "s" : ""}
-              </span>
+              <>
+                <div
+                  style={{
+                    display: "flex",
+                    alignItems: "center",
+                    gap: 8,
+                    flexWrap: "nowrap",
+                    whiteSpace: "nowrap",
+                  }}
+                >
+                  <label
+                    htmlFor="booking-history-period"
+                    style={{
+                      display: "flex",
+                      alignItems: "center",
+                      gap: 8,
+                      fontSize: 13,
+                      color: "var(--muted, #9ba3b5)",
+                    }}
+                  >
+                    Download period
+                    <select
+                      id="booking-history-period"
+                      value={exportPeriod}
+                      onChange={(event) => setExportPeriod(event.target.value as BookingHistoryPeriod)}
+                      disabled={exporting}
+                      style={{
+                        background: "var(--surface-raised, #181c28)",
+                        border: "1px solid var(--border, #292e3d)",
+                        borderRadius: 8,
+                        color: "var(--foreground, #f4f6fb)",
+                        padding: "8px 10px",
+                        fontSize: 13,
+                      }}
+                    >
+                      {bookingHistoryPeriods.map((period) => (
+                        <option key={period.value} value={period.value}>
+                          {period.label}
+                        </option>
+                      ))}
+                    </select>
+                  </label>
+                  <button
+                    type="button"
+                    onClick={handleExportHistoryPdf}
+                    disabled={exporting}
+                    style={{
+                      background: "var(--blue, #287cff)",
+                      border: "1px solid var(--blue, #287cff)",
+                      borderRadius: 10,
+                      color: "#fff",
+                      padding: "8px 14px",
+                      fontSize: 13,
+                      fontWeight: 700,
+                      cursor: exporting ? "wait" : "pointer",
+                      opacity: exporting ? 0.7 : 1,
+                    }}
+                  >
+                    {exporting ? "Preparing PDF…" : "Download History PDF"}
+                  </button>
+                </div>
+                <span
+                  style={{
+                    background: "var(--surface, #11141e)",
+                    border: "1px solid var(--border, #292e3d)",
+                    borderRadius: 999,
+                    padding: "4px 14px",
+                    fontSize: 13,
+                    color: "var(--muted, #9ba3b5)",
+                  }}
+                >
+                  {bookings.length} total booking{bookings.length !== 1 ? "s" : ""}
+                </span>
+              </>
             )}
           </div>
 

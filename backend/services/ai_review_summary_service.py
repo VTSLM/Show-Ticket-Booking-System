@@ -1,12 +1,20 @@
-"""AI review summarization and cache helpers for TicketFlow."""
-
-import json
 import os
-from typing import Any, Dict, List
-
+import json
 from openai import AsyncOpenAI
+from typing import Any, Dict, List
+PROVIDERS = {
+    "openai": {
+        "key_env": "OPENAI_API_KEY",
+        "base_url": None,
+        "default_model": "gpt-6-luna",
+    },
+    "groq": {
+        "key_env": "GROQ_API_KEY",
+        "base_url": "https://api.groq.com/openai/v1",
+        "default_model": "openai/gpt-oss-120b",
+    },
+}
 
-MODEL_NAME = os.getenv("OPENAI_REVIEW_MODEL", "gpt-6-luna")
 CACHE_DAYS = int(os.getenv("AI_REVIEW_CACHE_DAYS", "7"))
 REVIEWS_PER_CHUNK = int(os.getenv("AI_REVIEW_CHUNK_SIZE", "40"))
 MAX_REVIEW_CHARS = int(os.getenv("AI_REVIEW_MAX_REVIEW_CHARS", "1500"))
@@ -14,24 +22,49 @@ MAX_REVIEW_CHARS = int(os.getenv("AI_REVIEW_MAX_REVIEW_CHARS", "1500"))
 _client = None
 
 
+def _provider() -> str:
+    provider = (os.getenv("CHAT_PROVIDER") or "openai").strip().lower()
+    return provider if provider in PROVIDERS else "openai"
+
+
+def _model() -> str:
+    return (
+        os.getenv("CHAT_MODEL")
+        or os.getenv("OPENAI_REVIEW_MODEL")
+        or PROVIDERS[_provider()]["default_model"]
+    ).strip()
+
+
 def _client_or_raise() -> AsyncOpenAI:
     global _client
-    api_key = os.getenv("OPENAI_API_KEY")
+
+    provider = _provider()
+    config = PROVIDERS[provider]
+    api_key = os.getenv(config["key_env"])
+
     if not api_key:
-        raise RuntimeError("OPENAI_API_KEY is not configured")
+        raise RuntimeError(f"{config['key_env']} is not configured")
+
     if _client is None:
-        _client = AsyncOpenAI(api_key=api_key)
+        _client = AsyncOpenAI(
+            api_key=api_key,
+            base_url=config["base_url"],
+        )
+
     return _client
 
 
 async def _call_json(instructions: str, payload: str) -> Dict[str, Any]:
     client = _client_or_raise()
-    response = await client.responses.create(
-        model=MODEL_NAME,
-        instructions=instructions,
-        input=payload,
+    response = await client.chat.completions.create(
+        model=_model(),
+        messages=[
+            {"role": "system", "content": instructions},
+            {"role": "user", "content": payload},
+        ],
     )
-    raw = response.output_text.strip()
+
+    raw = response.choices[0].message.content.strip()
     try:
         return json.loads(raw)
     except json.JSONDecodeError as exc:
