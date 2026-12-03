@@ -20,14 +20,19 @@ def checkout(monkeypatch):
     conn = AsyncMock()
     conn.transaction = Mock(return_value=AsyncMock())
     conn.fetchrow.side_effect = [
-        {"status": "pending", "total_amount": Decimal("450.00"), "show_id": "show-1"},
+        {"status": "pending", "total_amount": Decimal("450.00"), "show_id": "show-1", "checkout_open": True},
         {"show_terms": None, "event_terms": None},
         {"id": "accepted"},
+        None,
     ]
-    conn.fetchval.return_value = None
+    conn.fetch.return_value = []
+    conn.fetchval.return_value = True  # Standing allocation was reserved at booking creation.
     provider = Mock()
-    provider.order.create.return_value = {"id": ORDER_ID}
+    provider.order.create.return_value = {"id": ORDER_ID, "amount": 45000, "currency": "INR"}
     monkeypatch.setattr(payments, "get_razorpay", lambda: provider)
+    monkeypatch.setattr(payments, "fetch_order_payments", AsyncMock(return_value=[]))
+    monkeypatch.setattr(payments, "RAZORPAY_KEY_ID", "rzp_test_stub")
+    monkeypatch.setattr(payments, "RAZORPAY_KEY_SECRET", "test-only")
     return conn, provider
 
 
@@ -46,13 +51,29 @@ async def test_checkout_uses_paise_and_persists_order(checkout):
 @pytest.mark.asyncio
 async def test_checkout_reuses_the_pending_order(checkout):
     conn, provider = checkout
-    conn.fetchval.return_value = ORDER_ID
+    responses = list(conn.fetchrow.side_effect)
+    responses[-1] = {"razorpay_order_id": ORDER_ID, "status": "created", "amount": Decimal("450.00")}
+    conn.fetchrow.side_effect = responses
 
     response = await payments.create_order(payments.CreateOrderRequest(booking_id=BOOKING_ID), USER, conn)
 
     assert response["razorpay_order_id"] == ORDER_ID
     provider.order.create.assert_not_called()
     conn.execute.assert_not_awaited()
+
+
+@pytest.mark.asyncio
+async def test_verification_pending_blocks_another_checkout(checkout):
+    conn, provider = checkout
+    responses = list(conn.fetchrow.side_effect)
+    responses[-1] = {"razorpay_order_id": ORDER_ID, "status": "verification_pending", "amount": Decimal("450.00")}
+    conn.fetchrow.side_effect = responses
+
+    with pytest.raises(HTTPException, match="still being checked") as error:
+        await payments.create_order(payments.CreateOrderRequest(booking_id=BOOKING_ID), USER, conn)
+
+    assert error.value.status_code == 409
+    provider.order.create.assert_not_called()
 
 
 @pytest.mark.asyncio
@@ -135,7 +156,7 @@ async def test_payments_routes_auth_validation_and_success_paths(monkeypatch):
     assert err.value.status_code == 400
 
     conn.fetchrow.side_effect = [
-        {"status": "pending", "total_amount": Decimal("100.00"), "show_id": "show-1"},
+        {"status": "pending", "total_amount": Decimal("100.00"), "show_id": "show-1", "checkout_open": True},
         {"show_terms": "Must carry ID", "event_terms": None},
         None,
         None,
@@ -145,7 +166,7 @@ async def test_payments_routes_auth_validation_and_success_paths(monkeypatch):
         await payments.create_order(payments.CreateOrderRequest(booking_id=BOOKING_ID), USER, conn)
     assert err.value.status_code == 403
 
-    # 3. verify_payment guards (404, 403, 400 order mismatch, 400 bad sig, 400 non-pending, 200 fresh)
+    # 3. verify_payment guards (404 missing/other user, 400 order mismatch, 400 bad sig, gateway recovery / 200 success)
     sig = hmac.new(b"unit-test-signing-key", f"{ORDER_ID}|{PAYMENT_ID}".encode(), hashlib.sha256).hexdigest()
     req = payments.VerifyRequest(razorpay_order_id=ORDER_ID, razorpay_payment_id=PAYMENT_ID, razorpay_signature=sig)
 
@@ -159,7 +180,7 @@ async def test_payments_routes_auth_validation_and_success_paths(monkeypatch):
     conn.fetchrow.return_value = {"user_id": "other-user", "status": "pending"}
     with pytest.raises(HTTPException) as err:
         await payments.verify_payment(BOOKING_ID, req, USER, conn)
-    assert err.value.status_code == 403
+    assert err.value.status_code == 404
 
     conn.fetchrow.return_value = {"user_id": USER["id"], "status": "pending"}
     conn.fetchval.return_value = None
@@ -173,16 +194,27 @@ async def test_payments_routes_auth_validation_and_success_paths(monkeypatch):
         await payments.verify_payment(BOOKING_ID, bad_req, USER, conn)
     assert err.value.status_code == 400
 
-    conn.fetchrow.return_value = {"user_id": USER["id"], "status": "cancelled"}
-    with pytest.raises(HTTPException) as err:
-        await payments.verify_payment(BOOKING_ID, req, USER, conn)
-    assert err.value.status_code == 400
-
-    # Successful fresh verification
+    # GatewayUnavailable during check_order degrades cleanly to pending status
+    monkeypatch.setattr(payments, "check_order", AsyncMock(side_effect=payments.GatewayUnavailable("timeout")))
     conn = AsyncMock()
     conn.transaction = Mock(return_value=AsyncMock())
-    conn.fetchrow.return_value = {"user_id": USER["id"], "status": "pending"}
-    conn.fetchval.side_effect = ["po-1", "pay-db-1"]
+    conn.fetchrow.side_effect = [
+        {"user_id": USER["id"], "status": "pending"},
+        {"status": "pending", "order_status": "verification_pending"},
+    ]
+    conn.fetchval.return_value = "po-1"
+    pending_res = await payments.verify_payment(BOOKING_ID, req, USER, conn)
+    assert pending_res == {"booking_id": BOOKING_ID, "status": "pending"}
+
+    # Successful fresh verification via check_order + payment_status
+    monkeypatch.setattr(payments, "check_order", AsyncMock(return_value=None))
+    conn = AsyncMock()
+    conn.transaction = Mock(return_value=AsyncMock())
+    conn.fetchrow.side_effect = [
+        {"user_id": USER["id"], "status": "pending"},
+        {"status": "confirmed", "order_status": "paid"},
+    ]
+    conn.fetchval.side_effect = ["po-1", f"TF-{BOOKING_ID[:8].upper()}-{PAYMENT_ID[-6:]}"]
     ok = await payments.verify_payment(BOOKING_ID, req, USER, conn)
     assert ok == {
         "status": "success",

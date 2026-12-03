@@ -10,6 +10,7 @@ from dependencies import get_current_user, require_role
 from services.ticket_service import build_ticket_pdf, format_show_datetime
 from services.qr_service import generate_qr_bytes
 from services.email_service import send_ticket_email
+from services.free_checkout import confirm_free_booking
 from services import ticket_transfer as transfers
 
 router = APIRouter(prefix="/api/tickets", tags=["tickets"])
@@ -192,7 +193,27 @@ async def confirm_and_generate_ticket(
     current_user: dict = Depends(get_current_user),
     conn: asyncpg.Connection = Depends(get_conn)
 ):
+    result, email = await _generate_ticket(conn, booking_id, str(current_user["id"]))
+    await _email_generated_ticket(email)
+    return result
+
+
+@router.post("/bookings/{booking_id}/confirm-free")
+async def confirm_and_generate_free_ticket(
+    booking_id: str,
+    current_user: dict = Depends(get_current_user),
+    conn: asyncpg.Connection = Depends(get_conn),
+):
+    booking_id = _parse_booking_id(None, booking_id)
     user_id = str(current_user["id"])
+    async with conn.transaction():
+        await confirm_free_booking(conn, booking_id, user_id)
+        result, email = await _generate_ticket(conn, booking_id, user_id)
+    await _email_generated_ticket(email)
+    return result
+
+
+async def _generate_ticket(conn: asyncpg.Connection, booking_id: str, user_id: str):
     booking = await _get_full_booking(booking_id, user_id, conn)
     if not booking:
         raise HTTPException(status_code=404, detail="Booking not found")
@@ -202,19 +223,37 @@ async def confirm_and_generate_ticket(
     # Already generated?
     existing = await conn.fetchrow("SELECT id FROM tickets WHERE booking_id=$1", booking_id)
     if existing:
-        return {"message": "Ticket already generated", "ticket_id": str(existing["id"])}
+        return {"message": "Ticket already generated", "ticket_id": str(existing["id"])}, None
 
     qr_data = f"TICKETFLOW:{booking_id}"
-    qr_b64 = generate_qr_bytes(qr_data)
-    seats = await _get_booking_seats(booking_id, conn)
-
     ticket_id = await conn.fetchval(
         """INSERT INTO tickets (booking_id, user_id, show_id, qr_code_data, status)
-           VALUES ($1,$2,$3,$4,'valid') RETURNING id""",
+           VALUES ($1,$2,$3,$4,'valid')
+           ON CONFLICT (booking_id) DO NOTHING RETURNING id""",
         booking_id, user_id, str(booking["show_id"]), qr_data
     )
+    if ticket_id is None:
+        ticket_id = await conn.fetchval("SELECT id FROM tickets WHERE booking_id=$1", booking_id)
+        return {"message": "Ticket already generated", "ticket_id": str(ticket_id)}, None
 
-    ticket_data = {
+    ticket_data = await _ticket_email_data(conn, booking, booking_id, ticket_id, qr_data)
+    return {"message": "Ticket generated and emailed", "ticket_id": str(ticket_id)}, ticket_data
+
+
+async def email_paid_booking_ticket(conn, booking_id, user_id):
+    booking = await _get_full_booking(booking_id, user_id, conn)
+    if not booking or booking["status"] != "confirmed":
+        return
+    ticket = await conn.fetchrow(
+        "SELECT id, qr_code_data FROM tickets WHERE booking_id=$1 AND status = 'valid'", booking_id,
+    )
+    if ticket:
+        data = await _ticket_email_data(conn, booking, booking_id, ticket["id"], ticket["qr_code_data"])
+        await send_ticket_email(data)
+
+
+async def _ticket_email_data(conn, booking, booking_id, ticket_id, qr_data):
+    return {
         "ticket_id": str(ticket_id),
         "booking_id": booking_id,
         "event_title": booking["event_title"],
@@ -222,18 +261,20 @@ async def confirm_and_generate_ticket(
         "venue_city": booking["city"],
         "screen_name": booking["screen_name"],
         "start_time": format_show_datetime(booking["start_time"]),
-        "seats": seats,
+        "seats": await _get_booking_seats(booking_id, conn),
         "total_amount": float(booking["total_amount"]),
         "user_name": booking["user_name"],
         "user_email": booking["user_email"],
-        "qr_b64": qr_b64,
+        "qr_b64": generate_qr_bytes(qr_data),
     }
-    try:
-        await send_ticket_email(ticket_data)
-    except Exception as e:
-        print(f"Email failed (non-fatal): {e}")
 
-    return {"message": "Ticket generated and emailed", "ticket_id": str(ticket_id)}
+
+async def _email_generated_ticket(ticket_data: Optional[dict]) -> None:
+    if ticket_data is not None:
+        try:
+            await send_ticket_email(ticket_data)
+        except Exception as e:
+            print(f"Ticket email failed: {type(e).__name__}")
 
 
 @router.get("/bookings/{booking_id}/pdf")

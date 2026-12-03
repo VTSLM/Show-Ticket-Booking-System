@@ -161,9 +161,9 @@ async def test_ai_review_summary_service(monkeypatch):
         "critic_liked": ["Score"],
         "critic_disliked": [],
     }
-    fake_resp = SimpleNamespace(output_text=json.dumps(summary_payload))
+    fake_resp = SimpleNamespace(choices=[SimpleNamespace(message=SimpleNamespace(content=json.dumps(summary_payload)))])
     fake_client = MagicMock()
-    fake_client.responses.create = AsyncMock(return_value=fake_resp)
+    fake_client.chat.completions.create = AsyncMock(return_value=fake_resp)
     monkeypatch.setenv("OPENAI_API_KEY", "sk-mock")
     monkeypatch.setattr(ai_review_summary_service, "_client", fake_client)
     monkeypatch.setattr(ai_review_summary_service, "REVIEWS_PER_CHUNK", 1)
@@ -174,14 +174,16 @@ async def test_ai_review_summary_service(monkeypatch):
     ]
     res1 = await ai_review_summary_service.generate_summary(reviews[:1])
     assert res1["overall_summary"] == "Worth watching"
-    assert fake_client.responses.create.await_count == 1
+    assert fake_client.chat.completions.create.await_count == 1
 
     res2 = await ai_review_summary_service.generate_summary(reviews)
     assert res2["overall_summary"] == "Worth watching"
     # 2 chunk calls + 1 synthesize call = 3 more calls
-    assert fake_client.responses.create.await_count == 4
+    assert fake_client.chat.completions.create.await_count == 4
 
-    fake_client.responses.create = AsyncMock(return_value=SimpleNamespace(output_text="not json"))
+    fake_client.chat.completions.create = AsyncMock(
+        return_value=SimpleNamespace(choices=[SimpleNamespace(message=SimpleNamespace(content="not json"))])
+    )
     with pytest.raises(RuntimeError, match="invalid JSON"):
         await ai_review_summary_service._call_json("inst", "{}")
 

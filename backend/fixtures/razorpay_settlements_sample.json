@@ -1,0 +1,16 @@
+{
+  "_comment": "Representative Razorpay settlement data for tests and for test accounts without a settlement feed. Field names follow GET /v1/settlements and GET /v1/settlements/recon/combined. All IDs are made up.",
+  "settlements": [
+    {"id": "setl_FIXTURE00001", "entity": "settlement", "amount": 97640, "status": "processed", "fees": 2360, "tax": 360, "utr": "FIXUTR000001", "created_at": 1764547200},
+    {"id": "setl_FIXTURE00002", "entity": "settlement", "amount": 28820, "status": "processed", "fees": 1180, "tax": 180, "utr": "FIXUTR000002", "created_at": 1764633600},
+    {"id": "setl_FIXTURE00002", "entity": "settlement", "amount": 28820, "status": "processed", "fees": 1180, "tax": 180, "utr": "FIXUTR000002", "created_at": 1764633600}
+  ],
+  "recon_items": [
+    {"entity_id": "pay_FIXTURE00001", "type": "payment", "order_id": "order_FIXTURE00001", "amount": 50000, "fee": 1180, "tax": 180, "credit": 48820, "debit": 0, "currency": "INR", "settlement_id": "setl_FIXTURE00001", "settled_at": 1764547200},
+    {"entity_id": "pay_FIXTURE00002", "type": "payment", "order_id": "order_FIXTURE00002", "amount": 50000, "fee": 1180, "tax": 180, "credit": 48820, "debit": 0, "currency": "INR", "settlement_id": "setl_FIXTURE00001", "settled_at": 1764547200},
+    {"entity_id": "pay_FIXTURE00003", "type": "payment", "order_id": "order_FIXTURE00003", "amount": 50000, "fee": 1180, "tax": 180, "credit": 48820, "debit": 0, "currency": "INR", "settlement_id": "setl_FIXTURE00002", "settled_at": 1764633600},
+    {"entity_id": "pay_FIXTURE00003", "type": "payment", "order_id": "order_FIXTURE00003", "amount": 50000, "fee": 1180, "tax": 180, "credit": 48820, "debit": 0, "currency": "INR", "settlement_id": "setl_FIXTURE00002", "settled_at": 1764633600},
+    {"entity_id": "rfnd_FIXTURE00001", "type": "refund", "payment_id": "pay_FIXTURE00002", "amount": 20000, "fee": 0, "tax": 0, "credit": 0, "debit": 20000, "currency": "INR", "settlement_id": "setl_FIXTURE00002", "settled_at": 1764633600},
+    {"entity_id": "pay_FIXTURE00004", "type": "payment", "order_id": "order_FIXTURE00004", "amount": 30000, "fee": 708, "tax": 108, "credit": 29292, "debit": 0, "currency": "INR", "settlement_id": null, "settled_at": null}
+  ]
+}

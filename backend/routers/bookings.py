@@ -1,15 +1,35 @@
 from fastapi import APIRouter, Depends, HTTPException
+from fastapi.responses import StreamingResponse
+import io
 import uuid as uuid_module
 from datetime import datetime
 from decimal import Decimal, ROUND_HALF_UP
 from pydantic import BaseModel
-from typing import List, Optional
+from typing import List, Literal, Optional
 import asyncpg
 from database import get_conn
 from dependencies import get_current_user
+from services import refund_status
+from services.booking_history_pdf import build_booking_history_pdf
 from services.terms_service import record_terms_acceptance, resolve_show_terms
 
 router = APIRouter(prefix="/api/bookings", tags=["bookings"])
+
+BookingHistoryPeriod = Literal[
+    "1_week",
+    "1_month",
+    "3_months",
+    "6_months",
+    "1_year",
+]
+
+BOOKING_HISTORY_PERIOD_LABELS: dict[BookingHistoryPeriod, str] = {
+    "1_week": "1 week",
+    "1_month": "1 month",
+    "3_months": "3 months",
+    "6_months": "6 months",
+    "1_year": "1 year",
+}
 
 
 class CreateBookingRequest(BaseModel):
@@ -196,7 +216,7 @@ async def create_booking(
     seats = await conn.fetch(
         """SELECT ss.id, COALESCE(ss.locked_price, ss.price) AS price, ss.status, ss.locked_by
            FROM show_seats ss
-           WHERE ss.id=ANY($1::uuid[]) AND ss.show_id=$2""",
+           WHERE ss.id=ANY($1::uuid[]) AND ss.show_id=$2 AND ss.payment_booking_id IS NULL""",
         req.seat_ids, req.show_id
     )
     if len(seats) != len(req.seat_ids):
@@ -348,6 +368,58 @@ async def leave_waitlist(
     return {"status": "cancelled"}
 
 
+@router.get("/export/pdf")
+async def export_booking_history_pdf(
+    current_user: dict = Depends(get_current_user),
+    conn: asyncpg.Connection = Depends(get_conn),
+    period: BookingHistoryPeriod = "1_month",
+):
+    rows = await conn.fetch(
+        """SELECT b.id, b.booking_number, b.status, b.total_amount, b.created_at,
+                  b.cancellation_reason, b.refund_amount, b.refund_status,
+                  e.title AS event_title, s.start_time,
+                  v.name AS venue_name, v.city,
+                  (SELECT COUNT(*) FROM booking_seats bs
+                   WHERE bs.booking_id = b.id) AS seat_count,
+                  (SELECT COALESCE(SUM(bz.quantity), 0) FROM booking_zones bz
+                   WHERE bz.booking_id = b.id) AS zone_ticket_count
+           FROM bookings b
+           JOIN shows s ON s.id = b.show_id
+           JOIN events e ON e.id = s.event_id
+           JOIN screens sc ON sc.id = s.screen_id
+           JOIN venues v ON v.id = sc.venue_id
+           WHERE b.user_id = $1::uuid
+             AND b.created_at >= CASE $2::text
+                 WHEN '1_week' THEN NOW() - INTERVAL '1 week'
+                 WHEN '1_month' THEN NOW() - INTERVAL '1 month'
+                 WHEN '3_months' THEN NOW() - INTERVAL '3 months'
+                 WHEN '6_months' THEN NOW() - INTERVAL '6 months'
+                 WHEN '1_year' THEN NOW() - INTERVAL '1 year'
+             END
+             AND b.created_at <= NOW()
+           ORDER BY b.created_at DESC""",
+        str(current_user["id"]),
+        period,
+    )
+    if not rows:
+        raise HTTPException(
+            status_code=404,
+            detail="No booking history found for the selected period",
+        )
+
+    pdf_bytes = build_booking_history_pdf(
+        [dict(row) for row in rows],
+        period_label=BOOKING_HISTORY_PERIOD_LABELS[period],
+    )
+    return StreamingResponse(
+        io.BytesIO(pdf_bytes),
+        media_type="application/pdf",
+        headers={
+            "Content-Disposition": 'attachment; filename="ticketflow-booking-history.pdf"'
+        }
+    )
+
+
 @router.get("/{booking_id}")
 async def get_booking(
     booking_id: str,
@@ -416,4 +488,4 @@ async def list_my_bookings(
            ORDER BY b.created_at DESC""",
         str(current_user["id"])
     )
-    return [dict(r) for r in rows]
+    return [refund_status.with_status_fields(dict(r)) for r in rows]

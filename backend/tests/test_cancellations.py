@@ -103,7 +103,9 @@ def test_cancel_returns_without_calling_razorpay(monkeypatch):
     assert result["refund_amount"] == 210.0
     refund.assert_not_awaited()  # nothing slow before the response
     asyncio.run(tasks())
-    refund.assert_awaited_once_with("44444444-4444-4444-4444-444444444444", "pay_TEST123", 21000)
+    refund.assert_awaited_once_with("44444444-4444-4444-4444-444444444444", "pay_TEST123", 21000, None, BOOKING_ID)
+    # The refund is only requested here; the webhook marks it refunded later.
+    assert result["refund_status"] == "pending"
 
 
 def test_cancel_without_payment_schedules_no_refund(monkeypatch):
@@ -150,15 +152,40 @@ def test_refund_id_is_stored_after_success(monkeypatch):
     assert db.execute.await_args.args[1:] == ("rfnd_TEST", "pay-row-1")
 
 
-def test_refund_failure_is_logged_not_raised(monkeypatch, capsys):
+def test_refund_failure_is_logged_not_raised(monkeypatch, caplog):
     get_pool = AsyncMock()
     monkeypatch.setattr(refund_service, "initiate_razorpay_refund", AsyncMock(side_effect=TimeoutError("read timed out")))
     monkeypatch.setattr(refund_service, "get_pool", get_pool)
 
     asyncio.run(refund_service.refund_and_record("pay-row-1", "pay_TEST123", 21000))
 
-    get_pool.assert_not_awaited()
-    assert "manual follow-up needed" in capsys.readouterr().out
+    get_pool.assert_not_awaited()  # no refund row to update
+    assert "Razorpay refund failed" in caplog.text
+
+
+def test_background_refund_failure_marks_refund_and_booking_failed(monkeypatch):
+    conn = MagicMock()
+    conn.execute = AsyncMock()
+    monkeypatch.setattr(refund_service, "initiate_razorpay_refund", AsyncMock(side_effect=TimeoutError("read timed out")))
+    monkeypatch.setattr(refund_service, "get_pool", AsyncMock(return_value=_fake_pool(conn)))
+
+    asyncio.run(refund_service.refund_and_record("pay-row-1", "pay_TEST123", 21000, "refund-row-1", BOOKING_ID))
+
+    sql = " ".join(c.args[0] for c in conn.execute.await_args_list)
+    assert "UPDATE refunds SET status = 'FAILED'" in sql
+    assert "refund_status = 'REFUND_FAILED'" in sql
+
+
+def test_background_refund_success_stores_refund_id_on_refund_row(monkeypatch):
+    conn = MagicMock()
+    conn.execute = AsyncMock()
+    monkeypatch.setattr(refund_service, "initiate_razorpay_refund", AsyncMock(return_value="rfnd_BG1"))
+    monkeypatch.setattr(refund_service, "get_pool", AsyncMock(return_value=_fake_pool(conn)))
+
+    asyncio.run(refund_service.refund_and_record("pay-row-1", "pay_TEST123", 21000, "refund-row-1", BOOKING_ID))
+
+    calls = conn.execute.await_args_list
+    assert any("UPDATE refunds SET razorpay_refund_id" in c.args[0] and c.args[1] == "rfnd_BG1" for c in calls)
 
 
 # ----------------------------------------------------------------------
@@ -435,7 +462,7 @@ async def test_cancel_booking_success(monkeypatch):
     )
 
     assert resp["status"] == "cancelled"
-    assert resp["refund_status"] == "PROCESSED"
+    assert resp["refund_status"] == "refunded"
     assert resp["refund_amount"] == 1000.0
     assert resp["cancellation_charge"] == 0.0
     assert resp["razorpay_refund_id"] == "rfnd_test_abc123"
@@ -578,7 +605,10 @@ async def test_admin_list_cancellations():
         conn=conn,
     )
     assert len(res) == 1
-    assert res[0]["refund_status"] == "FAILED"
+    assert res[0]["refund_status"] == "failed"
+    assert res[0]["refund_status_label"] == "Refund failed"
+    # "FAILED" filter also matches the older REFUND_FAILED spelling
+    assert "REFUND_FAILED" in conn.fetch.call_args.args[1]
     assert res[0]["event_title"] == "Concert"
 
 
@@ -621,7 +651,7 @@ async def test_admin_retry_refund_success(monkeypatch):
         conn=conn,
     )
     assert res["status"] == "success"
-    assert res["refund_status"] == "PROCESSED"
+    assert res["refund_status"] == "refunded"
     assert res["razorpay_refund_id"] == "rfnd_retry_success"
 
 
@@ -843,7 +873,7 @@ async def test_refund_status_webhook_admin_list_and_retry_endpoints(monkeypatch)
     conn.fetchrow.side_effect = [booking_row, {"id": "ref-1", "status": "PENDING"}]
     conn.fetch.return_value = []
     st = await cr.get_booking_refund_status(BOOKING_ID, current_user={"id": USER_ID}, conn=conn)
-    assert st["refund_status"] == "PENDING" and st["refund"]["id"] == "ref-1" and st["refund_amount"] == 450.0
+    assert st["refund_status"] == "pending" and st["refund"]["id"] == "ref-1" and st["refund_amount"] == 450.0
 
     # Webhook: unconfigured secret -> 500, bad sig -> 400, bad JSON -> 400
     def _req(payload_bytes: bytes):
@@ -908,7 +938,7 @@ async def test_refund_status_webhook_admin_list_and_retry_endpoints(monkeypatch)
     conn.fetch.return_value = [{"booking_id": BOOKING_ID, "refund_status": "FAILED"}]
     listed = await cr.list_admin_cancellations(search=" Asha ", refund_status="failed", current_admin={"id": ADMIN_ID}, conn=conn)
     assert len(listed) == 1
-    assert conn.fetch.await_args.args[1:] == ("FAILED", "%Asha%")
+    assert conn.fetch.await_args.args[1:] == (["FAILED", "REFUND_FAILED"], "%Asha%")
 
     conn.fetchrow.side_effect = [None]
     with pytest.raises(HTTPException) as exc_r404:
@@ -923,7 +953,7 @@ async def test_refund_status_webhook_admin_list_and_retry_endpoints(monkeypatch)
     conn.fetchrow.side_effect = [{"id": "r1", "status": "FAILED", "amount": Decimal("123.45"), "razorpay_payment_id": "pay_1", "booking_id": BOOKING_ID}]
     with patch.object(cr, "initiate_razorpay_refund", new=AsyncMock(return_value={"id": "rfnd_retry", "status": "processed"})) as rzp_m:
         ret = await cr.retry_failed_refund("r1", cr.RetryRefundRequest(), {"id": ADMIN_ID}, conn)
-    assert ret == {"status": "success", "refund_status": "PROCESSED", "razorpay_refund_id": "rfnd_retry"}
+    assert ret == {"status": "success", "refund_status": "refunded", "razorpay_refund_id": "rfnd_retry"}
     assert rzp_m.await_args.args[1] == 12345
 
     conn.fetchrow.side_effect = [{"id": "r1", "status": "FAILED", "amount": Decimal("100.00"), "razorpay_payment_id": "pay_1", "booking_id": BOOKING_ID}]

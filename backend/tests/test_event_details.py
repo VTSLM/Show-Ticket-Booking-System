@@ -110,33 +110,45 @@ async def test_create_saves_every_detail_from_the_form():
         title="Dune: Part Two", event_type="movie", description="Paul joins the Fremen.",
         language="English", genre="Sci-Fi", duration_minutes=166,
         poster_url="https://x/p.jpg", backdrop_url="https://x/b.jpg",
+        trailer_url="https://www.youtube.com/watch?v=dQw4w9WgXcQ",
         cast_crew=[{"name": "Timothée Chalamet", "role": "Paul Atreides"}],
         formats=["2D", "IMAX"], certificate="UA", release_date="2024-03-01",
         terms_and_conditions="No outside food.",
     )
     await manager.create_event(body, user=ADMIN, conn=conn)
     args = next(c for c in conn.fetchrow.await_args_list if "INSERT INTO events" in c.args[0]).args
-    assert args[1:9] == ("Dune: Part Two", "Paul joins the Fremen.", "movie", 166, "English", "Sci-Fi",
-                         "https://x/p.jpg", "https://x/b.jpg")
-    assert json.loads(args[11]) == [{"name": "Timothée Chalamet", "role": "Paul Atreides"}]
-    assert args[13] == ["2D", "IMAX"]
-    assert str(args[15]) == "2024-03-01"
-    assert args[16] == "No outside food."
+    assert args[1:10] == (
+        "Dune: Part Two",
+        "Paul joins the Fremen.",
+        "movie",
+        166,
+        "English",
+        "Sci-Fi",
+        "https://x/p.jpg",
+        "https://x/b.jpg",
+        "https://www.youtube.com/watch?v=dQw4w9WgXcQ",
+    )
+    assert json.loads(args[12]) == [{"name": "Timothée Chalamet", "role": "Paul Atreides"}]
+    assert args[14] == ["2D", "IMAX"]
+    assert str(args[16]) == "2024-03-01"
+    assert args[17] == "No outside food."
 
 
 @pytest.mark.asyncio
-async def test_editing_saves_cast_artists_and_images(monkeypatch):
+async def test_editing_saves_cast_artists_images_and_trailer(monkeypatch):
     monkeypatch.setattr(manager, "_assert_owns_event", AsyncMock())
     conn = make_conn()
     await manager.update_event(EVENT_ID, {
         "description": "New text",
         "poster_url": "https://x/new.jpg",
+        "trailer_url": "https://youtu.be/dQw4w9WgXcQ",
         "artists": [{"name": "Band", "role": "Headliner"}],
         "cast_crew": [],
     }, user=ADMIN, conn=conn)
     values = update_values(conn)
     assert values["description"] == "New text"
     assert values["poster_url"] == "https://x/new.jpg"
+    assert values["trailer_url"] == "https://youtu.be/dQw4w9WgXcQ"
     assert json.loads(values["artists"]) == [{"name": "Band", "role": "Headliner"}]
     assert json.loads(values["cast_crew"]) == []
 
@@ -162,7 +174,7 @@ async def test_a_concert_gets_no_film_certificate():
     conn = make_conn()
     await manager.create_event(EventCreate(title="Arijit Live", event_type="concert", certificate="UA"), user=ADMIN, conn=conn)
     args = next(c for c in conn.fetchrow.await_args_list if "INSERT INTO events" in c.args[0]).args
-    assert args[14] is None
+    assert args[15] is None
 
 
 @pytest.mark.asyncio
@@ -170,7 +182,7 @@ async def test_a_movie_without_certificate_defaults_to_ua():
     conn = make_conn()
     await manager.create_event(EventCreate(title="Dune", event_type="movie", certificate=""), user=ADMIN, conn=conn)
     args = next(c for c in conn.fetchrow.await_args_list if "INSERT INTO events" in c.args[0]).args
-    assert args[14] == "UA"
+    assert args[15] == "UA"
 
 
 @pytest.mark.asyncio

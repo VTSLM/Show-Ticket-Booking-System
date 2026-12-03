@@ -113,7 +113,7 @@ class CouponCreate(BaseModel):
     code: str = Field(min_length=3, max_length=30)
     percent_off: Decimal = Field(
         gt=0,
-        lt=100,
+        le=100,
         max_digits=5,
         decimal_places=2,
     )
@@ -210,7 +210,6 @@ async def update_coupon_status(
     if not row:
         raise HTTPException(status_code=404, detail="Coupon not found")
     return dict(row)
-   
 
 
 @router.post("/venues")
@@ -350,6 +349,7 @@ class EventCreate(BaseModel):
     genre: Optional[str] = None
     poster_url: Optional[str] = None
     backdrop_url: Optional[str] = None
+    trailer_url: Optional[str] = None
     status: str = "draft"
     organizer_id: Optional[str] = None
     cast_crew: Optional[List[dict]] = None
@@ -435,12 +435,15 @@ async def create_event(
     row = await conn.fetchrow(
         """INSERT INTO events
            (title, description, event_type, duration_minutes, language, genre, poster_url,
-            backdrop_url, status, organizer_id, cast_crew, artists, formats, certificate, release_date, terms_and_conditions)
-           VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10::uuid,$11::jsonb,$12::jsonb,$13,$14,$15,$16)
+            backdrop_url, trailer_url, status, organizer_id, cast_crew, artists, formats,
+            certificate, release_date, terms_and_conditions)
+           VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11::uuid,$12::jsonb,$13::jsonb,$14,$15,$16,$17)
            RETURNING *""",
         body.title, body.description, body.event_type, body.duration_minutes,
-        body.language, body.genre, body.poster_url, body.backdrop_url, body.status, organizer_id,
-        cast_json, artist_json, event_formats(body.event_type, body.formats), event_certificate(body.event_type, body.certificate), rel_date, body.terms_and_conditions
+        body.language, body.genre, body.poster_url, body.backdrop_url, body.trailer_url,
+        body.status, organizer_id, cast_json, artist_json,
+        event_formats(body.event_type, body.formats),
+        event_certificate(body.event_type, body.certificate), rel_date, body.terms_and_conditions
     )
     return dict(row)
 
@@ -470,7 +473,7 @@ async def update_event(
     await _assert_owns_event(conn, user, event_id)
     allowed = {
         "title","description","event_type","duration_minutes","language","genre",
-        "poster_url","backdrop_url","status","certificate","release_date",
+        "poster_url","backdrop_url","trailer_url","status","certificate","release_date",
         "terms_and_conditions","cast_crew","artists","formats"
     }
     updates = {}

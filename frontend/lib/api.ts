@@ -269,16 +269,41 @@ export const bookingsApi = {
   list: () => api.get<any[]>("/api/bookings"),
 };
 
+export type PaymentAttemptState = "none" | "failed" | "pending" | "captured" | "unknown";
+
+export interface PaymentAttempts {
+  booking_status: string;
+  state: PaymentAttemptState | null;
+  retry_allowed: boolean;
+  verify_available: boolean;
+  message: string;
+  attempts?: number;
+  last_method?: string | null;
+  last_error?: string | null;
+}
+
+export interface BookingPaymentStatus {
+  status: "open" | "pending" | "success" | "needs_review" | "expired" | "cancelled";
+  booking_id: string;
+  receipt_number?: string | null;
+}
+
 export const paymentsApi = {
   createOrder: (booking_id: string) =>
     api.post<any>("/api/payments/orders", { booking_id }),
+  attempts: (booking_id: string) =>
+    api.get<PaymentAttempts>(`/api/payments/booking/${booking_id}/attempts`),
   verify: (booking_id: string, data: object) =>
-    api.post<any>(`/api/payments/orders/${booking_id}/verify`, data),
+    api.post<BookingPaymentStatus>(`/api/payments/orders/${booking_id}/verify`, data),
+  status: (booking_id: string) =>
+    api.get<BookingPaymentStatus>(`/api/payments/orders/${booking_id}/status`),
 };
 
 export const ticketsApi = {
   confirm: (booking_id: string) =>
     api.post<any>(`/api/tickets/bookings/${booking_id}/confirm`),
+  confirmFree: (booking_id: string) =>
+    api.post<{ ticket_id: string }>(`/api/tickets/bookings/${booking_id}/confirm-free`),
   pdfUrl: (booking_id: string) => `${API_URL}/api/tickets/bookings/${booking_id}/pdf`,
   verify: (booking_id: string) =>
     api.get<any>(`/api/tickets/bookings/${booking_id}/verify`, false),

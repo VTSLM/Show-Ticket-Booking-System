@@ -2,6 +2,7 @@
 
 import { useEffect, useState } from "react";
 import { cancellationsApi, RefundStatusResponse } from "@/lib/cancellationsApi";
+import { normalizeRefundStatus, REFUND_STATUS_LABELS } from "@/lib/refundStatus";
 
 interface RefundTrackerProps {
   bookingId?: string;
@@ -52,23 +53,23 @@ export default function RefundProgressTracker({
   const completedAt = data?.refund?.completed_at || initialCompletedAt;
   const failureReason = data?.refund?.failure_reason || initialFailureReason;
 
-  const normStatus = (status || "NOT_APPLICABLE").toUpperCase();
+  const normStatus = normalizeRefundStatus(status);
 
   const steps = [
     { key: "REQUESTED", label: "Cancellation Confirmed", completed: true },
     {
       key: "INITIATED",
       label: "Refund Initiated",
-      completed: ["PROCESSING", "PROCESSED", "REFUNDED"].includes(normStatus),
+      completed: normStatus === "pending" || normStatus === "refunded",
     },
     {
       key: "COMPLETED",
       label: "Refund Credited",
-      completed: ["PROCESSED", "REFUNDED"].includes(normStatus),
+      completed: normStatus === "refunded",
     },
   ];
 
-  const isFailed = normStatus.includes("FAILED");
+  const isFailed = normStatus === "failed";
 
   if (loading) {
     return (
@@ -87,16 +88,16 @@ export default function RefundProgressTracker({
         </h3>
         <span
           className={`px-2.5 py-1 text-xs font-bold rounded-full uppercase tracking-wider ${
-            ["PROCESSED", "REFUNDED"].includes(normStatus)
+            normStatus === "refunded"
               ? "bg-emerald-500/10 text-emerald-400 border border-emerald-500/30"
               : isFailed
               ? "bg-red-500/10 text-red-400 border border-red-500/30"
-              : ["INITIATED", "PENDING"].includes(normStatus)
+              : normStatus === "pending"
               ? "bg-amber-500/10 text-amber-400 border border-amber-500/30"
               : "bg-gray-500/10 text-gray-400 border border-gray-500/30"
           }`}
         >
-          {normStatus.replace("_", " ")}
+          {REFUND_STATUS_LABELS[normStatus]}
         </span>
       </div>
 
@@ -167,13 +168,13 @@ export default function RefundProgressTracker({
       </div>
 
       {/* Messages / Alerts */}
-      {["INITIATED", "PENDING"].includes(normStatus) && (
+      {normStatus === "pending" && (
         <p className="text-xs text-amber-400/90 leading-relaxed bg-amber-500/5 p-2.5 rounded-lg border border-amber-500/20">
           ℹ️ Your refund is being processed by Razorpay. Funds typically appear in your source bank or payment method within 5–7 business days.
         </p>
       )}
 
-      {["PROCESSED", "REFUNDED"].includes(normStatus) && (
+      {normStatus === "refunded" && (
         <p className="text-xs text-emerald-400/90 leading-relaxed bg-emerald-500/5 p-2.5 rounded-lg border border-emerald-500/20">
           ✅ Refund has been processed and credited back to your original payment method.
         </p>

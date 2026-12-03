@@ -56,8 +56,8 @@ async def get_pool() -> asyncpg.Pool:
 
         _pool = await asyncpg.create_pool(
             **db_config,
-            min_size=2,
-            max_size=10,
+            min_size=1,
+            max_size=5,
             ssl=_get_ssl_context(),
         )
 

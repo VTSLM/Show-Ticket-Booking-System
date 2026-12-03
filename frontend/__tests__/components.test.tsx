@@ -203,7 +203,7 @@ describe("Frontend React hooks and UI components", () => {
         razorpayRefundId="rfnd_99"
       />
     );
-    expect(screen.getByText("PROCESSED")).toBeTruthy();
+    expect(screen.getByText("Refunded")).toBeTruthy();
     expect(screen.getByText("Refund Credited")).toBeTruthy();
   });
 
@@ -223,7 +223,7 @@ describe("Frontend React hooks and UI components", () => {
     render(<RefundProgressTracker bookingId="b-async" />);
     expect(document.querySelector(".animate-pulse")).toBeTruthy();
 
-    await waitFor(() => expect(screen.getByText("FAILED")).toBeTruthy());
+    await waitFor(() => expect(screen.getByText("Refund failed")).toBeTruthy());
     expect(getRefundStatusMock).toHaveBeenCalledWith("b-async");
     expect(screen.getByText("₹900.00")).toBeTruthy();
     expect(screen.getByText("- ₹100.00")).toBeTruthy();
@@ -240,7 +240,7 @@ describe("Frontend React hooks and UI components", () => {
         cancellationCharge={0}
       />
     );
-    expect(screen.getByText("PROCESSING")).toBeTruthy();
+    expect(screen.getByText("Refund pending")).toBeTruthy();
     // PROCESSING completes steps 1 and 2 (two ✓ marks) while step 3 remains numbered 3
     expect(screen.getAllByText("✓")).toHaveLength(2);
     expect(screen.getByText("3")).toBeTruthy();
@@ -253,7 +253,7 @@ describe("Frontend React hooks and UI components", () => {
         cancellationCharge={0}
       />
     );
-    expect(screen.getByText("INITIATED")).toBeTruthy();
+    expect(screen.getByText("Refund pending")).toBeTruthy();
     expect(screen.getByText(/5–7 business days/)).toBeTruthy();
     expect(screen.queryByText("Cancellation Charge Deducted")).toBeNull();
 
@@ -265,12 +265,12 @@ describe("Frontend React hooks and UI components", () => {
         cancelledAt="2026-12-01T10:00:00Z"
       />
     );
-    expect(screen.getByText("NOT APPLICABLE")).toBeTruthy();
+    expect(screen.getByText("No refund")).toBeTruthy();
     expect(screen.getByText("Credited At")).toBeTruthy();
     expect(screen.queryByText("Cancelled At")).toBeNull();
 
     // Unmount guard & error fallback + badge styling classes
-    const badge = screen.getByText("NOT APPLICABLE");
+    const badge = screen.getByText("No refund");
     expect(badge.className).toContain("bg-gray-500/10");
   });
 

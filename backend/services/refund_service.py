@@ -5,12 +5,18 @@ Handles refund initiation, status tracking, idempotency, and background executio
 import asyncio
 import hashlib
 import hmac
+import logging
 from typing import Optional, Dict, Any
 
 import razorpay
 
 from config import RAZORPAY_KEY_ID, RAZORPAY_KEY_SECRET
 from database import get_pool
+from services.payment_audit import AuditEvent, audited
+
+logger = logging.getLogger(__name__)
+
+logger = logging.getLogger(__name__)
 
 # (connect, read) timeout in seconds for the Razorpay HTTP call
 RAZORPAY_TIMEOUT = (5, 30)
@@ -54,16 +60,53 @@ async def initiate_razorpay_refund(
             razorpay_payment_id, payload, timeout=timeout
         )
 
-    result = await loop.run_in_executor(None, _do_refund)
+    event = AuditEvent(
+        "refund.create", source="gateway", gateway_payment_id=razorpay_payment_id,
+        amount_paise=amount_paise, currency="INR", request=payload,
+        booking_id=(notes or {}).get("booking_id"),
+    )
+    async with audited(event):
+        result = await loop.run_in_executor(None, _do_refund)
+        if isinstance(result, dict):
+            event.gateway_refund_id = result.get("id")
+            event.response = result
+            if str(result.get("status", "")).lower() == "pending":
+                event.outcome = "pending"
     return result["id"] if isinstance(result, dict) else str(result)
 
 
-async def refund_and_record(payment_id: str, razorpay_payment_id: str, amount_paise: int) -> None:
-    """Background task: request the refund and store its id. Never raises."""
+async def refund_and_record(
+    payment_id: str,
+    razorpay_payment_id: str,
+    amount_paise: int,
+    refund_row_id: Optional[str] = None,
+    booking_id: Optional[str] = None,
+) -> None:
+    """Background task: request the refund and store its id. Never raises.
+
+    The refund stays PENDING until Razorpay's refund.processed webhook arrives;
+    a request that fails here is marked FAILED so admins can retry it.
+    """
     try:
         refund_id = await initiate_razorpay_refund(razorpay_payment_id, amount_paise)
     except Exception as exc:
-        print(f"[refund] Razorpay refund failed for payment {payment_id} (manual follow-up needed): {exc}")
+        logger.warning("Razorpay refund failed for payment %s: %s", payment_id, exc)
+        if refund_row_id:
+            try:
+                pool = await get_pool()
+                async with pool.acquire() as conn:
+                    await conn.execute(
+                        "UPDATE refunds SET status = 'FAILED', failure_reason = $1, updated_at = now() WHERE id = $2::uuid",
+                        str(exc)[:500],
+                        refund_row_id,
+                    )
+                    if booking_id:
+                        await conn.execute(
+                            "UPDATE bookings SET refund_status = 'REFUND_FAILED', updated_at = now() WHERE id = $1::uuid",
+                            booking_id,
+                        )
+            except Exception:
+                logger.exception("Could not mark refund %s as failed", refund_row_id)
         return
 
     try:
@@ -74,8 +117,14 @@ async def refund_and_record(payment_id: str, razorpay_payment_id: str, amount_pa
                 refund_id,
                 payment_id,
             )
-    except Exception as exc:
-        print(f"[refund] refund {refund_id} succeeded but could not be saved for payment {payment_id}: {exc}")
+            if refund_row_id:
+                await conn.execute(
+                    "UPDATE refunds SET razorpay_refund_id = $1, updated_at = now() WHERE id = $2::uuid",
+                    refund_id,
+                    refund_row_id,
+                )
+    except Exception:
+        logger.exception("Refund %s succeeded but could not be saved for payment %s", refund_id, payment_id)
 
 
 def verify_razorpay_webhook_signature(

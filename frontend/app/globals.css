@@ -80,6 +80,20 @@ a {
   font-weight: 600;
 }
 
+/* Page wrapper used by the critic pages: centred, with side gutters. */
+.container-page {
+  width: 100%;
+  max-width: 72rem;
+  margin-inline: auto;
+  padding-inline: 1rem;
+}
+
+@media (min-width: 640px) {
+  .container-page {
+    padding-inline: 1.5rem;
+  }
+}
+
 .card {
   overflow: hidden;
   border: 1px solid var(--border);

@@ -98,13 +98,18 @@ def test_review_schema_validators_and_constraints():
     with pytest.raises(ValidationError):
         CreateReviewRequest(event_id=eid, rating=5.0, headline="abc", content="short9car")
 
-    # UpdateReviewRequest partial validation bounds
+    # UpdateReviewRequest partial validation bounds & rating scale normalization
+    from schemas.reviews import normalize_rating
+
     upd = UpdateReviewRequest(rating=1.0, headline="abc", content="0123456789")
     assert upd.rating == 1.0
     assert UpdateReviewRequest(rating=10.0, headline="h" * 255).rating == 10.0
-    for bad in [{"rating": 0.9}, {"rating": 10.1}, {"headline": "ab"}, {"headline": "x" * 256}, {"content": "short9car"}]:
+    for bad in [{"headline": "ab"}, {"headline": "x" * 256}, {"content": "short9car"}]:
         with pytest.raises(ValidationError):
             UpdateReviewRequest(**bad)
+    for bad_rating in (0.9, 10.1):
+        with pytest.raises(ValueError):
+            normalize_rating("out_of_10", bad_rating)
 
     from schemas.reviews import CommentOut, CriticProfileOut, MovieAggregatesOut, ReviewAuthor, ReviewOut
 
@@ -223,6 +228,7 @@ async def test_get_event_reviews_aggregations_filters_and_comments():
             "author_avatar": None,
             "author_bio": "Bio",
             "is_verified_attendee": True,
+            "is_verified_pending": False,
             "watched_at": now,
             "watched_venue": "IMAX",
             "watched_city": "Ahmedabad",
@@ -251,6 +257,7 @@ async def test_get_event_reviews_aggregations_filters_and_comments():
             "author_avatar": None,
             "author_bio": None,
             "is_verified_attendee": False,
+            "is_verified_pending": False,
             "watched_at": None,
             "watched_venue": None,
             "watched_city": None,
@@ -318,6 +325,8 @@ async def test_get_my_review_and_ai_summary_branches():
         "rating": 9.0,
         "headline": "Amazing",
         "content": "Loved every minute!",
+        "sections_json": None,
+        "media_url": None,
         "is_spoiler": False,
         "is_draft": True,
         "version": 1,
@@ -518,12 +527,13 @@ async def test_submit_update_delete_and_versioning_endpoints():
         await update_review(review_id=rid, body=UpdateReviewRequest(is_draft=True), current_user=user, conn=conn)
     assert exc_dr.value.status_code == 400
 
-    # DEF-MUT-11: editing a published review without scheduled_for raises UnboundLocalError on content_changed
-    conn.fetchrow.side_effect = [existing_rev]
-    with pytest.raises(UnboundLocalError):
-        await update_review(
-            review_id=rid, body=UpdateReviewRequest(headline="Updated headline"), current_user=user, conn=conn
-        )
+    # Updating a published review without scheduled_for increments version cleanly
+    published_updated = dict(existing_rev, headline="Updated headline", version=2)
+    conn.fetchrow.side_effect = [existing_rev, published_updated]
+    pub_upd_out = await update_review(
+        review_id=rid, body=UpdateReviewRequest(headline="Updated headline"), current_user=user, conn=conn
+    )
+    assert pub_upd_out.version == 2 and pub_upd_out.headline == "Updated headline"
 
     # Editing a draft with scheduled_for enters the elif branch where content_changed is defined
     draft_rev = dict(existing_rev, is_draft=True)

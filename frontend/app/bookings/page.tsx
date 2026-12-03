@@ -1,17 +1,30 @@
 "use client";
 import { useState, useEffect, useMemo } from "react";
 import Link from "next/link";
-import { bookingsApi } from "@/lib/api";
+import { bookingsApi, downloadFile } from "@/lib/api";
+import { normalizeRefundStatus } from "@/lib/refundStatus";
 import { useAuth } from "@/contexts/AuthContext";
 import { useRouter } from "next/navigation";
+import toast from "react-hot-toast";
 
 type FilterTab = "all" | "upcoming" | "completed" | "cancelled" | "refund_pending" | "refunded";
+type BookingHistoryPeriod = "1_week" | "1_month" | "3_months" | "6_months" | "1_year";
+
+const bookingHistoryPeriods: { value: BookingHistoryPeriod; label: string }[] = [
+  { value: "1_week", label: "1 week" },
+  { value: "1_month", label: "1 month" },
+  { value: "3_months", label: "3 months" },
+  { value: "6_months", label: "6 months" },
+  { value: "1_year", label: "1 year" },
+];
 
 export default function BookingsPage() {
   const { user, loading: authLoading } = useAuth();
   const router = useRouter();
   const [bookings, setBookings] = useState<any[]>([]);
   const [loading, setLoading] = useState(true);
+  const [exporting, setExporting] = useState(false);
+  const [exportPeriod, setExportPeriod] = useState<BookingHistoryPeriod>("1_month");
   const [activeTab, setActiveTab] = useState<FilterTab>("all");
 
   useEffect(() => {
@@ -27,6 +40,28 @@ export default function BookingsPage() {
         .finally(() => setLoading(false));
     }
   }, [user, authLoading, router]);
+
+  const handleExportHistoryPdf = async () => {
+    setExporting(true);
+    try {
+      const pdf = await downloadFile(
+        `/api/bookings/export/pdf?period=${encodeURIComponent(exportPeriod)}`
+      );
+      const url = window.URL.createObjectURL(pdf);
+      const link = document.createElement("a");
+      link.href = url;
+      link.download = "ticketflow-booking-history.pdf";
+      document.body.appendChild(link);
+      link.click();
+      link.remove();
+      window.setTimeout(() => window.URL.revokeObjectURL(url), 1000);
+      toast.success("Booking history PDF downloaded");
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : "Could not download booking history PDF");
+    } finally {
+      setExporting(false);
+    }
+  };
 
   const fmtDate = (ts: string) => {
     try {
@@ -80,11 +115,11 @@ export default function BookingsPage() {
       if (activeTab === "refund_pending") {
         return (
           b.status === "cancelled" &&
-          (b.refund_status === "initiated" || b.refund_status === "pending" || b.refund_status === "retry_scheduled")
+          normalizeRefundStatus(b.refund_status) === "pending"
         );
       }
       if (activeTab === "refunded") {
-        return b.refund_status === "processed";
+        return normalizeRefundStatus(b.refund_status) === "refunded";
       }
       return true;
     });
@@ -100,9 +135,9 @@ export default function BookingsPage() {
       refund_pending: bookings.filter(
         (b) =>
           b.status === "cancelled" &&
-          (b.refund_status === "initiated" || b.refund_status === "pending" || b.refund_status === "retry_scheduled")
+          normalizeRefundStatus(b.refund_status) === "pending"
       ).length,
-      refunded: bookings.filter((b) => b.refund_status === "processed").length,
+      refunded: bookings.filter((b) => normalizeRefundStatus(b.refund_status) === "refunded").length,
     };
   }, [bookings]);
 
@@ -182,18 +217,80 @@ export default function BookingsPage() {
               🎟️ Tickets (Available · Split · Received)
             </Link>
             {!loading && bookings.length > 0 && (
-              <span
-                style={{
-                  background: "var(--surface, #11141e)",
-                  border: "1px solid var(--border, #292e3d)",
-                  borderRadius: 999,
-                  padding: "4px 14px",
-                  fontSize: 13,
-                  color: "var(--muted, #9ba3b5)",
-                }}
-              >
-                {bookings.length} total booking{bookings.length !== 1 ? "s" : ""}
-              </span>
+              <>
+                <div
+                  style={{
+                    display: "flex",
+                    alignItems: "center",
+                    gap: 8,
+                    flexWrap: "nowrap",
+                    whiteSpace: "nowrap",
+                  }}
+                >
+                  <label
+                    htmlFor="booking-history-period"
+                    style={{
+                      display: "flex",
+                      alignItems: "center",
+                      gap: 8,
+                      fontSize: 13,
+                      color: "var(--muted, #9ba3b5)",
+                    }}
+                  >
+                    Download period
+                    <select
+                      id="booking-history-period"
+                      value={exportPeriod}
+                      onChange={(event) => setExportPeriod(event.target.value as BookingHistoryPeriod)}
+                      disabled={exporting}
+                      style={{
+                        background: "var(--surface-raised, #181c28)",
+                        border: "1px solid var(--border, #292e3d)",
+                        borderRadius: 8,
+                        color: "var(--foreground, #f4f6fb)",
+                        padding: "8px 10px",
+                        fontSize: 13,
+                      }}
+                    >
+                      {bookingHistoryPeriods.map((period) => (
+                        <option key={period.value} value={period.value}>
+                          {period.label}
+                        </option>
+                      ))}
+                    </select>
+                  </label>
+                  <button
+                    type="button"
+                    onClick={handleExportHistoryPdf}
+                    disabled={exporting}
+                    style={{
+                      background: "var(--blue, #287cff)",
+                      border: "1px solid var(--blue, #287cff)",
+                      borderRadius: 10,
+                      color: "#fff",
+                      padding: "8px 14px",
+                      fontSize: 13,
+                      fontWeight: 700,
+                      cursor: exporting ? "wait" : "pointer",
+                      opacity: exporting ? 0.7 : 1,
+                    }}
+                  >
+                    {exporting ? "Preparing PDF…" : "Download History PDF"}
+                  </button>
+                </div>
+                <span
+                  style={{
+                    background: "var(--surface, #11141e)",
+                    border: "1px solid var(--border, #292e3d)",
+                    borderRadius: 999,
+                    padding: "4px 14px",
+                    fontSize: 13,
+                    color: "var(--muted, #9ba3b5)",
+                  }}
+                >
+                  {bookings.length} total booking{bookings.length !== 1 ? "s" : ""}
+                </span>
+              </>
             )}
           </div>
 
@@ -322,28 +419,28 @@ export default function BookingsPage() {
 
               let refundBadge: { label: string; bg: string; color: string; border: string } | null = null;
               if (isCancelled) {
-                if (b.refund_status === "processed") {
+                if (normalizeRefundStatus(b.refund_status) === "refunded") {
                   refundBadge = {
                     label: `✓ Refunded ₹${refundAmt.toFixed(2)}`,
                     bg: "rgba(16, 185, 129, 0.15)",
                     color: "#34d399",
                     border: "rgba(16, 185, 129, 0.35)",
                   };
-                } else if (b.refund_status === "initiated" || b.refund_status === "pending" || b.refund_status === "retry_scheduled") {
+                } else if (normalizeRefundStatus(b.refund_status) === "pending") {
                   refundBadge = {
                     label: `⏳ Refund Pending ₹${refundAmt.toFixed(2)}`,
                     bg: "rgba(245, 158, 11, 0.15)",
                     color: "#fbbf24",
                     border: "rgba(245, 158, 11, 0.35)",
                   };
-                } else if (b.refund_status === "failed") {
+                } else if (normalizeRefundStatus(b.refund_status) === "failed") {
                   refundBadge = {
                     label: "⚠ Refund Issue — Needs Review",
                     bg: "rgba(239, 68, 68, 0.15)",
                     color: "#f87171",
                     border: "rgba(239, 68, 68, 0.35)",
                   };
-                } else if (b.refund_status === "non_refundable" || refundAmt === 0) {
+                } else if (normalizeRefundStatus(b.refund_status) === "not_applicable" || refundAmt === 0) {
                   refundBadge = {
                     label: "Non-refundable",
                     bg: "rgba(107, 114, 128, 0.15)",
