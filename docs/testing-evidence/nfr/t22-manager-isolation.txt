@@ -1,0 +1,43 @@
+T22 - One manager cannot see or change another manager's shows (TH-4, SM-6, CO-15)
+Run: Thu 03 Dec 2026, 21:19 IST, live site and API, in Hari's Chrome
+Manager A: "Manager Sharma" (a manager test account), role manager, owns 0 shows and 0 events
+  (dashboard screenshot: t22-manager-a-dashboard.jpg shows Shows 0, Events 0).
+Shows of other managers: 3 public shows taken from /api/browse/shows (24 public shows), first, middle and last.
+Method: Manager A's own login token, requests sent from the browser console to the live API.
+Nothing was changed: PATCH {} sends no fields; "PATCH show price" sends the show's current price.
+DELETE was not tried on live (if protection were broken it would delete real data); it uses the
+same ownership check as GET/PATCH (_assert_owns_show in backend/routers/manager.py).
+
+Show (id)                              | Request                         | Status | Reply
+RRR (0d8ed540)                         | GET  /api/manager/shows/{id}    | 404 | Show not found
+RRR (0d8ed540)                         | GET  /shows/{id}/zones          | 404 | Show not found
+RRR (0d8ed540)                         | PATCH /shows/{id} {}            | 404 | Show not found
+RRR (0d8ed540)                         | PATCH /shows/{id} base_price    | 404 | Show not found
+RRR (0d8ed540)                         | PATCH /events/{event_id} {}     | 404 | Event not found
+RRR                                    | GET  /api/manager/insights/event/{event_id} | 404 | Event not found
+Raktakarabi (Red Oleanders) (3c05d49a) | GET  show                       | 404 | Show not found
+Raktakarabi (Red Oleanders) (3c05d49a) | GET  zones                      | 404 | Show not found
+Raktakarabi (Red Oleanders) (3c05d49a) | PATCH show {}                   | 404 | Show not found
+Raktakarabi (Red Oleanders) (3c05d49a) | PATCH show base_price           | 404 | Show not found
+Raktakarabi (Red Oleanders) (3c05d49a) | PATCH event {}                  | 404 | Event not found
+Raktakarabi                            | GET  insights/event             | 404 | Event not found
+Dooms Day (96d9ad09)                   | GET  show                       | 404 | Show not found
+Dooms Day (96d9ad09)                   | GET  zones                      | 404 | Show not found
+Dooms Day (96d9ad09)                   | PATCH show {}                   | 404 | Show not found
+Dooms Day (96d9ad09)                   | PATCH show base_price           | 404 | Show not found
+Dooms Day (96d9ad09)                   | PATCH event {}                  | 404 | Event not found
+Dooms Day                              | GET  insights/event             | 404 | Event not found
+
+Manager A's own lists: GET /api/manager/shows -> 200, 0 items; /api/manager/events -> 200, 0 items;
+GET /api/manager/insights -> 200, scope "your organization", events [] (no other manager's sales).
+The API answers 404 (not 403) for another manager's show, so it does not even reveal that the show exists.
+
+Result: PASS for shows, events and sales analytics (18 of 18 attempts refused).
+
+Finding (from the code, not tried on live to avoid changing real data):
+- GET /api/manager/venues returns 66 venues: the manager's own plus all approved venues. By design
+  (approved venues are public and any manager may hold shows there).
+- Site-wide coupons are shared: GET /api/manager/coupons lists every site-wide coupon (2), and
+  PATCH /api/manager/coupons/{code} switches any of them on or off without checking created_by
+  (backend/routers/manager.py, update_coupon_status). One manager can therefore switch off another
+  manager's coupon. SM-6/TH-4: partial gap, reported as a defect.

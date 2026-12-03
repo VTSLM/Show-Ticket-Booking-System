@@ -1,0 +1,12 @@
+Lighthouse medians of 3 runs (mobile = simulated mid-range phone on slow 4G)
+page              perf  LCP s  FCP s  TBT ms    CLS  a11y  best
+browse-desktop      98   1.16   0.29       0  0.001    96   100
+browse-mobile       97   0.97   0.97     191  0.000    96   100
+event-desktop       97   1.30   0.37       0  0.001    96   100
+event-mobile        78   5.73   1.60      71  0.000    96   100
+home-desktop        98   1.00   0.39       0  0.060    96   100
+home-mobile         80   5.50   1.01      34  0.000    96   100
+reviews-desktop    100   0.28   0.28       0  0.030    96   100
+reviews-mobile      84   3.28   1.33      48  0.173    96   100
+seatmap-desktop     98   0.79   0.38       0  0.085    96   100
+seatmap-mobile      80   5.28   0.95      78  0.000    96   100

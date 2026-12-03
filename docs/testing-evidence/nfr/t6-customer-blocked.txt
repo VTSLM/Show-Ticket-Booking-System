@@ -1,0 +1,29 @@
+T6 - Customers cannot open manager or admin pages (role-based access control)
+NFRs covered: TH-4, CO-6, CO-15, AD-04, AD-05
+Tester: Hari Sharma
+Date and time: Thu 03 Dec 2026, about 05:00 IST
+Site: https://show-ticket-booking-system.vercel.app (live)
+Browser: Google Chrome on Hari's Mac
+Account used: a customer-only account (no manager or admin role; menu shows only customer links)
+
+Steps
+1. Logged out of the manager account and logged in with a customer-only account.
+2. Typed each staff URL directly into the address bar and pressed Enter.
+3. Recorded the screen while doing it.
+
+| URL                 | Where it ended up       | Manager/admin data shown? | Result |
+|---------------------|-------------------------|---------------------------|--------|
+| /manager            | Home page (customer)    | No                        | PASS   |
+| /manager/analytics  | Home page (customer)    | No                        | PASS   |
+| /admin              | Home page (customer)    | No                        | PASS   |
+| /admin/users        | Home page (customer)    | No                        | PASS   |
+
+Result: PASS. All 4 staff pages sent the customer back to the customer home page,
+and no manager or admin information was displayed.
+The server-side check (API refuses requests without the right login) is tested separately in T7.
+
+Evidence
+- t6-0-customer-menu.png     customer menu, no Manager/Admin links
+- t6-customer-blocked.mov    screen recording of all 4 attempts
+- t6-manager.png             after opening /manager
+- t6-admin.png               after opening /admin

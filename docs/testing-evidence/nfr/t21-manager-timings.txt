@@ -1,0 +1,26 @@
+T21 (manager part) - Management pages respond in reasonable time (TH-1), draft save (SM-2), CSV export (SM-8)
+Run: Thu 03 Dec 2026, 21:20-21:23 IST, live site, in Hari's Chrome
+Account: Manager Sharma (manager role, no organisation yet, 0 shows, 0 events)
+Method: full page load of each page, 3 times, then the browser's own Performance API
+  LCP = when the largest content appeared; "last API done" = when the page's last backend call finished.
+Network: Hari's home connection (see 00-environment.txt)
+
+Page                Run  LCP       Last API done   Slowest call
+/manager            1    1,964 ms  1,891 ms        manager/venues 693 ms
+/manager            2    1,776 ms  1,708 ms        manager/events 628 ms
+/manager            3    1,336 ms  1,276 ms        manager/venues 445 ms
+/manager/analytics  1    3,088 ms  2,915 ms        manager/insights 1,737 ms
+/manager/analytics  2    2,020 ms  1,871 ms        -
+/manager/analytics  3    2,004 ms  1,960 ms        -
+
+Median: dashboard 1.78 s, analytics 2.02 s (first analytics load 3.09 s, slower insights query when cold).
+
+TH-1 "Management operations respond in reasonable time": PASS (all under 3.1 s, median about 2 s).
+Limitation: this account has no shows, so the pages loaded small data sets. A manager with many
+shows loads more (the old shows list rendered every show; fixed in the UI PR for #shows list paging).
+
+SM-2 draft save within 2 s: NOT TESTED here. Creating an event needs a verified organisation, which
+this account does not have ("You don't have an organization yet" banner in t21-manager-analytics.jpg).
+SM-8 CSV export: NOT TESTED here. The Export CSV button is disabled when there is no data.
+Admin parts (AD-01 dashboard, AD-02 search, AD-07 audit log, AD-09 errors, AD-10 history) need an
+admin login, which not available (no password entry). Still to run by Hari.

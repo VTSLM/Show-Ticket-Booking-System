@@ -1,0 +1,8 @@
+T5 Session timeout (RU-8) - live site, 3 Dec 2026
+Policy (t5-session-policy.txt): customer 1800 s, manager 1200 s, admin 900 s, warning 120 s
+Steps: logged in as customer (normal + incognito Chrome), left idle > 30 min
+Warning shown ~2 min before expiry: YES/NO
+Result: both sessions redirected to /auth/login?reason=inactivity
+        message "Your session expired due to inactivity. Please log in again."
+Evidence: t5-session-expired.png (+ t5-warning.png if taken)
+Verdict: PASS

@@ -1,0 +1,8 @@
+T3 Recommendations response time (target <= 3 s incl. AI reasons) - live site, 3 Dec 2026
+Account: Hari (customer), location Ahmedabad (100 km), AI reasons shown
+Run 1 (console):                389 ms
+Run 2 (Network panel, fetch):   425 ms  (+ 79 ms CORS preflight)
+Run 3 (performance API):        702 ms
+Max 702 ms < 3000 ms
+Evidence: t3-console.png, t3-network-timings.png, t3-console-timing.png
+Verdict: PASS

@@ -1,0 +1,10 @@
+T17 Mobile layout (GU-NFR-04, no horizontal scrolling) - real Android phone, Chrome, 3 Dec 2026 19:09-19:13
+Pages: home, browse (all / concerts / filters), seat map, checkout, booking confirmed, my bookings, chat
+Result: no horizontal scrolling; text and controls readable; layout adapts to phone width
+Minor defects:
+ D16 "Ask TicketFlow" floating button overlaps content (Add to Calendar, Reset filters, booking status badge)
+ D17 Arena seat map opens at 21% zoom on phone; seats too small to tap until zoomed
+ D18 "Payment confirmed" message shown twice
+ D19 Booking number shown as TF-20261203-ED875A at checkout but B83ABD71-BA9B on the booking page
+Evidence: t17-phone/*.jpg
+Verdict: PASS (with minor defects D16-D19)

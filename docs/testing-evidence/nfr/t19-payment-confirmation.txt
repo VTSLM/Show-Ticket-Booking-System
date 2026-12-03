@@ -1,0 +1,11 @@
+T19 Booking confirmation time (Registered NFR6 <= 5 s; Payment NFR-10 confirm only after verified payment) - live site, 3 Dec 2026
+Booking: Zindagi Na Milegi Dobara, Reelhouse SG Highway Ahmedabad, seat D3, Rs 340, Razorpay test mode
+Network (Chrome DevTools, preserve log):
+  POST /api/payments/orders/{id}/verify  1.79 s (+ 99 ms preflight)  -> signature verified, booking confirmed
+  status polls 0.17-0.37 s; order creation 1.06 s; Razorpay checkout script 1.72 s
+Payment success -> "Payment confirmed" shown: ~2 s (< 5 s)
+Booking page: CONFIRMED, booked on 3 Dec 2026 07:27 pm
+Ticket email: received 19:27 (same minute), PDF ticket attached (Gmail shows minutes only)
+Also: phone booking Neon Skyline Tour 2 seats Rs 5000 confirmed 19:12 (t17-phone/t17-booking-confirmed.jpg)
+Evidence: t19-network-verify.png, t19-ticket-email.png
+Verdict: PASS

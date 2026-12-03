@@ -1,0 +1,21 @@
+T25 - Support tickets (CC-2 notify within 30 s, CC-3 information easy to find, CC-4 history kept)
+Run: Thu 03 Dec 2026, 21:45-21:47 IST, live site, customer account "Hari", in Hari's Chrome
+
+1. /support/new: category Booking issue, booking TF-20261203-1B7263 (the T20 test booking), subject
+   "NFR T25 test, please ignore". Clicked Send Request.
+   -> request SR-20261203-034581 created; POST /api/support/requests took 609 ms; the page opened the
+   ticket at once with the toast "Request SR-20261203-034581 sent!" (t25-submitted.jpg).
+2. Added a second message, then reloaded the page: both messages shown in order with times; ticket shows
+   number, status Open, category, linked booking number and opened time (t25-thread-after-reload.jpg).
+3. Code: the customer API has no edit or delete for messages or tickets (only create, list, read, add
+   message, reopen: backend/routers/support.py); admins can reply and change status
+   (backend/routers/support_admin.py). Messages are only ever added.
+
+CC-2 notify support within 30 s: NOT VERIFIED. On create, the backend emails the team's sending Gmail
+  account (GMAIL_USER) in a background task right after the response (backend/routers/support.py,
+  _email_admin_safely). That inbox is not Hari's, so the arrival time could not be read. Escalations do not
+  send any email: the escalation part is NOT MET.
+CC-3 issue information easy to find: PASS (number, status, category, booking and full thread on one page).
+CC-4 records not lost or changed: PASS (thread kept after reload; no edit/delete exists).
+Admin reply not tested (needs an admin login).
+Test ticket left open on purpose; an admin can close SR-20261203-034581.

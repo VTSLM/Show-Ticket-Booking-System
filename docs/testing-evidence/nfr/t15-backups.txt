@@ -1,0 +1,16 @@
+T15 - Backups and recovery (TH-2, CO-12)
+Checked: Thu 03 Dec 2026, 21:42 IST, Supabase dashboard (project Show-Booking-Platform, branch main, PRODUCTION),
+in Hari's Chrome. Screenshot: t15-supabase-backups.jpg
+
+Database > Backups > Scheduled backups says:
+  "Free Plan does not include project backups. Upgrade to the Pro Plan for up to 7 days of scheduled backups."
+The project is on the Free plan, so there are no scheduled backups and no point-in-time recovery.
+
+What exists instead (partial mitigation):
+- The full schema can be rebuilt from database/migrations/ (applied in order, checked in CI on Postgres 16)
+  and the demo data from database/seeds/.
+- Booking, payment and user data created on the live site would be lost if the database were lost.
+
+Result: CO-12 FAIL (no regular backups). TH-2 PARTIAL (foreign keys and constraints prevent accidental
+data loss inside the app, but there is no backup for a database failure).
+Fix: Supabase Pro plan, or a scheduled pg_dump (e.g. a nightly GitHub Action) to private storage.

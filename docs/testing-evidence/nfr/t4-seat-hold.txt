@@ -1,0 +1,9 @@
+T4 Seat hold / double booking (RU-1, RU-2, CO-7, CO-14) - live site, 3 Dec 2026
+Show: RRR, Reelhouse SG Highway - Gold Recliners, 3 Dec 4:15 pm
+Customer A (normal Chrome) selected D6, D7, D9, D10 -> hold timer 9:58, Rs 2,600
+Customer B (incognito, no reload) saw D6, D7, D9, D10 as held; could not select them
+Race test (both click the same seat): only one got it: YES/NO
+Held seat still blocked at 5 min: YES/NO
+Released after 10 min hold: YES/NO
+Evidence: t4-double-booking.png (+ t4-race.mov, t4-5min-held.png, t4-11min-released.png)
+Verdict: PASS (hold + live update); race/release: fill in

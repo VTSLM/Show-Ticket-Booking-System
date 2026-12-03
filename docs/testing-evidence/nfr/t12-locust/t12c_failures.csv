@@ -1,0 +1,3 @@
+Method,Name,Error,Occurrences,First Seen,Last Seen
+GET,01 Browse all shows,CatchResponseError('HTTP 0'),126,2026-12-03T17:11:15Z,2026-12-03T17:11:19Z
+GET,02 City list,CatchResponseError('HTTP 0'),14,2026-12-03T17:11:21Z,2026-12-03T17:11:25Z

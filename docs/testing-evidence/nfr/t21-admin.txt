@@ -1,0 +1,38 @@
+T21 (admin part) - AD-01, AD-02, AD-07, AD-09, AD-10 (+ CC-3 admin view)
+Run: Thu 03 Dec 2026, 21:59-22:02 IST, live site, admin account admin@test.com (Hari approved the block/unblock and closing the test ticket).
+
+AD-01 Admin dashboard loads within 3 s - full page loads, browser Performance API (LCP)
+  /admin (pending approvals)     1,872 ms   1,340 ms   1,098 ms      median 1.34 s
+  /admin/users (1,558 users)     1,542 ms   1,079 ms   1,064 ms      median 1.08 s  (users API 465 ms)
+  Result: PASS. Screenshots: t21-admin-dashboard.jpg, t21-admin-users.jpg
+
+AD-02 Admin search returns within 1 s - GET /api/admin/users?q=..., time from request to full reply
+  "sharma" 466 ms (2) | "<manager test account>" 284 ms (1) | "patel" 518 ms (1) | "zzznomatch" 806 ms (0) | "dau.ac.in" 559 ms (6)
+  Result: PASS for users (all under 1 s). Only users are searchable; other record types: Not met (as planned).
+
+AD-09 Clear error message, no partial change - target: Manager Sharma (Hari's own test account)
+  Give the manager role they already have   -> 409 "User already has the manager role"           855 ms
+  Set status "frozen" (invalid)              -> 422 "Input should be 'active' or 'blocked'"      245 ms
+  Unblock a user who is already active       -> 409 "User is already active"                     254 ms
+  State afterwards: roles [manager], status active - unchanged.
+  Result: PASS (clear messages, nothing changed).
+
+AD-07 Every admin action logged (who, what, record, time)
+  22:00:49 Block Manager Sharma (reason "NFR AD-07 audit test, unblocking now")   -> 200, 564 ms
+  22:00:50 Unblock (reason "NFR AD-07 audit test complete")                        -> 200, 855 ms
+  User history (GET /api/admin/users/{id} and the Manage panel, t21-admin-audit-history.jpg):
+    status_changed blocked -> active  | reason "NFR AD-07 audit test complete"      | Admin admin@test.com | 16:30:49 UTC
+    status_changed active -> blocked  | reason "NFR AD-07 audit test, unblocking now"| Admin admin@test.com | 16:30:49 UTC
+    manager_approved inactive -> active | Admin | 15:39:46 UTC (earlier, real approval)
+  The refused attempts in AD-09 changed nothing and are not logged.
+  Result: PASS for user role/status actions. Manager actions (shows, prices) are not logged: TH-10 Not met.
+  Account restored: Manager Sharma active, role manager. Blocking signs the account out everywhere.
+
+AD-10 Records and dispute histories preserved (+ CC-3 admin view)
+  Admin opened the T25 ticket SR-20261203-034581: customer, email, category, linked booking TF-20261203-1B7263,
+  opened time and priority on one screen. Replied "Test complete, closing." with status Resolved
+  (POST .../reply 457 ms). Thread shows all 3 messages in order (2 customer, 1 admin) with times
+  (t21-admin-support-resolved.jpg). Result: PASS.
+
+Seen on the way: admin dashboard and users list show dates as 03/12/2026 (numeric, day/month order is unclear);
+fixed in the pending UI batch 2 (one date format).

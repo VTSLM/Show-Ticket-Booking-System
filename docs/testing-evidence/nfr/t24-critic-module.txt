@@ -1,0 +1,58 @@
+T24 - Critic module (read-only checks) - CR-01, CR-07, CR-11, CR-12, CR-16, CR-17, CR-19
+Run: Thu 03 Dec 2026, 21:22-21:25 IST, live site and public API, in Hari's Chrome, as a guest
+Not done here (need a critic login, which not available): CR-02 publish time, CR-04 editor screenshot,
+CR-06 click count, CR-11 live attempt by critic B on critic A's review.
+
+CR-01 Critic review page loads within 2 s
+  Page: /events/<Interstellar>/reviews (12 published reviews), 3 full page loads, browser Performance API
+  Run  LCP       Last API done   Notes
+  1    3,704 ms  3,648 ms        first (cold) load: AI review summary call took 2,470 ms
+  2    1,116 ms  1,411 ms
+  3      816 ms  1,136 ms
+  Result: PASS on repeat visits (0.8-1.1 s), FAIL on the first cold load (3.7 s) because the AI summary is
+  generated on first request. Earlier Lighthouse (T2): reviews page 3.3 s on a throttled phone.
+  Overall: PARTIAL.
+  Side finding: every page load sends one POST /api/reviews/{id}/view per review on screen (12 calls here),
+  also from guests and on every reload, so view counts rise on each refresh.
+
+CR-17 Aggregate critic score recalculates correctly
+  Compared each event's critic ratings (from /api/reviews/events/{id}) with the two places that show the score.
+  Event              Critic ratings   True average   Top-rated list   Event reviews page
+  Interstellar       9.5, 9           9.25           9.3              9.2   <- differ
+  Avengers: Endgame  9, 8.5           8.75           8.8              8.8
+  Dune: Part Two     9, 8.5           8.75           8.8              8.8
+  Monsoon Ragas Live 9, 8.5           8.75           8.8              8.8
+  Oppenheimer        9, 8.5           8.75           8.8              8.8
+  RRR                9, 8.5           8.75           8.8              8.8
+  Counts match everywhere (2 critic reviews each). Averages are correct, but the same event shows 9.3 in
+  one place and 9.2 in another. Cause: the top-rated list rounds in Postgres (ROUND, halves go up:
+  backend/routers/reviews.py line 764), the event page rounds in Python (round(), halves go to the even
+  digit: line 216). Screenshot t24-reviews-page-interstellar.jpg shows 9.2.
+  Result: PARTIAL (defect: inconsistent rounding; fix: use one rounding function).
+
+CR-16 Edit history never lost
+  RRR review 160a0c76 ("Pure cinematic exuberance") is at version 2; GET /api/reviews/{id}/versions returns
+  1 entry (version 2, 3 Dec 13:46 UTC). Version 1 is not listed. Reviews created through the app store
+  version 1 on creation (reviews.py line 1172), so the missing row is most likely because this review was
+  added by the demo seed script directly into the database. Every edit through the app adds a version row.
+  Result: PASS for reviews made in the app; note the seeded review lacks its first version.
+
+CR-11 Only the original critic (or admin) can edit or delete
+  Code: PATCH and DELETE /api/reviews/{id} check review.user_id == current user or admin before any change,
+  and return 403 "Not authorized to edit this review (NFR-11)" (reviews.py line 1247). Live attempt not run
+  (needs a second critic login). Result: met in design.
+
+CR-12 2FA for verified critics
+  Code: email OTP 2FA (profile page "Critic Email OTP 2FA"); creating, editing and list endpoints call
+  require_critic_2fa_verified (reviews.py lines 960, 1134, 1370). Result: met in design (not run live).
+
+CR-07 Live word count and reading time
+  Code: the review form counts words and shows "~N min read" (app/events/[eventId]/reviews/page.tsx,
+  countWords and formatReadingTime, 200 words per minute). Result: met in design (not run live).
+
+CR-19 Spoilers hidden visually but available to screen readers
+  None of the 6 events checked has a spoiler review, so it could not be seen live. Code: a spoiler review
+  shows a button "Contains spoilers - click to reveal"; the hidden text is removed from the page until
+  clicked, and "Hide spoilers" is a switch with aria-checked and aria-label. Screen readers hear the
+  warning and can open it, but cannot read the text before revealing it.
+  Result: PARTIAL (accessible warning and toggle; the text itself is not available while hidden).

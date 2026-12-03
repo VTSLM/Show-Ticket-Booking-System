@@ -1,0 +1,23 @@
+T9 - HTTPS and security headers
+Thu Dec  3 05:18:54 IST 2026
+
+1) HTTP -> HTTPS redirect
+   http://show-ticket-booking-system.vercel.app/  ->  308  https://show-ticket-booking-system.vercel.app/
+   http://<api>/health                           ->  301  https://ticketflow-backend.wittycliff-c9bcd275.uaenorth.azurecontainerapps.io/health
+
+2) Frontend security headers (https://show-ticket-booking-system.vercel.app/)
+   content-security-policy: frame-ancestors 'none'
+   permissions-policy: camera=(self), microphone=(), geolocation=(self), payment=(self)
+   referrer-policy: strict-origin-when-cross-origin
+   server: Vercel
+   strict-transport-security: max-age=63072000; includeSubDomains; preload
+   x-content-type-options: nosniff
+   x-frame-options: DENY
+
+3) API response headers (https://ticketflow-backend.wittycliff-c9bcd275.uaenorth.azurecontainerapps.io/health)
+   content-type: application/json
+   server: uvicorn
+
+4) TLS certificate of the API
+   issuer= /C=US/O=Microsoft Corporation/CN=Microsoft TLS G2 RSA CA OCSP 04
+   notAfter=Feb 28 02:51:07 2027 GMT

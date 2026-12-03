@@ -1,0 +1,8 @@
+Tester: Hari Sharma
+Thu Dec  3 03:32:47 IST 2026
+Mac: MacBookAir10,1  macOS 26.5.2
+Chrome: Google Chrome 158.0.8127.89 
+Node: v25.9.0
+Frontend: https://show-ticket-booking-system.vercel.app
+API: https://ticketflow-backend.wittycliff-c9bcd275.uaenorth.azurecontainerapps.io
+API health: {"status":"healthy"}

@@ -1,0 +1,28 @@
+T2b - Page load timings measured by Chrome itself (real network, real device; not throttled)
+Covers: G-1 (home under 2 s), CO-1 (2-3 s), CR-01 (critic review page under 2 s)
+Run: Thu 03 Dec 2026, 03:14-03:20 IST, live site, logged out, Hari's Chrome (Mac, Wi-Fi ~4 Mbit/s, RTT ~150 ms)
+Method: Chrome's Performance API after each page load: First Contentful Paint (FCP), Largest Contentful Paint (LCP),
+Cumulative Layout Shift (CLS), and the API calls each page made. Single cold load per page.
+Lighthouse (T2) is the main, throttled-mobile measurement; this is the real-desktop cross-check.
+
+Page                       FCP      LCP      CLS     API calls made by the page
+Home /                     160 ms   516 ms   -       recommendations, notifications
+Browse /browse             132 ms   168 ms*  0.012   /api/browse/shows 782 ms
+Event page (Avengers)      340 ms   1756 ms  0       /api/browse/events/{id} 1002 ms (LCP = blurred backdrop image)
+Seat map (cinema)          328 ms   624 ms   0       /api/browse/shows/{id} 546 ms, /api/seats/{id}/map 574 ms AND again 504 ms
+Seat map (concert)         568 ms   592 ms   0       /api/browse/shows/{id} 631 ms, /api/seats/{id}/map 1004 ms AND again 773 ms
+Reviews page               372 ms   372 ms   0.017   ai-summary 282 ms, reviews 395 ms
+Login                      584 ms   632 ms   0       -
+
+* On Browse the largest element is drawn before the show cards arrive; the cards appear after the 782 ms API call (about 0.9 s).
+
+Results
+- Home under 2 s (G-1): PASS on desktop (LCP 0.52 s).
+- All pages under 2-3 s (CO-1): PASS on desktop; slowest is the event page at 1.76 s.
+- Critic review page under 2 s (CR-01): PASS (0.37 s).
+- Finding (D1, still present): the seat map requests its seat data twice on every load.
+- Finding (D2, still present): the event page's main visual is the blurred backdrop, which waits for the 1 s event API call.
+
+Screenshots (repeat loads at 03:21 IST):
+  t2b-seatmap-double-fetch.jpg  seat map, LCP 620 ms; /api/seats/{id}/map requested twice (572 ms and 461 ms)
+  t2b-event-page-lcp.jpg        event page, LCP 1088 ms; LCP element is the blurred backdrop

@@ -1,0 +1,128 @@
+TicketFlow backend unit tests and coverage - main @ 0b240d2, run 03 Dec 2026 03:2x IST (Python 3.12, pytest, database mocked)
+App code only (tests excluded): 9,097 statements, 71% covered. 971 passed, 1 skipped.
+
+./backend/.venv/lib/python3.12/site-packages/pytest_asyncio/plugin.py:306: PytestDeprecationWarning: The configuration option "asyncio_default_fixture_loop_scope" is unset.
+The event loop scope for asynchronous fixtures will default to the fixture scope. Future versions of pytest-asyncio will default the loop scope for asynchronous fixtures to "function" scope. Set the default fixture loop scope explicitly in order to avoid unexpected behavior in the future. Valid fixture loop scopes are: "function", "class", "module", "package", "session". Set it to "fixture-scope" to keep the current behavior.
+
+  warnings.warn(PytestDeprecationWarning(_DEFAULT_FIXTURE_LOOP_SCOPE_UNSET))
+........................................................................ [  7%]
+........................................................................ [ 14%]
+........................................................................ [ 22%]
+........................................................................ [ 29%]
+........................................................................ [ 37%]
+........................................................................ [ 44%]
+........................................................................ [ 51%]
+........................................................................ [ 59%]
+............................s........................................... [ 66%]
+........................................................................ [ 74%]
+........................................................................ [ 81%]
+........................................................................ [ 88%]
+........................................................................ [ 96%]
+....................................                                     [100%]
+=============================== warnings summary ===============================
+.venv/lib/python3.12/site-packages/reportlab/lib/rl_safe_eval.py:12
+  ./backend/.venv/lib/python3.12/site-packages/reportlab/lib/rl_safe_eval.py:12: DeprecationWarning: ast.NameConstant is deprecated and will be removed in Python 3.14; use ast.Constant instead
+    haveNameConstant = hasattr(ast,'NameConstant')
+
+.venv/lib/python3.12/site-packages/razorpay/client.py:4
+  ./backend/.venv/lib/python3.12/site-packages/razorpay/client.py:4: UserWarning: pkg_resources is deprecated as an API. See https://setuptools.pypa.io/en/latest/pkg_resources.html. The pkg_resources package is slated for removal as early as 2025-11-30. Refrain from using this package or pin to Setuptools<81.
+    import pkg_resources
+
+-- Docs: https://docs.pytest.org/en/stable/how-to/capture-warnings.html
+================================ tests coverage ================================
+_______________ coverage: platform linux, python 3.12.3-final-0 ________________
+
+Name                                            Stmts   Miss  Cover
+-------------------------------------------------------------------
+chat_eval/__init__.py                               0      0   100%
+chat_eval/run_eval.py                             157    114    27%
+config.py                                          52      0   100%
+database.py                                        36      7    81%
+dependencies.py                                    42      0   100%
+error_handling.py                                  23      3    87%
+firebase_admin_setup.py                            49     19    61%
+fixtures/__init__.py                                0      0   100%
+fixtures/organizer_fixtures.py                     15      0   100%
+main.py                                           133     57    57%
+models/__init__.py                                  0      0   100%
+models/verification.py                            165      1    99%
+path_ids.py                                        13      0   100%
+rate_limit.py                                     116      3    97%
+routers/__init__.py                                 0      0   100%
+routers/admin_users.py                             33      3    91%
+routers/auth.py                                   139     40    71%
+routers/bookings.py                               139     24    83%
+routers/browse.py                                 199     42    79%
+routers/cancellations.py                          273     65    76%
+routers/chat.py                                   127     33    74%
+routers/manager.py                                349     52    85%
+routers/manager_analytics.py                       49      0   100%
+routers/notifications.py                           29      6    79%
+routers/organizer_admin.py                        239    137    43%
+routers/organizer_verification.py                 170     34    80%
+routers/payment_admin.py                           59     29    51%
+routers/payments.py                               178     39    78%
+routers/profile.py                                156     70    55%
+routers/recommendations.py                         51      8    84%
+routers/reviews.py                                670    387    42%
+routers/seats.py                                  189     37    80%
+routers/support.py                                110      4    96%
+routers/support_admin.py                           67      0   100%
+routers/ticket_transfers.py                       132     49    63%
+routers/tickets.py                                161     68    58%
+routers/venue_verification.py                     163    104    36%
+routers/verification_admin.py                      50     50     0%
+routers/verification_documents.py                  47     31    34%
+routers/wishlist.py                                32     18    44%
+schemas/__init__.py                                 0      0   100%
+schemas/reviews.py                                209      7    97%
+services/__init__.py                                0      0   100%
+services/admin_users.py                            89      2    98%
+services/ai_review_summary_service.py              48      0   100%
+services/avatar_storage.py                         74     55    26%
+services/bank_verification.py                      19      0   100%
+services/booking_history_pdf.py                   107     11    90%
+services/booking_payments.py                       82     45    45%
+services/cancellation_notification_service.py      61     51    16%
+services/cancellation_policy_service.py            43      4    91%
+services/chatbot.py                               495    147    70%
+services/chatbot_tools.py                         221     81    63%
+services/document_vault.py                        105      9    91%
+services/duplicate_detection.py                    41      3    93%
+services/dynamic_pricing.py                        63     33    48%
+services/email_service.py                          31     22    29%
+services/event_images.py                           59     20    66%
+services/free_checkout.py                          24      0   100%
+services/geo_service.py                            46      0   100%
+services/identity_validators.py                   116      6    95%
+services/manager_analytics.py                     193     64    67%
+services/otp_email_service.py                      77     20    74%
+services/payment_audit.py                         154     18    88%
+services/payment_availability.py                   51      4    92%
+services/payment_gateway.py                        31     19    39%
+services/payment_recovery.py                      156     92    41%
+services/payment_retry.py                          45      2    96%
+services/qr_service.py                             13      1    92%
+services/recommendations.py                       300     24    92%
+services/reconciliation.py                        138      4    97%
+services/refund_service.py                         61      9    85%
+services/refund_status.py                          30      1    97%
+services/risk_assessment.py                        40     10    75%
+services/session_service.py                        75     17    77%
+services/settlements.py                            97      5    95%
+services/supabase_storage.py                       67     53    21%
+services/support_email_service.py                  38     28    26%
+services/terms_service.py                          26      8    69%
+services/ticket_service.py                         63      6    90%
+services/ticket_transfer.py                       369     51    86%
+services/transfer_demo_payments.py                101     49    51%
+services/transfer_email_service.py                 77     29    62%
+services/transfer_notifier.py                     116     26    78%
+services/transfer_reimbursement.py                 52     15    71%
+services/trust_tier_service.py                     62     22    65%
+services/venue_review.py                            9      9     0%
+services/verification.py                           52     52     0%
+services/verification_security.py                  59      6    90%
+-------------------------------------------------------------------
+TOTAL                                           15561   2766    82%
+971 passed, 1 skipped, 2 warnings in 16.72s

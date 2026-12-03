@@ -1,0 +1,35 @@
+Source: t12-requests.csv, 1290 requests
+Users  Request                                  n   err%    avg    p50    p90    p95    max  req/s
+    5  01 Browse all shows                     25    0.0   1283    793   2609   2982   3159   0.22
+    5  02 City list                            25    0.0    126    123    165    167    328   0.22
+    5  03 Search 'dune'                        25    0.0   1092    687   2649   2700   2975   0.23
+    5  04 Event page data (Dune)               24    0.0    460    346    716    872   2046   0.22
+    5  05 Seat map cinema (Dune)               23    0.0    389    343    599    661    772   0.22
+    5  06 Seat map arena (Indie Express)       23    0.0    475    323   1338   1340   1767   0.22
+    5  07 Reviews (Interstellar)               22    0.0    295    253    431    473    480   0.22
+    5  08 Top rated by critics                 22    0.0    166    116    216    525    677   0.22
+    5  09 Health                               21    0.0     73     74     86    100    110   0.23
+    5  10 Browse page HTML (Vercel)            21    0.0    166    102    346    491    710   0.23
+    5  ALL REQUESTS                           231    0.0    470    311    944   1958   3159   1.95
+   10  01 Browse all shows                     43    0.0   1906    783   6170   6236   7643   0.39
+   10  02 City list                            43    0.0    258    126    220    370   3266   0.39
+   10  03 Search 'dune'                        42    0.0    938    808   1361   2144   2375   0.39
+   10  04 Event page data (Dune)               42    0.0    476    424    722    858   1564   0.37
+   10  05 Seat map cinema (Dune)               43    0.0    674    366    664   2551   5229   0.40
+   10  06 Seat map arena (Indie Express)       43    0.0    464    337    916   1079   2715   0.39
+   10  07 Reviews (Interstellar)               42    0.0    416    256    400    627   5333   0.38
+   10  08 Top rated by critics                 42    0.0    308    119    326   1084   3676   0.38
+   10  09 Health                               41    0.0    250     87    794   1216   2250   0.35
+   10  10 Browse page HTML (Vercel)            38    0.0    260    120    510   1835   2161   0.34
+   10  ALL REQUESTS                           419    0.0    601    314   1073   2265   7643   3.51
+   25  01 Browse all shows                     66    0.0   2597   1778   5720   6696   7171   0.57
+   25  02 City list                            65    0.0    960    293   3100   3724   4412   0.58
+   25  03 Search 'dune'                        64    0.0   2100   1689   4558   4748   5737   0.57
+   25  04 Event page data (Dune)               64    0.0   1083    568   2720   2796   5162   0.60
+   25  05 Seat map cinema (Dune)               64    0.0    697    380   1949   2303   4770   0.60
+   25  06 Seat map arena (Indie Express)       64    0.0    515    376    844   1315   3468   0.62
+   25  07 Reviews (Interstellar)               66    0.0    410    262    539    716   5109   0.55
+   25  08 Top rated by critics                 65    0.0    325    118    265    405   6818   0.59
+   25  09 Health                               67    0.0    117     80    178    215    993   0.57
+   25  10 Browse page HTML (Vercel)            55    0.0    256    108    313   1540   3601   0.47
+   25  ALL REQUESTS                           640    0.0    914    340   2665   4183   7171   5.33
