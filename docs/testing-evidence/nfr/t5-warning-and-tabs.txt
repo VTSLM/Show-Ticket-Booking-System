@@ -1,0 +1,16 @@
+T5 addendum - session timeout warning and multi-tab logout (RU-8)
+Checked: Thu 03 Dec 2026, 21:27 IST, code on main + live behaviour seen during testing
+
+Policy from the live API (t5-session-policy.txt): customer 1800 s, manager 1200 s, admin 900 s, warning 120 s.
+Warning: frontend/contexts/AuthContext.tsx opens SessionTimeoutModal 120 s before expiry
+  (role="dialog", "Stay logged in" / "Log out now" buttons, countdown). Activity = keys, clicks, touch, scroll,
+  counted at most once every 10 s.
+Multi-tab: a logout in one tab is sent to every other tab (BroadcastChannel "LOGOUT", plus a storage-event
+  fallback), so all tabs end the session together. Seen live today:
+  - 20:3x: during T20 the page went to /auth/login?reason=inactivity behind an open Razorpay window
+  - 21:22: a second tab logged in as Manager Sharma was signed out at the same time as the idle tab.
+Result: RU-8 PASS (expiry, warning in design, all tabs signed out).
+Defect found: clicks and typing inside the Razorpay payment window do not count as activity (it is a
+  separate site in an iframe), so a customer who takes long in Razorpay (e.g. waiting for a bank OTP) can
+  be logged out behind the payment window. The payment still completes on the server, but the user lands
+  on the login page. Suggested fix: pause the idle timer while checkout is open.

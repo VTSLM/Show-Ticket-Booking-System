@@ -1,0 +1,16 @@
+T17 retest after PR #268 (merged 3 Dec 2026) - issue #267, page position when opening an event
+Run: Thu 03 Dec 2026, 21:44:58 IST, live site, desktop Chrome 1512x999 window, in Hari's Chrome
+Before the fix (19:3x today): /browse scrollY 2718 -> event page opened at scrollY 438 = its bottom.
+After the fix: /browse scrollY 2718 (page 3,717 px) -> clicked the last event card
+  (/events/95fe07b5-955d-5f89-af78-97ce1e1bbd21) -> event page opened at scrollY 0 (top), page 1,437 px.
+Screenshot: t17-retest-267-event-top.jpg (title, poster and Book Tickets visible without scrolling).
+Result: FIXED on live.
+
+Retest of issue #266 (seat map zoom), same PR, 21:49:57 IST
+Show: Indie Express, Hyderabad Arena - Main Stage, 5 Dec 6:30 pm (concert arena layout), desktop Chrome
+- Map opened already fitted: 57% (before the fix the auto-fit never ran and arenas opened at 100%, cut off)
+- Zoom Out pressed 30 times -> stops at 10%; Zoom In pressed 40 times -> stops at 300% (one range for all controls)
+- Mouse wheel over the map zooms it (57% -> 31% in t17-retest-266-seatmap.jpg) instead of scrolling the page
+- Map has touch-action: none, so pinch on phones zooms the map, not the page
+- Chat button is not shown on the seat selection page
+Result: FIXED on live (desktop). Pinch on a real phone not retested.

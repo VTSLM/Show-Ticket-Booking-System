@@ -1,0 +1,22 @@
+T14 - Uptime monitoring (TH-6, CO-3, SM-3, AD-08, CC-5, PG-7, CR-08)
+Tool: UptimeRobot (free plan, Hari's account), checks every 5 minutes from Europe.
+Recorded: Thu 03 Dec 2026, 21:54-22:11 IST.
+
+Website  https://show-ticket-booking-system.vercel.app  (HTTP(s) monitor, t14-uptime-frontend.png)
+  Up continuously for 4 days 5 h 33 min at 21:54; last 24 h 100%, last 7 days 100%, 0 incidents, 0 min down.
+  Response time last hour: average 137 ms (136-138 ms).
+  "Last 30 days 100%" only covers the time since the monitor was created (about 4 days).
+
+Backend  https://ticketflow-backend.wittycliff-c9bcd275.uaenorth.azurecontainerapps.io/health
+  1) HTTP(s) monitor created 21:56 showed DOWN (t14-uptime-backend-head-405.png). The backend was working:
+     at 22:04 GET /health -> 200 {"status":"healthy"}, but HEAD /health -> 405 Method Not Allowed.
+     UptimeRobot's default HTTP check sends HEAD, and backend/main.py only accepts GET on /health.
+     Finding: standard uptime tools cannot monitor the backend's health URL as it is; fix is to accept
+     HEAD on /health (one line). The false monitor was paused, not deleted.
+  2) Keyword monitor (GET, page must contain "healthy") created about 22:06 (t14-uptime-backend.png):
+     Up, 100% since creation, 0 incidents, response time 313 ms.
+
+Result: website 100% over about 4 days of monitoring (PASS for the period measured). Backend monitored
+from 22:06 only, 100% so far. The 99.5-99.9% targets are monthly; a few days of data cannot prove them,
+so this is reported as "monitoring in place, no downtime observed", plus Vercel's and Azure's published SLAs.
+Take a final screenshot of both monitors before submitting.

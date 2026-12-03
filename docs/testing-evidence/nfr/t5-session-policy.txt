@@ -1,0 +1,2 @@
+Thu Dec  3 14:35:05 IST 2026
+{"customer_timeout_seconds":1800,"manager_timeout_seconds":1200,"admin_timeout_seconds":900,"warning_lead_seconds":120}

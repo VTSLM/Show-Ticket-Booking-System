@@ -1,0 +1,24 @@
+Source: t12b-requests.csv, 1945 requests
+Users  Request                                  n   err%    avg    p50    p90    p95    max  req/s
+   50  01 Browse all shows                    100    0.0  10532  10233  19328  21448  22773   1.22
+   50  02 City list                           100    0.0   8606   9022  14744  17324  18669   1.31
+   50  03 Search 'dune'                       100    0.0   9079   8882  14896  15934  16598   1.23
+   50  04 Event page data (Dune)              100    0.0   9841  10008  14715  15708  16697   1.31
+   50  05 Seat map cinema (Dune)              100    0.0   2032   1291   4440   5338   7140   1.41
+   50  06 Seat map arena (Indie Express)       99    0.0   1070    582   2612   3231   3924   1.40
+   50  07 Reviews (Interstellar)               96    0.0    360    261    568   1095   1731   1.40
+   50  08 Top rated by critics                 79    0.0    139    116    192    266    491   1.18
+   50  09 Health                               66    0.0     88     77    136    160    215   1.03
+   50  10 Browse page HTML (Vercel)            53    0.0    272    274    440    479    602   0.85
+   50  ALL REQUESTS                           893    0.0   4682   1838  13745  15171  22773   7.51
+  100  01 Browse all shows                    159    0.0  12884  13338  20950  21725  22449   1.35
+  100  02 City list                           109    0.0   9902   8563  18467  18867  19435   1.13
+  100  03 Search 'dune'                       100    0.0  10028   6186  21493  22422  23422   1.54
+  100  04 Event page data (Dune)              100    0.0  11975  11364  21242  21816  22131   1.56
+  100  05 Seat map cinema (Dune)               92    0.0   5613   4387   9222  19011  19278   1.76
+  100  06 Seat map arena (Indie Express)       85    0.0   4435   4647   5843   6368   7528   0.91
+  100  07 Reviews (Interstellar)               88    0.0   7242   5801  19007  19100  21090   0.77
+  100  08 Top rated by critics                 95    0.0   7644   5027  20722  20909  21141   0.90
+  100  09 Health                              106    0.0    193    105    283    663   2199   0.90
+  100  10 Browse page HTML (Vercel)           118    0.0  10806    321  65885  68932  70250   0.99
+  100  ALL REQUESTS                          1052    0.0   8442   5433  19485  21242  70250   8.80

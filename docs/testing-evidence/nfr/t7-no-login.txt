@@ -1,0 +1,25 @@
+T7 - Protected API endpoints without a valid login
+Thu Dec  3 05:09:52 IST 2026
+API: https://ticketflow-backend.wittycliff-c9bcd275.uaenorth.azurecontainerapps.io
+
+METHOD  ENDPOINT                                           STATUS  RESPONSE
+GET     /api/bookings                                      401     {"detail":"Not authenticated"} 
+GET     /api/profile                                       401     {"detail":"Not authenticated"} 
+GET     /api/wishlist                                      401     {"detail":"Not authenticated"} 
+GET     /api/notifications                                 401     {"detail":"Not authenticated"} 
+GET     /api/recommendations/preferences                   401     {"detail":"Not authenticated"} 
+GET     /api/support/requests                              401     {"detail":"Not authenticated"} 
+GET     /api/tickets/bookings/00000000-0000-4000-8000-000000000000/pdf 401     {"detail":"Not authenticated"} 
+GET     /api/manager/events                                401     {"detail":"Not authenticated"} 
+GET     /api/manager/shows                                 401     {"detail":"Not authenticated"} 
+GET     /api/manager/venues                                401     {"detail":"Not authenticated"} 
+GET     /api/manager/coupons                               401     {"detail":"Not authenticated"} 
+GET     /api/manager/insights                              401     {"detail":"Not authenticated"} 
+GET     /api/admin/users                                   401     {"detail":"Not authenticated"} 
+GET     /api/admin/organizers                              401     {"detail":"Not authenticated"} 
+GET     /api/admin/support/requests                        401     {"detail":"Not authenticated"} 
+GET     /api/admin/payments/audit                          401     {"detail":"Not authenticated"} 
+GET     /api/admin/payments/reconciliation                 401     {"detail":"Not authenticated"} 
+POST    /api/manager/events                                401     {"detail":"Not authenticated"} 
+DELETE  /api/manager/shows/{id}                            401     {"detail":"Not authenticated"} 
+GET     /api/admin/users (forged token)                    401     {"detail":"Invalid or expired token"} 

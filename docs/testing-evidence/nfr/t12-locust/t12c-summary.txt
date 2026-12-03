@@ -1,0 +1,5 @@
+Source: t12c-requests.csv, 215 requests
+Users  Request                                  n   err%    avg    p50    p90    p95    max  req/s
+  200  01 Browse all shows                    200   63.0  27013  30197  34028  34088  34102   6.66
+  200  02 City list                            15  100.0  30009  30008  30013  30035  30035   3.75
+  200  ALL REQUESTS                           215   65.6  27222  30193  34005  34088  34102   5.96

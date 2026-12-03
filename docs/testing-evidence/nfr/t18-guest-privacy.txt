@@ -1,0 +1,24 @@
+T18 - Guest privacy (G-3: no personally identifiable information stored for guest sessions)
+Run: Thu 03 Dec 2026, 03:08 IST, logged out (guest), live site, Hari's Chrome
+Screenshot: t18-guest-home.jpg (home page as a guest: Login button, no account)
+
+1. What the browser keeps for a guest (read from the page with JavaScript)
+   Firebase auth entry (firebaseLocalStorageDb):  none  -> no signed-in user, no token
+   localStorage:
+     ticketflow_location         {"label":"Ahmedabad","source":"city", lat/lng of the city centre}  - chosen city, not the user's GPS position
+     ticketflow_recent_searches  ["christopher nolan"]  - the guest's own search history, kept only in this browser
+     ticketflow_recently_viewed  [event ids, titles, poster URLs]  - kept only in this browser
+     rzp_device_id, rzp_stored_checkout_id  - set by Razorpay's checkout script from an earlier (logged-in) payment in this browser
+   None of these contain a name, email, phone number or other personal data.
+
+2. What the server stores for a guest (checked in the code, main @ 0b240d2)
+   - The backend sets no cookies (no set_cookie / Set-Cookie anywhere in backend/).
+   - Event-page views are recorded only for logged-in users (frontend/app/events/[eventId]/page.tsx calls
+     recommendationsApi.recordView only when a user is logged in).
+   - Review views from guests only increase an anonymous counter (backend/routers/reviews.py, record_review_view:
+     UPDATE reviews ... view_count), with no user or IP stored.
+   - Guest API calls carry no Authorization header, so requests are not linked to any person.
+
+Result: PASS. Guest preferences (city, recent searches, recently viewed) stay in the guest's own browser;
+the platform stores no personal data for guest sessions.
+Note: the Razorpay keys come from Razorpay's script after a payment and are outside TicketFlow's control.

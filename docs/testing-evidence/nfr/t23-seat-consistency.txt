@@ -1,0 +1,24 @@
+T23 (partial) - Consistency between shows, seats and bookings (TH-3)
+Run: Thu 03 Dec 2026, 21:48-21:50 IST, live public API, in Hari's Chrome
+The full T23 (book a seat, then see the manager's analytics update within 5 s: SM-1, TH-9) was NOT run:
+it needs a paid booking on a show owned by a manager account we can log in to.
+
+Check: the free-seat count must be the same in all three places a customer sees it:
+  Browse card (per event, all shows added up) = sum of the shows on the event page = each show's seat map.
+Events picked: the three that have real bookings.
+
+Event                     Browse        Event page (sum of shows)   Shows
+Zindagi Na Milegi Dobara  13639/13640   13639/13640                 102
+Dune: Part Two            16343/16348   16343/16348                 111
+Spider-Man: No Way Home   14708/14712   14708/14712                 106
+(free / total seats; all three: Browse = event page)
+
+Every show that has bookings, checked against its seat map:
+Show      Start (UTC)        Venue                        Event page   Seat map               Match
+51750e61  4 Dec 14:15        Reelhouse SG Highway         139/140      139 available, 1 booked  yes
+12d30bee  4 Dec 07:30        Marquee Multiplex Sargasan   138/140      138 available, 2 booked  yes
+8482487a  4 Dec 17:15        Reelhouse SG Highway         213/216      213 available, 3 booked  yes
+73ddcc2b  4 Dec 14:30        Marquee Multiplex Sargasan   156/160      156 available, 4 booked  yes
+
+Result: TH-3 PASS for seat counts (Browse, event page and seat map agree on every show checked).
+Revenue and analytics consistency (TH-9, SM-1): NOT RUN.

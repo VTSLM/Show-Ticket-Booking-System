@@ -1,0 +1,31 @@
+T11 - Accessibility check with axe-core (automated WCAG 2.0/2.1 A and AA rules) + keyboard check
+Covers: CO-9 (readable and usable for all), CR-18 (WCAG 2.1 AA for reviews), CR-19 (spoilers and screen readers)
+Run: Thu 03 Dec 2026, 03:14-03:20 IST, live site, logged out, Hari's Chrome
+Tool: axe-core 4.10.2 run inside each page, rule tags wcag2a, wcag2aa, wcag21a, wcag21aa
+
+Page                          Rules passed   Violations
+Home  /                       23             color-contrast (serious) x3
+Browse /browse                26             color-contrast (serious) x23
+Event page (Avengers)         22             color-contrast (serious) x5
+Seat map (cinema)             21             color-contrast (serious) x2
+Seat map (concert)            21             color-contrast (serious) x2
+Reviews page                  23             color-contrast (serious) x4
+Login /auth/login             25             color-contrast (serious) x2
+
+Only one kind of violation was found, on every page: white text on the primary blue buttons
+(#ffffff on #287cff) has a contrast ratio of 3.87:1; WCAG AA needs 4.5:1 for normal-size text.
+Affected: the Login button in the navbar, "Browse Shows Near ..." and other primary buttons,
+the "Ask TicketFlow" chat button. Fix: a darker button blue such as #2463EB (5.2:1).
+No other WCAG A/AA rule failed (labels, alt text, headings, ARIA, landmarks, link names, etc.).
+
+Keyboard check (login page): Tab moves through Email -> Password -> show/hide password ->
+Forgot password -> Log in in a logical order, and the focused button shows a visible
+2 px focus outline (screenshot t11-keyboard-focus-login.jpg).
+
+Spoilers (CR-19): the reviews page has a spoiler toggle with aria-label "Hide spoilers",
+so screen-reader users get the control without spoilers being shown visually.
+
+Result: PARTIAL PASS. No critical issues; one serious, repeated colour-contrast issue (logged as defect D4).
+
+Screenshots: t11-axe-home-contrast.jpg (failing buttons outlined in red on the live home page, 03:20 IST),
+t11-keyboard-focus-login.jpg (keyboard focus on the Log in button).

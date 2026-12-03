@@ -1,0 +1,16 @@
+T13 - Works across browsers and devices (CO-11)
+Recorded: Thu 03 Dec 2026, 22:29 IST. Live site.
+
+Browser / device                 Evidence                                   Result
+Chrome on macOS (laptop)         all other tests today (T2, T3, T17 retest,   Works: browse, event, seat map, payment,
+                                 T20-T25), screenshots in this folder         manager, admin and support pages
+Safari on macOS (laptop)         t13-safari-mac-browse.png                    Works: /browse renders correctly as a guest
+                                                                              (search, language/sort selects, category
+                                                                              chips, date picker, movie cards, chat button)
+Chrome on Android (Hari's phone) t17-phone/ (9 screenshots: home, browse,     Works: full booking flow from browse to
+                                 filters, concerts, seat map, checkout,       booking confirmed, My Bookings and chat
+                                 booking confirmed, bookings, chat)
+
+Result: PASS for the 3 browser/device combinations tested.
+Limits: Safari was checked on the Browse page only; Firefox and iPhone Safari were not tested.
+Small note seen in Safari: the date field shows the browser's own format (03/12/2026), as in Chrome.
