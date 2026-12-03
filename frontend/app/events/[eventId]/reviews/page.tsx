@@ -42,7 +42,9 @@ const watchedLine = (r: Review) => {
   if (!r.watched_at) return null;
   const day = new Date(r.watched_at).toLocaleDateString("en-IN", { day: "numeric", month: "short" });
   const place = [r.watched_venue, r.watched_city].filter(Boolean).join(" ");
-  return place ? `Watched on ${day}, ${place}` : `Watched on ${day}`;
+  // a show that hasn't started yet is booked, not watched
+  const label = new Date(r.watched_at).getTime() > Date.now() ? "Booked for" : "Watched on";
+  return place ? `${label} ${day}, ${place}` : `${label} ${day}`;
 };
 
 const EMPTY_FORM = {

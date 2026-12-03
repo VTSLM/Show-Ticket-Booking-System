@@ -105,14 +105,26 @@ async def _listen_seat_events():
 async def lifespan(app: FastAPI):
     check_production_settings()
     init_firebase()
+
     await get_pool()
+
     cleanup_task = asyncio.create_task(_cleanup_expired_locks())
     listen_task = asyncio.create_task(_listen_seat_events())
-    yield
-    cleanup_task.cancel()
-    listen_task.cancel()
-    await payment_audit.close()
-    await close_pool()
+
+    try:
+        yield
+    finally:
+        cleanup_task.cancel()
+        listen_task.cancel()
+
+        await asyncio.gather(
+            cleanup_task,
+            listen_task,
+            return_exceptions=True
+        )
+
+        await payment_audit.close()
+        await close_pool()
 
 
 app = FastAPI(
