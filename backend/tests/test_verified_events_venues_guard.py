@@ -152,7 +152,8 @@ async def test_create_show_succeeds_when_both_verified():
     show_id = str(uuid.uuid4())
 
     # 1. Guard check: Both APPROVED
-    # 2. Insert show
+    # 2. Screen-clash check (#265): no other show
+    # 3. Insert show
     conn.fetchrow.side_effect = [
         {
             "event_title": "Coldplay Live",
@@ -163,6 +164,7 @@ async def test_create_show_succeeds_when_both_verified():
             "venue_name": "Narendra Modi Stadium",
             "venue_status": "approved"
         },
+        None,
         {
             "id": show_id,
             "event_id": event_id,
@@ -193,14 +195,14 @@ async def test_admin_bypasses_verification_guards():
     event_id = str(uuid.uuid4())
     show_id = str(uuid.uuid4())
 
-    # Admin skips guard check query directly to INSERT
-    conn.fetchrow.return_value = {
+    # Admin skips the guard check: screen-clash check (#265), then INSERT
+    conn.fetchrow.side_effect = [None, {
         "id": show_id,
         "event_id": event_id,
         "screen_id": screen_id,
         "base_price": 100.0,
         "status": "scheduled"
-    }
+    }]
 
     body = ShowCreate(
         event_id=event_id,

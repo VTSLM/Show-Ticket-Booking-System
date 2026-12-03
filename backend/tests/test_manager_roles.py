@@ -32,6 +32,11 @@ def _conn():
         yield
 
     conn.transaction = MagicMock(side_effect=_tx)
+    # The screen-clash lookup (#265) finds no other show; every other query
+    # gets whatever the test set as fetchrow.return_value.
+    conn.fetchrow.side_effect = lambda sql, *a: (
+        None if "make_interval" in sql else conn.fetchrow.return_value
+    )
     return conn
 
 
@@ -119,9 +124,13 @@ async def test_admin_creates_show_without_verification_guards():
     res = await create_show(body=body, user=_user("admin"), conn=conn)
 
     assert res["id"] == show_id
-    # Only the INSERT ran; the organizer/venue guard query was skipped.
-    assert conn.fetchrow.await_count == 1
-    assert "INSERT INTO shows" in conn.fetchrow.await_args.args[0]
+    # The organizer/venue guard query was skipped; only the screen-clash
+    # check (#265) and the INSERT ran.
+    sqls = [c.args[0] for c in conn.fetchrow.await_args_list]
+    assert len(sqls) == 2
+    assert "make_interval" in sqls[0]
+    assert "INSERT INTO shows" in sqls[1]
+    assert not any("organizer_profiles" in q for q in sqls)
 
 
 @pytest.mark.asyncio

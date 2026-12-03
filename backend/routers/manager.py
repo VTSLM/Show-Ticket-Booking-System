@@ -8,6 +8,7 @@ from typing import Optional, List
 import asyncpg
 from database import get_conn
 from dependencies import require_role
+from services import show_schedule
 from services.event_images import MAX_UPLOAD_BYTES as EVENT_IMAGE_MAX_BYTES, EventImageError, process_image, upload_event_image
 
 import json
@@ -584,6 +585,16 @@ async def create_show(
                 detail=f"Cannot schedule show: Venue '{guard_row['venue_name']}' is not verified (status: {guard_row['venue_status'] or 'unverified'}). Complete venue safety verification first."
             )
 
+    # Same screen: no overlap and a cleaning gap between shows (#265)
+    if body.status != "cancelled":
+        await show_schedule.assert_slot_free(
+            conn, body.screen_id,
+            show_schedule.parse_time(body.start_time), show_schedule.parse_time(body.end_time),
+        )
+    else:
+        show_schedule.check_order(show_schedule.parse_time(body.start_time),
+                                  show_schedule.parse_time(body.end_time))
+
     # Validate that the screen has seats configured or admission zones are provided
     seat_count = await conn.fetchval(
         "SELECT COUNT(*) FROM seats WHERE screen_id = $1::uuid",
@@ -727,6 +738,23 @@ async def update_show(
         raise HTTPException(status_code=400, detail="No valid fields to update")
     if "dynamic_pricing" in updates and not isinstance(updates["dynamic_pricing"], bool):
         raise HTTPException(status_code=400, detail="dynamic_pricing must be true or false")
+    if {"start_time", "end_time", "status"} & updates.keys():
+        current = await conn.fetchrow(
+            "SELECT screen_id, start_time, end_time, status FROM shows WHERE id=$1::uuid", show_id
+        )
+        if not current:
+            raise HTTPException(status_code=404, detail="Show not found")
+        start = show_schedule.parse_time(updates.get("start_time", current["start_time"]))
+        end = show_schedule.parse_time(updates.get("end_time", current["end_time"]))
+        if "start_time" in updates:
+            updates["start_time"] = start
+        if "end_time" in updates:
+            updates["end_time"] = end
+        if updates.get("status", current["status"]) != "cancelled":
+            # Moving a show must not make it overlap another show on the screen (#265)
+            await show_schedule.assert_slot_free(conn, str(current["screen_id"]), start, end, show_id)
+        else:
+            show_schedule.check_order(start, end)
     set_clause = ", ".join(f"{k}=${i+2}" for i, k in enumerate(updates))
     vals = list(updates.values())
     row = await conn.fetchrow(
