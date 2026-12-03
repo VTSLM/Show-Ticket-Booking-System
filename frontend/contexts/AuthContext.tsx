@@ -14,12 +14,23 @@ import toast from "react-hot-toast";
 import { auth, onAuthStateChanged, signOut } from "@/lib/firebase";
 import { needsEmailVerification } from "@/lib/emailVerification";
 import {
+  ApiError,
   authApi,
   getActiveSessionId,
   setActiveSessionId,
   onSessionExpired,
 } from "@/lib/api";
 import { SessionTimeoutModal } from "@/components/SessionTimeoutModal";
+
+const AGE_RESTRICTION_DETAIL =
+  "You must be at least 15 years old to register or log in.";
+
+function isAgeRestrictionError(error: unknown): boolean {
+  return (
+    error instanceof ApiError &&
+    error.detail === AGE_RESTRICTION_DETAIL
+  );
+}
 
 interface UserProfile {
   id: string;
@@ -249,10 +260,27 @@ export function AuthProvider({ children }: { children: ReactNode }) {
               localStorage.setItem(LAST_ACTIVITY_KEY, now.toString());
             }
           }
-        } catch {
+        } catch (error) {
           setProfile(null);
           setSession(null);
           setActiveSessionId(null);
+
+          if (isAgeRestrictionError(error)) {
+            if (typeof window !== "undefined") {
+              localStorage.removeItem(LAST_ACTIVITY_KEY);
+            }
+
+            try {
+              await signOut(auth);
+              toast.error(AGE_RESTRICTION_DETAIL, { id: "age-restriction" });
+            } catch {
+              setUser(null);
+              toast.error(
+                `${AGE_RESTRICTION_DETAIL} Please sign out manually.`,
+                { id: "age-restriction" }
+              );
+            }
+          }
         }
       } else {
         setProfile(null);

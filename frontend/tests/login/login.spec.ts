@@ -14,6 +14,11 @@ test.describe('Login page - validation and UI', () => {
     await expect(page.getByRole('button', { name: 'Log in' })).toBeVisible();
     await expect(page.getByRole('button', { name: 'Continue with Google' })).toBeVisible();
     await expect(page.getByRole('link', { name: 'Sign up' })).toHaveAttribute('href', '/auth/register');
+
+    const topRegisterLink = page.getByRole('link', { name: 'Register', exact: true });
+    await expect(topRegisterLink).toBeVisible();
+    await expect(topRegisterLink).toHaveAttribute('href', '/auth/register');
+    await expect(topRegisterLink).toHaveClass(/btn-primary/);
   });
 
   test('LOGIN-UI-02: empty required fields are rejected by browser validation', async ({ page }) => {

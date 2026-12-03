@@ -8,6 +8,7 @@ import {
   auth,
   createUserWithEmailAndPassword,
   signInWithEmailAndPassword,
+  signOut,
 } from "@/lib/firebase";
 import { authApi } from "@/lib/api";
 import { friendlyFirebaseMessage, friendlyErrorMessage } from "@/lib/errorMessages";
@@ -61,6 +62,23 @@ function PasswordVisibilityIcon({ visible }: { visible: boolean }) {
   );
 }
 
+function isUnderMinimumAge(birthdate: string): boolean {
+  const [year, month, day] = birthdate.split("-").map(Number);
+  if (!year || !month || !day) return false;
+
+  const today = new Date();
+  let age = today.getFullYear() - year;
+  const hasHadBirthdayThisYear =
+    today.getMonth() + 1 > month ||
+    (today.getMonth() + 1 === month && today.getDate() >= day);
+
+  if (!hasHadBirthdayThisYear) {
+    age -= 1;
+  }
+
+  return age < 15;
+}
+
 function RegisterForm() {
   const params = useSearchParams();
   const router = useRouter();
@@ -91,6 +109,32 @@ function RegisterForm() {
     setConfirmPasteBlocked(true);
   };
   const passwordsMatch = form.password === form.confirmPassword;
+  const unmetPasswordRequirements = [
+    {
+      message: "at least 8 characters",
+      isMet: form.password.length >= 8,
+    },
+    {
+      message: "an uppercase letter",
+      isMet: /[A-Z]/.test(form.password),
+    },
+    {
+      message: "a lowercase letter",
+      isMet: /[a-z]/.test(form.password),
+    },
+    {
+      message: "a digit (0–9)",
+      isMet: /\d/.test(form.password),
+    },
+    {
+      message: "a symbol",
+      isMet: /[^A-Za-z0-9\s]/.test(form.password),
+    },
+    {
+      message: "no spaces",
+      isMet: !/\s/.test(form.password),
+    },
+  ].filter((requirement) => !requirement.isMet);
 
   const localToday = new Date();
   localToday.setMinutes(
@@ -107,27 +151,29 @@ function RegisterForm() {
   const handleSubmit = async (event: React.FormEvent) => {
     event.preventDefault();
 
-    if (!prefillToken) {
-      const failedRequirements: string[] = [];
+    if (isUnderMinimumAge(form.birthdate)) {
+      if (prefillToken && auth.currentUser) {
+        try {
+          await signOut(auth);
+        } catch (error) {
+          toast.error(
+            friendlyFirebaseMessage(
+              error,
+              "Could not sign out. Please try again."
+            )
+          );
+          return;
+        }
+      }
 
-      if (form.password.length < 8) {
-        failedRequirements.push("at least 8 characters");
-      }
-      if (!/[A-Z]/.test(form.password)) {
-        failedRequirements.push("an uppercase letter");
-      }
-      if (!/[a-z]/.test(form.password)) {
-        failedRequirements.push("a lowercase letter");
-      }
-      if (!/\d/.test(form.password)) {
-        failedRequirements.push("a digit (0–9)");
-      }
-      if (!/[^A-Za-z0-9\s]/.test(form.password)) {
-        failedRequirements.push("a symbol");
-      }
-      if (/\s/.test(form.password)) {
-        failedRequirements.push("no spaces");
-      }
+      toast.error("You must be at least 15 years old to register or log in.");
+      return;
+    }
+
+    if (!prefillToken) {
+      const failedRequirements = unmetPasswordRequirements.map(
+        (requirement) => requirement.message
+      );
 
       if (failedRequirements.length > 0) {
         toast.error(
@@ -410,6 +456,23 @@ function RegisterForm() {
                           : ""}
                     </p>
                   </div>
+
+                  {unmetPasswordRequirements.length > 0 && (
+                    <ul
+                      aria-live="polite"
+                      className="mt-2 flex flex-nowrap gap-x-4 overflow-x-auto text-xs text-red-400 sm:col-span-2"
+                    >
+                      {unmetPasswordRequirements.map((requirement) => (
+                        <li
+                          key={requirement.message}
+                          className="flex shrink-0 items-center gap-1 whitespace-nowrap"
+                        >
+                          <span aria-hidden="true">•</span>
+                          <span>{requirement.message}</span>
+                        </li>
+                      ))}
+                    </ul>
+                  )}
                 </>
               )}
             </div>
