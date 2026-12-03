@@ -8,6 +8,7 @@ import asyncpg
 from database import get_conn
 from dependencies import get_current_user, require_role
 from services.admin_users import write_audit
+from services.age_policy import AGE_RESTRICTION_DETAIL, is_underage
 from firebase_admin_setup import EMAIL_NOT_VERIFIED, is_email_verified, verify_firebase_token
 
 router = APIRouter(prefix="/auth", tags=["auth"])
@@ -42,6 +43,9 @@ async def register(req: RegisterRequest, conn: asyncpg.Connection = Depends(get_
 
     if req.birthdate > date.today():
         raise HTTPException(status_code=400, detail="Birthdate cannot be in the future")
+
+    if is_underage(req.birthdate):
+        raise HTTPException(status_code=403, detail=AGE_RESTRICTION_DETAIL)
 
     # The profile is saved before the email is verified (the user hasn't clicked the link
     # yet); every other endpoint, including login, still requires verification (#208).
@@ -113,6 +117,9 @@ async def verify_token(body: dict, conn: asyncpg.Connection = Depends(get_conn))
 
     user = dict(row)
     user["roles"] = list(user["roles"]) if user["roles"] else []
+
+    if is_underage(user.get("birthdate")):
+        raise HTTPException(status_code=403, detail=AGE_RESTRICTION_DETAIL)
 
     if user["status"] == "inactive":
         raise HTTPException(status_code=403, detail="Account pending admin approval")
