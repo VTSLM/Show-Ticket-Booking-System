@@ -3,6 +3,7 @@
 import Link from "next/link";
 import { useEffect, useState } from "react";
 import EventPoster from "@/components/EventPoster";
+import { CAROUSEL_LIMIT } from "@/components/ShowCarousel";
 import { useAuth } from "@/contexts/AuthContext";
 import { useLocation } from "@/contexts/LocationContext";
 import {
@@ -88,9 +89,21 @@ function Row({
         {subtitle && <p className="text-sm text-slate-400">{subtitle}</p>}
       </div>
       <div className="flex snap-x gap-4 overflow-x-auto pb-3">
-        {events.map((e) => (
+        {events.slice(0, CAROUSEL_LIMIT).map((e) => (
           <EventCard key={e.event_id} event={e} showReason={showReason} />
         ))}
+        {events.length > CAROUSEL_LIMIT && (
+          // #222: the home page shows at most CAROUSEL_LIMIT per row; the rest are on Browse
+          <Link
+            href="/browse"
+            data-testid="row-view-more"
+            className="flex w-40 shrink-0 snap-start flex-col items-center justify-center gap-2 rounded-2xl border border-slate-700 bg-slate-900/60 text-sm font-semibold text-slate-200 transition hover:border-blue-500 hover:text-white"
+          >
+            <span className="text-2xl" aria-hidden>→</span>
+            View more
+            <span className="text-xs font-normal text-slate-400">{events.length - CAROUSEL_LIMIT} more on Browse</span>
+          </Link>
+        )}
       </div>
     </section>
   );
