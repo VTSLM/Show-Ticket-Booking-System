@@ -38,14 +38,14 @@ export default function Home() {
       </div>
 
       {/* Hero */}
-      <section className="bg-[var(--background)] text-white py-20 px-6 text-center flex-1 flex flex-col items-center justify-center">
-        <h1 className="text-5xl font-bold mb-4">
+      <section className="bg-[var(--background)] text-white px-6 py-10 text-center flex flex-col items-center justify-center sm:flex-1 sm:py-20">
+        <h1 className="text-3xl font-bold mb-3 sm:mb-4 sm:text-5xl">
           Book Your <span className="text-[#287cff]">Perfect</span> Show
         </h1>
-        <p className="text-[var(--muted)] text-lg mb-8 max-w-xl">
+        <p className="text-[var(--muted)] text-base mb-6 max-w-xl sm:text-lg sm:mb-8">
           Movies, concerts, theatre — all in one place. Choose your seats, pay instantly, get your e-ticket.
         </p>
-        <div className="flex gap-4 flex-wrap justify-center">
+        <div className="flex w-full flex-col gap-3 sm:w-auto sm:flex-row sm:flex-wrap sm:justify-center sm:gap-4">
           <Link href="/browse" className="btn-primary text-lg py-3 px-8">
             {location ? `Browse Shows Near ${location.label}` : "Browse Shows"}
           </Link>

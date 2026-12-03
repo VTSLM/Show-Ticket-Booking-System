@@ -8,6 +8,7 @@ import AppToaster from "@/components/AppToaster";
 import Navbar from "@/components/Navbar";
 import ChatWidget from "@/components/ChatWidget";
 import ScrollToTop from "@/components/ScrollToTop";
+import Footer from "@/components/Footer";
 
 const inter = Inter({ subsets: ["latin"] });
 
@@ -34,6 +35,7 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
             <ScrollToTop />
             <Navbar />
             <main className="min-h-screen bg-transparent">{children}</main>
+            <Footer />
             <LocationPicker />
             <ChatWidget />
             <AppToaster />
