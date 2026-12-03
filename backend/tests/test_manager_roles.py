@@ -69,14 +69,26 @@ async def test_manager_creates_unverified_venue_with_draft_case():
 
 
 @pytest.mark.asyncio
-async def test_admin_creates_approved_venue_without_case():
+async def test_admin_creates_unverified_venue_with_draft_case():
     conn = _conn()
-    conn.fetchrow.return_value = {"id": str(uuid.uuid4()), "verification_status": "approved"}
+    venue_id = str(uuid.uuid4())
+    conn.fetchrow.return_value = {"id": venue_id, "verification_status": "unverified"}
+    admin = _user("admin")
 
-    await create_venue(body=VenueCreate(name="Admin Arena", city="Surat"), user=_user("admin"), conn=conn)
+    res = await create_venue(
+        body=VenueCreate(name="Admin Arena", city="Surat"),
+        user=admin,
+        conn=conn,
+    )
 
-    assert conn.fetchrow.await_args.args[-1] == "approved"
-    conn.execute.assert_not_awaited()
+    assert res["id"] == venue_id
+    assert conn.fetchrow.await_args.args[-1] == "unverified"
+
+    conn.execute.assert_awaited_once()
+    sql, *params = conn.execute.await_args.args
+    assert "venue_verification_cases" in sql
+    assert "DRAFT" not in sql
+    assert params == [venue_id, admin["id"]]
 
 
 @pytest.mark.asyncio
@@ -221,7 +233,7 @@ async def test_manager_venues_coupons_screens_events_and_shows_full_paths():
         await list_screens(venue_id=vid, user=mgr, conn=conn)
     assert exc_v404.value.status_code == 404
 
-    # create_screen generates 28 rows (hitting 'AA'/'AB' wrapping + exact coordinates + premium_rows)
+    # create_screen generates 28 rows, wraps labels through AA/AB, and leaves positions unset
     conn.fetchrow.side_effect = [{"id": sid, "name": "IMAX", "capacity": 56}]
     scr = await create_screen(
         venue_id=vid,
@@ -232,9 +244,9 @@ async def test_manager_venues_coupons_screens_events_and_shows_full_paths():
     assert scr["id"] == sid
     inserted_seats = conn.executemany.await_args.args[1]
     assert len(inserted_seats) == 56
-    assert inserted_seats[0][1] == "A" and inserted_seats[0][4] == 50.0 and inserted_seats[0][5] == 60.0
-    assert inserted_seats[1][4] == 88.0  # (2-1)*38 + 50
-    assert inserted_seats[-1][1] == "AB" and inserted_seats[-1][3] == "premium" and inserted_seats[-1][5] == float(27 * 42 + 60)
+    assert inserted_seats[0] == (sid, "A", 1, "standard", "Main Seating")
+    assert inserted_seats[1] == (sid, "A", 2, "standard", "Main Seating")
+    assert inserted_seats[-1] == (sid, "AB", 2, "premium", "Main Seating")
 
     # update_seat_tier: row_label, seat_ids, missing -> 400
     assert await update_seat_tier(sid, UpdateSeatTierRequest(seat_type="premium", row_label="A"), admin, conn) == {
