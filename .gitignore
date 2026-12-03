@@ -31,6 +31,10 @@ npm-debug.log*
 frontend/test-results/
 frontend/playwright-report/
 frontend/blob-report/
+.stryker-tmp/
+frontend/.stryker-tmp/
+frontend/reports/
+docs/mutation-testing/
 
 # Terraform
 .terraform/

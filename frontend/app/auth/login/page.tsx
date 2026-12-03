@@ -10,11 +10,22 @@ import {
   signInWithPopup,
   googleProvider,
   sendPasswordResetEmail,
+  signOut,
 } from "@/lib/firebase";
-import { authApi } from "@/lib/api";
+import { ApiError, authApi } from "@/lib/api";
 import { friendlyFirebaseMessage } from "@/lib/errorMessages";
 import { useAuth } from "@/contexts/AuthContext";
 import { needsEmailVerification, sendVerificationEmail, verifyEmailPath } from "@/lib/emailVerification";
+
+const AGE_RESTRICTION_MESSAGE =
+  "You must be at least 15 years old to register or log in.";
+
+function isAgeRestrictionError(error: unknown): boolean {
+  return (
+    error instanceof ApiError &&
+    error.detail === AGE_RESTRICTION_MESSAGE
+  );
+}
 
 function LoginForm() {
   const [email, setEmail] = useState("");
@@ -26,6 +37,20 @@ function LoginForm() {
   const { refreshProfile } = useAuth();
   const redirectTo = searchParams.get("redirect") || "/browse";
   const reason = searchParams.get("reason");
+
+  const signOutUnderageUser = async () => {
+    try {
+      await signOut(auth);
+      toast.error(AGE_RESTRICTION_MESSAGE);
+    } catch (error) {
+      toast.error(
+        `${AGE_RESTRICTION_MESSAGE} ${friendlyFirebaseMessage(
+          error,
+          "Please sign out manually."
+        )}`
+      );
+    }
+  };
 
   const handleLogin = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -54,7 +79,11 @@ function LoginForm() {
       toast.success("Welcome back!");
       router.push(redirectTo);
     } catch (err: any) {
-      toast.error(friendlyFirebaseMessage(err, "Incorrect email or password. Please try again."));
+      if (isAgeRestrictionError(err)) {
+        await signOutUnderageUser();
+      } else {
+        toast.error(friendlyFirebaseMessage(err, "Incorrect email or password. Please try again."));
+      }
     } finally {
       setLoading(false);
     }
@@ -71,7 +100,12 @@ function LoginForm() {
         await authApi.verifyToken(idToken);
         toast.success("Logged in!");
         router.push(redirectTo);
-      } catch {
+      } catch (error) {
+        if (isAgeRestrictionError(error)) {
+          await signOutUnderageUser();
+          return;
+        }
+
         const name = encodeURIComponent(credential.user.displayName || "");
         const userEmail = encodeURIComponent(credential.user.email || "");
         const token = encodeURIComponent(idToken);

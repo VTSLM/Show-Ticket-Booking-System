@@ -111,6 +111,12 @@ VERIFIED_PENDING_SQL = f"""(
     )
 )"""
 
+# Which of the reviewer's shows the card mentions: the latest one that has already ended,
+# so "Watched on ..." never names a future show. If none has ended yet, the earliest upcoming one.
+WATCHED_SHOW_ORDER_SQL = """(s.end_time <= now()) DESC,
+          CASE WHEN s.end_time <= now() THEN s.start_time END DESC,
+          s.start_time ASC"""
+
 REPORT_REASONS = ("spam", "abusive", "spoiler", "off_topic", "other")
 
 MIN_SCHEDULE_LEAD = timedelta(minutes=1)
@@ -277,7 +283,7 @@ async def get_event_reviews(
         JOIN venues v   ON v.id  = sc.venue_id
         WHERE b.user_id = r.user_id AND s.event_id = r.event_id
           AND b.status::text IN ('confirmed', 'completed')
-        ORDER BY s.start_time DESC
+        ORDER BY {WATCHED_SHOW_ORDER_SQL}
         LIMIT 1
     ) w ON true
     LEFT JOIN user_roles ur ON ur.user_id = u.id

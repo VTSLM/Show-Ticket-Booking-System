@@ -7,6 +7,7 @@ import LocationPicker from "@/components/LocationPicker";
 import AppToaster from "@/components/AppToaster";
 import Navbar from "@/components/Navbar";
 import ChatWidget from "@/components/ChatWidget";
+import ScrollToTop from "@/components/ScrollToTop";
 
 const inter = Inter({ subsets: ["latin"] });
 
@@ -30,6 +31,7 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
       <body className={inter.className}>
         <AuthProvider>
           <LocationProvider>
+            <ScrollToTop />
             <Navbar />
             <main className="min-h-screen bg-transparent">{children}</main>
             <LocationPicker />

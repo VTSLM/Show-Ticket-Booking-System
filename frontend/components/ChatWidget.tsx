@@ -10,7 +10,10 @@ import { chatApi, ChatContext, ChatMessage, ChatResultCard } from "@/lib/api";
 
 const MAX_LENGTH = 500;
 const HISTORY_SENT = 10;
-const HIDDEN_ON = ["/manager", "/admin", "/auth"];
+const HIDDEN_ON = ["/manager", "/admin", "/auth", "/payment"];
+// Seat selection has its own bottom bar; a floating button there covers seats
+// and the Proceed button.
+const HIDDEN_MATCH = [/^\/shows\/[^/]+\/seats/];
 
 // Feature flag: defaults to enabled.
 // Set NEXT_PUBLIC_CHAT_ENABLED=false to hide the chatbot.
@@ -201,7 +204,7 @@ export default function ChatWidget() {
   }
 
   // Existing page restrictions.
-  if (HIDDEN_ON.some((prefix) => pathname.startsWith(prefix))) {
+  if (HIDDEN_ON.some((prefix) => pathname.startsWith(prefix)) || HIDDEN_MATCH.some((re) => re.test(pathname))) {
     return null;
   }
 
@@ -320,10 +323,12 @@ export default function ChatWidget() {
       {!open && (
         <button
           onClick={openAssistant}
-          className="fixed bottom-5 right-5 z-50 flex items-center gap-2 rounded-full bg-[var(--blue)] px-5 py-3 font-bold text-white shadow-[0_12px_32px_rgba(40,124,255,0.35)] transition hover:-translate-y-0.5 hover:bg-[var(--blue-hover)]"
+          className="fixed bottom-4 right-4 z-40 flex h-12 w-12 items-center justify-center gap-2 rounded-full bg-[var(--blue)] font-bold text-white shadow-[0_12px_32px_rgba(40,124,255,0.35)] transition hover:-translate-y-0.5 hover:bg-[var(--blue-hover)] sm:bottom-5 sm:right-5 sm:h-auto sm:w-auto sm:px-5 sm:py-3"
           aria-label="Open the TicketFlow assistant"
+          title="Ask TicketFlow"
         >
-          <span aria-hidden>💬</span> Ask TicketFlow
+          <span aria-hidden>💬</span>
+          <span className="hidden sm:inline">Ask TicketFlow</span>
         </button>
       )}
 

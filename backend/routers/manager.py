@@ -218,21 +218,17 @@ async def create_venue(
     user: dict = Depends(MANAGER_ROLES),
     conn: asyncpg.Connection = Depends(get_conn)
 ):
-    is_admin = _is_admin(user)
-    v_status = "approved" if is_admin else "unverified"
-
     async with conn.transaction():
         row = await conn.fetchrow(
             """INSERT INTO venues (latitude, longitude, name, address, city, state, pincode, verification_status)
                VALUES ($1,$2,$3,$4,$5,$6,$7,$8) RETURNING *""",
-            body.latitude, body.longitude, body.name, body.address, body.city, body.state, body.pincode, v_status
+            body.latitude, body.longitude, body.name, body.address, body.city, body.state, body.pincode, "unverified"
         )
-        if not is_admin:
-            await conn.execute(
-                """INSERT INTO venue_verification_cases (venue_id, applicant_id)
-                   VALUES ($1, $2) ON CONFLICT DO NOTHING""",
-                row["id"], user["id"]
-            )
+        await conn.execute(
+            """INSERT INTO venue_verification_cases (venue_id, applicant_id)
+               VALUES ($1, $2) ON CONFLICT DO NOTHING""",
+            row["id"], user["id"]
+        )
     return dict(row)
 
 # ---- Screens ----
@@ -280,7 +276,7 @@ async def create_screen(
         cfg_json
     )
     screen_id = screen["id"]
-    # Auto-generate seats if rows/cols provided with ultra-fast batch insertion and coordinate tracking
+
     if body.rows and body.cols:
         def get_row_label(i: int) -> str:
             res = ""
@@ -293,20 +289,17 @@ async def create_screen(
         prem_rows = {r.strip().upper() for r in (body.premium_rows or []) if r.strip()}
 
         seat_records = []
-        for r_idx, label in enumerate(row_labels):
-            stype = "premium" if (label in prem_rows or label.upper() in prem_rows) else "standard"
-            y_coord = float(r_idx * 42 + 60)
+        for label in row_labels:
+            stype = "premium" if label in prem_rows else "standard"
             for num in range(1, body.cols + 1):
-                x_coord = float((num - 1) * 38 + 50)
-                seat_records.append((screen_id, label, num, stype, x_coord, y_coord, "Main Seating"))
+                seat_records.append((screen_id, label, num, stype, "Main Seating"))
 
         if seat_records:
-            # Batch in chunks of 1000 to prevent timeouts and provide sub-second execution
             for i in range(0, len(seat_records), 1000):
                 await conn.executemany(
-                    """INSERT INTO seats (screen_id, row_label, seat_number, seat_type, x_pos, y_pos, section_name)
-                       VALUES ($1, $2, $3, $4::seat_type, $5, $6, $7) ON CONFLICT DO NOTHING""",
-                    seat_records[i:i+1000]
+                    """INSERT INTO seats (screen_id, row_label, seat_number, seat_type, section_name)
+                       VALUES ($1, $2, $3, $4::seat_type, $5) ON CONFLICT DO NOTHING""",
+                    seat_records[i:i + 1000]
                 )
     return dict(screen)
 

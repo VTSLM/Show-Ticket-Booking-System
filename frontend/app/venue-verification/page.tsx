@@ -4,7 +4,7 @@ import { FormEvent, useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 import toast from "react-hot-toast";
 import { useAuth } from "@/contexts/AuthContext";
-import { venueDocumentsApi, venueVerificationApi } from "@/lib/api";
+import { managerApi, venueDocumentsApi, venueVerificationApi } from "@/lib/api";
 import VenueMapPicker from "@/components/VenueMapPicker";
 
 type VenueDraft = {
@@ -22,9 +22,22 @@ type VenueDraft = {
 
 type Application = VenueDraft & {
   id: string;
+  venue_id: string;
   status: string;
   version: number;
   reviewer_comments?: string | null;
+};
+
+type ScreenRecord = {
+  id: string;
+  name: string;
+  capacity: number;
+};
+
+type VenueDocument = {
+  id: string;
+  kind: "venue_photo" | "seating_plan";
+  original_filename: string;
 };
 
 const emptyDraft: VenueDraft = {
@@ -50,8 +63,19 @@ export default function VenueVerificationPage() {
   const [applications, setApplications] = useState<Application[]>([]);
   const [draft, setDraft] = useState<VenueDraft>(emptyDraft);
   const [editingId, setEditingId] = useState("");
+  const [venueId, setVenueId] = useState("");
+  const [screens, setScreens] = useState<ScreenRecord[]>([]);
+  const [documents, setDocuments] = useState<VenueDocument[]>([]);
+  const [screenForm, setScreenForm] = useState({
+    name: "",
+    capacity: "",
+    rows: "",
+    cols: "",
+  });
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
+  const [uploading, setUploading] = useState(false);
+  const [removingDocumentId, setRemovingDocumentId] = useState("");
 
   async function loadApplications() {
     try {
@@ -63,6 +87,23 @@ export default function VenueVerificationPage() {
       );
     } finally {
       setLoading(false);
+    }
+  }
+
+  async function loadVenueSetup(caseId: string, currentVenueId: string) {
+    try {
+      const [screenRecords, attachments] = await Promise.all([
+        managerApi.screens(currentVenueId),
+        venueDocumentsApi.list(caseId),
+      ]);
+      setScreens(screenRecords);
+      setDocuments(attachments);
+    } catch (error) {
+      toast.error(
+        error instanceof Error
+          ? error.message
+          : "Could not load venue screens and attachments"
+      );
     }
   }
 
@@ -88,6 +129,7 @@ export default function VenueVerificationPage() {
 
   function startEditing(application: Application) {
     setEditingId(application.id);
+    setVenueId(application.venue_id);
     setDraft({
       name: application.name || "",
       address: application.address || "",
@@ -100,12 +142,17 @@ export default function VenueVerificationPage() {
       latitude: application.latitude ?? null,
       longitude: application.longitude ?? null,
     });
+    void loadVenueSetup(application.id, application.venue_id);
     window.scrollTo({ top: 0, behavior: "smooth" });
   }
 
   function clearForm() {
     setEditingId("");
+    setVenueId("");
     setDraft(emptyDraft);
+    setScreens([]);
+    setDocuments([]);
+    setScreenForm({ name: "", capacity: "", rows: "", cols: "" });
   }
 
   async function saveDraft(event: FormEvent<HTMLFormElement>) {
@@ -121,18 +168,77 @@ export default function VenueVerificationPage() {
         noc_expiry: draft.noc_expiry || null,
       };
 
+      let savedCaseId = editingId;
+      let savedVenueId = venueId;
+
       if (editingId) {
-        await venueVerificationApi.update(editingId, payload);
+        const updated = await venueVerificationApi.update(editingId, payload);
+        savedVenueId = updated.venue_id || venueId;
         toast.success("Venue application updated");
       } else {
         const created = await venueVerificationApi.create(payload);
+        if (!created?.id || !created?.venue_id) {
+          throw new Error("The venue draft response was incomplete");
+        }
+
+        savedCaseId = created.id;
+        savedVenueId = created.venue_id;
+        setEditingId(savedCaseId);
+        setVenueId(savedVenueId);
         toast.success("Venue draft created");
-        if (created?.id) setEditingId(created.id);
+      }
+
+      if (savedCaseId && savedVenueId) {
+        setVenueId(savedVenueId);
+        await loadVenueSetup(savedCaseId, savedVenueId);
       }
 
       await loadApplications();
     } catch (error) {
       toast.error(error instanceof Error ? error.message : "Could not save draft");
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  async function addScreen() {
+    if (!editingId || !venueId) {
+      toast.error("Save the draft before adding screens");
+      return;
+    }
+
+    const capacity = Number(screenForm.capacity);
+    const rows = Number(screenForm.rows);
+    const cols = Number(screenForm.cols);
+
+    if (
+      !screenForm.name.trim() ||
+      !Number.isInteger(capacity) ||
+      capacity < 1 ||
+      !Number.isInteger(rows) ||
+      rows < 1 ||
+      !Number.isInteger(cols) ||
+      cols < 1
+    ) {
+      toast.error("Enter a screen name, capacity, rows, and columns");
+      return;
+    }
+
+    setSaving(true);
+    try {
+      await managerApi.createScreen(venueId, {
+        name: screenForm.name.trim(),
+        capacity,
+        rows,
+        cols,
+        layout_type: "cinema",
+        stage_position: "front",
+      });
+      setScreens(await managerApi.screens(venueId));
+      setScreenForm({ name: "", capacity: "", rows: "", cols: "" });
+      toast.success("Screen added");
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : "Could not add screen");
     } finally {
       setSaving(false);
     }
@@ -151,17 +257,57 @@ export default function VenueVerificationPage() {
     }
   }
 
-  async function uploadFile(kind: "venue_photo" | "seating_plan", file?: File) {
-    if (!editingId || !file) {
+  async function uploadFiles(
+    kind: "venue_photo" | "seating_plan",
+    files: File[]
+  ) {
+    if (!editingId) {
       toast.error("Save the draft before attaching files");
       return;
     }
+    if (files.length === 0) return;
 
+    setUploading(true);
     try {
-      await venueDocumentsApi.upload(editingId, kind, file);
-      toast.success(kind === "venue_photo" ? "Venue photo attached" : "Seating plan attached");
+      await Promise.all(
+        files.map((file) => venueDocumentsApi.upload(editingId, kind, file))
+      );
+      setDocuments(await venueDocumentsApi.list(editingId));
+      toast.success(
+        `${files.length} attachment${files.length === 1 ? "" : "s"} uploaded`
+      );
     } catch (error) {
       toast.error(error instanceof Error ? error.message : "Upload failed");
+      try {
+        setDocuments(await venueDocumentsApi.list(editingId));
+      } catch (refreshError) {
+        toast.error(
+          refreshError instanceof Error
+            ? refreshError.message
+            : "Could not refresh attachments"
+        );
+      }
+    } finally {
+      setUploading(false);
+    }
+  }
+
+  async function removeDocument(documentId: string) {
+    if (!editingId) return;
+
+    setRemovingDocumentId(documentId);
+    try {
+      await venueDocumentsApi.remove(editingId, documentId);
+      setDocuments((current) =>
+        current.filter((document) => document.id !== documentId)
+      );
+      toast.success("Attachment removed");
+    } catch (error) {
+      toast.error(
+        error instanceof Error ? error.message : "Could not remove attachment"
+      );
+    } finally {
+      setRemovingDocumentId("");
     }
   }
 
@@ -184,7 +330,7 @@ export default function VenueVerificationPage() {
             Venue verification
           </h1>
           <p className="mt-3 max-w-2xl text-sm leading-6 text-slate-400 sm:text-base">
-            Add venue details, attach a venue photo and seating plan, and submit it for review.
+            Add venue details, screens, and supporting documents before submitting for review.
           </p>
         </header>
 
@@ -195,7 +341,7 @@ export default function VenueVerificationPage() {
                 {editingId ? "Edit venue application" : "New venue application"}
               </h2>
               <p className="mt-1 text-sm text-slate-400">
-                Fill in the venue details and attach the required proof before submitting.
+                Fill in the venue details and save the draft before adding screens or attachments.
               </p>
             </div>
 
@@ -313,7 +459,7 @@ export default function VenueVerificationPage() {
                 lng={draft.longitude}
                 city={draft.city}
                 onChange={(lat, lng) => {
-                  setDraft((c) => ({ ...c, latitude: lat, longitude: lng }));
+                  setDraft((current) => ({ ...current, latitude: lat, longitude: lng }));
                 }}
               />
             </div>
@@ -330,30 +476,124 @@ export default function VenueVerificationPage() {
           </form>
 
           {editingId && (
-            <div className="mt-8 grid gap-4 border-t border-slate-800 pt-6 md:grid-cols-2">
-              <label className="block text-sm font-medium text-slate-300">
-                Venue photo
-                <input
-                  type="file"
-                  accept="image/jpeg,image/png,image/webp,application/pdf"
-                  className={inputClass}
-                  onChange={(event) =>
-                    uploadFile("venue_photo", event.target.files?.[0])
-                  }
-                />
-              </label>
+            <div className="mt-8 space-y-8 border-t border-slate-800 pt-6">
+              <section>
+                <h3 className="text-lg font-semibold text-white">Screens</h3>
+                <p className="mt-1 text-sm text-slate-400">
+                  Add each screen with its capacity and seating layout for admin review.
+                </p>
 
-              <label className="block text-sm font-medium text-slate-300">
-                Seating plan
-                <input
-                  type="file"
-                  accept="image/jpeg,image/png,image/webp,application/pdf"
-                  className={inputClass}
-                  onChange={(event) =>
-                    uploadFile("seating_plan", event.target.files?.[0])
-                  }
-                />
-              </label>
+                {screens.length > 0 && (
+                  <ul className="mt-4 space-y-2">
+                    {screens.map((screen) => (
+                      <li
+                        key={screen.id}
+                        className="rounded-lg border border-slate-700 bg-slate-950/60 p-3 text-sm text-slate-200"
+                      >
+                        {screen.name} — capacity: {screen.capacity}
+                      </li>
+                    ))}
+                  </ul>
+                )}
+
+                <div className="mt-4 grid gap-3 sm:grid-cols-2">
+                  <input
+                    className={inputClass}
+                    placeholder="Screen name"
+                    value={screenForm.name}
+                    onChange={(event) =>
+                      setScreenForm((current) => ({ ...current, name: event.target.value }))
+                    }
+                  />
+                  <input
+                    className={inputClass}
+                    type="number"
+                    min={1}
+                    placeholder="Licensed screen capacity"
+                    value={screenForm.capacity}
+                    onChange={(event) =>
+                      setScreenForm((current) => ({ ...current, capacity: event.target.value }))
+                    }
+                  />
+                  <input
+                    className={inputClass}
+                    type="number"
+                    min={1}
+                    placeholder="Rows"
+                    value={screenForm.rows}
+                    onChange={(event) =>
+                      setScreenForm((current) => ({ ...current, rows: event.target.value }))
+                    }
+                  />
+                  <input
+                    className={inputClass}
+                    type="number"
+                    min={1}
+                    placeholder="Seats per row"
+                    value={screenForm.cols}
+                    onChange={(event) =>
+                      setScreenForm((current) => ({ ...current, cols: event.target.value }))
+                    }
+                  />
+                </div>
+
+                <button
+                  type="button"
+                  disabled={saving}
+                  onClick={() => void addScreen()}
+                  className="mt-3 rounded-lg bg-blue-600 px-4 py-2 text-sm font-semibold text-white hover:bg-blue-500 disabled:cursor-not-allowed disabled:opacity-50"
+                >
+                  Add screen
+                </button>
+              </section>
+
+              {(
+                [
+                  ["venue_photo", "Venue photos"],
+                  ["seating_plan", "Seating plans"],
+                ] as const
+              ).map(([kind, label]) => (
+                <section key={kind}>
+                  <label className="block text-sm font-medium text-slate-300">
+                    {label}
+                    <input
+                      type="file"
+                      multiple
+                      accept="image/jpeg,image/png,image/webp,application/pdf"
+                      className={inputClass}
+                      disabled={uploading}
+                      onChange={(event) => {
+                        const files = Array.from(event.currentTarget.files ?? []);
+                        event.currentTarget.value = "";
+                        void uploadFiles(kind, files);
+                      }}
+                    />
+                  </label>
+
+                  <ul className="mt-3 space-y-2">
+                    {documents
+                      .filter((document) => document.kind === kind)
+                      .map((document) => (
+                        <li
+                          key={document.id}
+                          className="flex items-center justify-between gap-3 rounded-lg border border-slate-700 bg-slate-950/60 p-3"
+                        >
+                          <span className="break-all text-sm text-slate-200">
+                            {document.original_filename}
+                          </span>
+                          <button
+                            type="button"
+                            disabled={removingDocumentId === document.id}
+                            onClick={() => void removeDocument(document.id)}
+                            className="shrink-0 rounded-lg border border-red-500/40 px-3 py-1.5 text-sm text-red-300 hover:bg-red-500/10 disabled:cursor-not-allowed disabled:opacity-50"
+                          >
+                            {removingDocumentId === document.id ? "Removing…" : "Remove"}
+                          </button>
+                        </li>
+                      ))}
+                  </ul>
+                </section>
+              ))}
             </div>
           )}
         </section>

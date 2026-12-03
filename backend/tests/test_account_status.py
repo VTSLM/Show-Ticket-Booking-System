@@ -6,6 +6,7 @@ The database connection is a small fake; no network or Firebase is used.
 """
 
 import asyncio
+from datetime import date, timedelta
 
 import pytest
 from fastapi import HTTPException
@@ -13,6 +14,7 @@ from fastapi.security import HTTPAuthorizationCredentials
 
 import dependencies
 from routers import reviews
+from services.age_policy import AGE_RESTRICTION_DETAIL
 
 
 class FakeConn:
@@ -44,6 +46,17 @@ def test_active_user_is_allowed():
     user = asyncio.run(dependencies.get_current_user("uid-1", FakeConn(_row("active"))))
     assert user["status"] == "active"
     assert user["roles"] == ["customer"]
+
+
+def test_underage_active_user_is_refused():
+    user_row = _row("active")
+    user_row["birthdate"] = date.today() - timedelta(days=14 * 365)
+
+    with pytest.raises(HTTPException) as exc:
+        asyncio.run(dependencies.get_current_user("uid-1", FakeConn(user_row)))
+
+    assert exc.value.status_code == 403
+    assert exc.value.detail == AGE_RESTRICTION_DETAIL
 
 
 @pytest.mark.parametrize(

@@ -287,3 +287,99 @@ async def test_list_event_types_returns_event_types():
     result = await list_event_types(conn=conn)
 
     assert result == ["movie", "concert"]
+
+
+@pytest.mark.asyncio
+async def test_browse_fuzzy_score_nearby_sorting_and_event_details():
+    from decimal import Decimal
+    from routers.browse import (
+        _fuzzy_score,
+        _with_dynamic_price,
+        get_event_details,
+        india_cities,
+        list_languages,
+    )
+
+    assert _fuzzy_score("") == 1.0
+    assert _fuzzy_score("  ") == 1.0
+    assert _fuzzy_score("spiderman", None, "Spider Hero") == 0.85
+    assert _fuzzy_score("man", "Spider-Man") == 1.0
+    assert _fuzzy_score("zzzzz", "Alpha") < 0.55
+
+    def _call(conn, **kw):
+        defaults = dict(
+            city=None, event_type=None, language=None, genre=None, search=None,
+            date=None, sort_by="time_asc", lat=None, lng=None, radius_km=100.0,
+        )
+        defaults.update(kw)
+        return browse_shows(conn=conn, **defaults)
+
+    # Mismatched lat/lng raises 400
+    with pytest.raises(HTTPException) as exc_lat:
+        await _call(make_conn(), lat=23.0, lng=None)
+    assert exc_lat.value.status_code == 400
+
+    # Invalid date raises 400
+    with pytest.raises(HTTPException) as exc_dt:
+        await _call(make_conn(), date="15-11-2026")
+    assert exc_dt.value.status_code == 400
+
+    # Dynamic pricing + nearby distance + sort variants + genre filter
+    t1 = datetime(2027, 1, 10, 18, tzinfo=timezone.utc)
+    t2 = datetime(2027, 1, 10, 20, tzinfo=timezone.utc)
+    conn = make_conn()
+    conn.fetch.side_effect = [
+        [{"id": "11111111-1111-1111-1111-111111111111", "city": "Mumbai", "latitude": 19.076, "longitude": 72.8777}],
+        [
+            {"event_id": "e1", "show_id": "s1", "start_time": t2, "base_price": Decimal("500.00"), "dynamic_pricing": False,
+             "sold_seats": 10, "total_seats": 100, "available_seats": 90, "event_type": "movie", "title": "A", "distance_km": 12.3456},
+            {"event_id": "e2", "show_id": "s2", "start_time": t1, "base_price": Decimal("200.00"), "dynamic_pricing": False,
+             "sold_seats": 10, "total_seats": 100, "available_seats": 40, "event_type": "movie", "title": "B", "distance_km": 2.344},
+        ],
+        [{"event_id": "e1", "avg_rating": Decimal("4.2"), "review_count": 3}],
+    ]
+    res_dist = await _call(
+        conn, genre="Action", lat=19.08, lng=72.88, radius_km=50, sort_by="distance_asc"
+    )
+    assert [r["event_id"] for r in res_dist] == ["e2", "e1"]
+    assert res_dist[0]["distance_km"] == 2.34 and res_dist[1]["distance_km"] == 12.35
+    assert res_dist[1]["avg_rating"] == 4.2 and res_dist[1]["review_count"] == 3
+    assert res_dist[0]["avg_rating"] is None and res_dist[0]["review_count"] == 0
+
+    for sort_key, first_id in [("rating_desc", "e1"), ("price_asc", "e2"), ("price_desc", "e1"), ("seats_desc", "e1")]:
+        c2 = make_conn()
+        c2.fetch.side_effect = [
+            [
+                {"event_id": "e1", "show_id": "s1", "start_time": t2, "base_price": Decimal("500.00"), "dynamic_pricing": False,
+                 "sold_seats": 10, "total_seats": 100, "available_seats": 90, "event_type": "movie", "title": "A"},
+                {"event_id": "e2", "show_id": "s2", "start_time": t1, "base_price": Decimal("200.00"), "dynamic_pricing": False,
+                 "sold_seats": 10, "total_seats": 100, "available_seats": 40, "event_type": "movie", "title": "B"},
+            ],
+            [{"event_id": "e1", "avg_rating": Decimal("4.5"), "review_count": 2}],
+        ]
+        sorted_res = await _call(c2, sort_by=sort_key)
+        assert sorted_res[0]["event_id"] == first_id
+
+    # Dynamic price dict mutation removes internal keys cleanly
+    dp_item = _with_dynamic_price({"start_time": t1, "sold_seats": 0, "dynamic_pricing": False, "base_price": Decimal("100")})
+    assert "sold_seats" not in dp_item and "dynamic_pricing" not in dp_item and dp_item["current_price"] == 100.0
+
+    # get_event_details: JSON parsing, ratings, terms, upcoming shows, and 404
+    conn_ev = make_conn()
+    conn_ev.fetchrow.side_effect = [
+        {"id": "ev1", "title": "Show", "cast_crew": '["Actor"]', "artists": "{bad", "terms_and_conditions": None},
+        {"review_count": 4, "avg_rating": Decimal("4.8")},
+    ]
+    conn_ev.fetch.return_value = [{"show_id": "sh1"}]
+    ev_out = await get_event_details("ev1", conn=conn_ev)
+    assert ev_out["cast_crew"] == ["Actor"] and ev_out["artists"] == "{bad"
+    assert ev_out["review_count"] == 4 and ev_out["avg_rating"] == 4.8 and len(ev_out["upcoming_shows"]) == 1
+
+    conn_ev404 = make_conn(fetchrow_result=None)
+    with pytest.raises(HTTPException) as exc_ev:
+        await get_event_details("missing", conn=conn_ev404)
+    assert exc_ev.value.status_code == 404
+
+    assert isinstance(await india_cities(), dict) or isinstance(await india_cities(), list)
+    conn_lang = make_conn(fetch_rows=[{"language": "Hindi"}, {"language": "Tamil"}])
+    assert await list_languages(conn=conn_lang) == ["Hindi", "Tamil"]

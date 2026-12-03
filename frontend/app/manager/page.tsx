@@ -7,7 +7,6 @@ import { useRouter } from "next/navigation";
 import toast from "react-hot-toast";
 import { reviewsApi, ReportedReview } from "@/lib/reviewsApi";
 import { LAYOUT_LABELS, layoutFits, layoutWarning } from "@/lib/layouts";
-import VenueMapPicker from "@/components/VenueMapPicker";
 import EventDetailsForm, { eventToFormValues } from "@/components/EventDetailsForm";
 
 type Tab = "shows" | "events" | "venues" | "reports" | "coupons";
@@ -137,13 +136,6 @@ export default function ManagerPage() {
   const [newEventOrgId, setNewEventOrgId] = useState("");
   const [newEventFormKey, setNewEventFormKey] = useState(0); // bump to clear the create form
   const [editingEventId, setEditingEventId] = useState<string | null>(null);
-  const [newVenue, setNewVenue] = useState<{ name: string; city: string; address: string; latitude: number | null; longitude: number | null }>({
-    name: "",
-    city: "",
-    address: "",
-    latitude: null,
-    longitude: null,
-  });
   const [newShow, setNewShow] = useState({ event_id: "", screen_id: "", start_time: "", end_time: "", base_price: "", premium_multiplier: "1.5", terms_and_conditions: "", dynamic_pricing: false });
   const [showZones, setShowZones] = useState<{ name: string; total_capacity: number; price: number; zone_type: string; color_hex: string }[]>([]);
   const [screens, setScreens] = useState<any[]>([]);
@@ -296,16 +288,6 @@ export default function ManagerPage() {
       toast.success(nextStatus === "published" ? `"${ev.title}" is now live!` : `"${ev.title}" moved to draft.`);
     } catch (err: any) { toast.error(err.message || "Could not update event"); }
     finally { setTogglingId(null); }
-  };
-
-  const createVenue = async (e: React.FormEvent) => {
-    e.preventDefault();
-    try {
-      await managerApi.createVenue(newVenue);
-      setVenues(await managerApi.venues());
-      setNewVenue({ name: "", city: "", address: "", latitude: null, longitude: null });
-      toast.success("Venue created!");
-    } catch (err: any) { toast.error(err.message); }
   };
 
   const createScreen = async (e: React.FormEvent) => {
@@ -831,58 +813,27 @@ export default function ManagerPage() {
         {tab === "venues" && (
           <div style={{ display: "flex", flexDirection: "column", gap: 20 }}>
             <SectionCard>
-              <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 16, flexWrap: "wrap", gap: 10 }}>
-                <SectionTitle>Create Venue</SectionTitle>
-                <button
-                  type="button"
-                  onClick={() => router.push("/verification/venue")}
-                  style={{
-                    background: "transparent",
-                    color: C.blue,
-                    border: `1px solid ${C.blue}55`,
-                    borderRadius: 8,
-                    padding: "6px 14px",
-                    fontSize: 12,
-                    fontWeight: 700,
-                    cursor: "pointer",
-                  }}
-                >
-                  Submit Venue Safety Documents →
-                </button>
-              </div>
+              <SectionTitle>Venue Verification</SectionTitle>
               <p style={{ fontSize: 12, color: C.muted, margin: "-10px 0 16px" }}>
-                New venues are submitted for compliance & safety verification. Once verified by admin, you can schedule public shows.
+                Complete your venue details and submit the required documents for verification.
               </p>
-              <form onSubmit={createVenue} style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 14 }}>
-                <Field label="Name">
-                  <input style={inputStyle} value={newVenue.name}
-                    onChange={e => setNewVenue(v => ({ ...v, name: e.target.value }))} required />
-                </Field>
-                <Field label="City">
-                  <input style={inputStyle} value={newVenue.city}
-                    onChange={e => setNewVenue(v => ({ ...v, city: e.target.value }))} required />
-                </Field>
-                <div style={{ gridColumn: "1 / -1" }}>
-                  <Field label="Address">
-                    <input style={inputStyle} value={newVenue.address}
-                      onChange={e => setNewVenue(v => ({ ...v, address: e.target.value }))} />
-                  </Field>
-                </div>
-                <div style={{ gridColumn: "1 / -1" }}>
-                  <p style={{ fontSize: 13, fontWeight: 600, color: C.fg, marginBottom: 6 }}>Venue Map Location</p>
-                  <VenueMapPicker
-                    lat={newVenue.latitude}
-                    lng={newVenue.longitude}
-                    city={newVenue.city}
-                    onChange={(lat, lng) => setNewVenue(v => ({ ...v, latitude: lat, longitude: lng }))}
-                  />
-                </div>
-                <div style={{ gridColumn: "1 / -1" }}>
-                  <button type="submit" style={{ width: "100%", background: C.blue, color: "#fff", border: "none", borderRadius: 10, padding: "12px", fontSize: 14, fontWeight: 700, cursor: "pointer" }}>
-                    Create Venue & Register Case
-                  </button>
-                </div>
-              </form>
+              <button
+                type="button"
+                onClick={() => router.push("/venue-verification")}
+                style={{
+                  width: "100%",
+                  background: C.blue,
+                  color: "#fff",
+                  border: "none",
+                  borderRadius: 10,
+                  padding: "12px",
+                  fontSize: 14,
+                  fontWeight: 700,
+                  cursor: "pointer",
+                }}
+              >
+                Send for Verification
+              </button>
             </SectionCard>
 
             <SectionCard>

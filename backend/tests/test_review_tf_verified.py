@@ -1,6 +1,6 @@
 import re
 
-from routers.reviews import VERIFIED_ATTENDEE_SQL, VERIFIED_PENDING_SQL
+from routers.reviews import VERIFIED_ATTENDEE_SQL, VERIFIED_PENDING_SQL, WATCHED_SHOW_ORDER_SQL
 from schemas.reviews import ReviewOut
 
 
@@ -31,3 +31,9 @@ def test_review_schema_carries_both_flags_defaulting_to_false():
     fields = ReviewOut.model_fields
     assert fields["is_verified_attendee"].default is False
     assert fields["is_verified_pending"].default is False
+
+
+def test_watched_show_prefers_the_latest_show_that_already_ended():
+    sql = _flat(WATCHED_SHOW_ORDER_SQL)
+    assert sql.startswith("(s.end_time <= now()) DESC")
+    assert "CASE WHEN s.end_time <= now() THEN s.start_time END DESC" in sql

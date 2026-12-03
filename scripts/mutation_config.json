@@ -1,0 +1,67 @@
+{
+  "description": "Targeted backend mutation testing configuration for TicketFlow (isolated offline execution).",
+  "timeout_multiplier": 4.0,
+  "min_timeout_seconds": 15.0,
+  "targets": [
+    {
+      "id": "cancellation_policy",
+      "subsystem": "Cancellations & Refunds",
+      "source": "services/cancellation_policy_service.py",
+      "tests": ["tests/test_cancellations.py"]
+    },
+    {
+      "id": "refund_service",
+      "subsystem": "Cancellations & Refunds",
+      "source": "services/refund_service.py",
+      "tests": ["tests/test_cancellations.py"]
+    },
+    {
+      "id": "dynamic_pricing",
+      "subsystem": "Dynamic Seat Pricing",
+      "source": "services/dynamic_pricing.py",
+      "tests": ["tests/test_dynamic_pricing.py"]
+    },
+    {
+      "id": "payments_router",
+      "subsystem": "Payment Gateway",
+      "source": "routers/payments.py",
+      "tests": ["tests/test_payments.py"]
+    },
+    {
+      "id": "ticket_service",
+      "subsystem": "Tickets & PDF Generation",
+      "source": "services/ticket_service.py",
+      "tests": ["tests/test_tickets.py"]
+    },
+    {
+      "id": "tickets_router",
+      "subsystem": "Tickets & Gate Check-in",
+      "source": "routers/tickets.py",
+      "tests": ["tests/test_tickets.py"]
+    },
+    {
+      "id": "identity_validators",
+      "subsystem": "Organizer KYC & Identity",
+      "source": "services/identity_validators.py",
+      "tests": ["tests/test_identity_validators.py"]
+    },
+    {
+      "id": "risk_assessment",
+      "subsystem": "Organizer KYC & Risk",
+      "source": "services/risk_assessment.py",
+      "tests": ["tests/test_organizer_review_and_management.py"]
+    },
+    {
+      "id": "rate_limiter",
+      "subsystem": "Platform Security & Rate Limiting",
+      "source": "rate_limit.py",
+      "tests": ["tests/test_rate_limit.py"]
+    },
+    {
+      "id": "geo_service",
+      "subsystem": "Discovery & Geo Filtering",
+      "source": "services/geo_service.py",
+      "tests": ["tests/test_geo_nearby.py"]
+    }
+  ]
+}

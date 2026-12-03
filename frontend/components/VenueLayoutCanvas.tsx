@@ -47,6 +47,13 @@ interface VenueLayoutCanvasProps {
   pendingSeatIds?: string[];
 }
 
+// Seat map zoom limits (#266). The minimum is low enough that "Fit" can show a
+// whole arena on a phone; the maximum is enough to tap single seats.
+const MIN_ZOOM = 0.1;
+const MAX_ZOOM = 3;
+const FIT_MAX_ZOOM = 1.5;
+const clampZoom = (z: number) => Math.min(Math.max(z, MIN_ZOOM), MAX_ZOOM);
+
 export default function VenueLayoutCanvas({
   layoutType,
   stagePosition,
@@ -271,20 +278,24 @@ export default function VenueLayoutCanvas({
     const pad = 36;
     const scaleX = (containerW - pad) / contentWidth;
     const scaleY = (containerH - pad) / contentHeight;
-    const newScale = Math.min(Math.max(Math.min(scaleX, scaleY), arena ? 0.2 : 0.55), 1.5);
+    const newScale = clampZoom(Math.min(Math.min(scaleX, scaleY), FIT_MAX_ZOOM));
 
     const newPanX = (containerW - contentWidth * newScale) / 2;
     const newPanY = Math.max((containerH - contentHeight * newScale) / 2, 16);
 
     setZoom(Number(newScale.toFixed(2)));
     setPan({ x: Math.round(newPanX), y: Math.round(newPanY) });
-  }, [contentWidth, contentHeight, arena]);
+  }, [contentWidth, contentHeight]);
 
   // Auto-fit on initial render
   useEffect(() => {
+    // Mark it done only when the fit actually runs: a re-render cancels the
+    // pending timer, and setting the flag early meant the map never fitted.
     if (!hasAutoFit.current && (seats.length > 0 || zones.length > 0)) {
-      hasAutoFit.current = true;
-      const timer = setTimeout(handleFitToScreen, 90);
+      const timer = setTimeout(() => {
+        hasAutoFit.current = true;
+        handleFitToScreen();
+      }, 90);
       return () => clearTimeout(timer);
     }
   }, [seats.length, zones.length, handleFitToScreen]);
@@ -296,38 +307,45 @@ export default function VenueLayoutCanvas({
   }, [handleFitToScreen]);
 
   // Zoom centered at mouse pointer (Figma / Google Maps standard UX)
-  const handleWheel = (e: React.WheelEvent) => {
-    e.preventDefault();
-    const rect = containerRef.current?.getBoundingClientRect();
-    if (!rect) return;
-
-    const mouseX = e.clientX - rect.left;
-    const mouseY = e.clientY - rect.top;
-
-    const zoomDelta = e.deltaY < 0 ? 1.15 : 0.87;
-    const newZoom = Math.min(Math.max(Number((zoomRef.current * zoomDelta).toFixed(3)), 0.5), 2.8);
-
-    const newPanX = mouseX - (mouseX - panRef.current.x) * (newZoom / zoomRef.current);
-    const newPanY = mouseY - (mouseY - panRef.current.y) * (newZoom / zoomRef.current);
-
+  // One zoom path for buttons, wheel and pinch (#266): same limits everywhere,
+  // and the point under the cursor or fingers stays where it is.
+  const zoomAt = useCallback((targetZoom: number, anchorX: number, anchorY: number) => {
+    const oldZoom = zoomRef.current;
+    const newZoom = Number(clampZoom(targetZoom).toFixed(3));
+    if (newZoom === oldZoom) return;
+    const ratio = newZoom / oldZoom;
+    const newPan = {
+      x: anchorX - (anchorX - panRef.current.x) * ratio,
+      y: anchorY - (anchorY - panRef.current.y) * ratio,
+    };
+    zoomRef.current = newZoom;
+    panRef.current = newPan;
     setZoom(newZoom);
-    setPan({ x: newPanX, y: newPanY });
-  };
+    setPan(newPan);
+  }, []);
+
+  // React registers wheel listeners as passive, so preventDefault() there is
+  // ignored and the page scrolls while the map zooms. Attach it natively.
+  useEffect(() => {
+    const el = containerRef.current;
+    if (!el) return;
+    const onWheel = (e: WheelEvent) => {
+      e.preventDefault();
+      const rect = el.getBoundingClientRect();
+      // Trackpad pinch arrives as ctrl+wheel with small deltas; scale smoothly.
+      const factor = Math.exp(-e.deltaY * (e.ctrlKey ? 0.01 : 0.0015));
+      zoomAt(zoomRef.current * factor, e.clientX - rect.left, e.clientY - rect.top);
+    };
+    el.addEventListener("wheel", onWheel, { passive: false });
+    return () => el.removeEventListener("wheel", onWheel);
+  }, [zoomAt]);
 
   // Zoom In / Out buttons
   const handleButtonZoom = (factor: number) => {
     if (!containerRef.current) return;
     const containerW = containerRef.current.clientWidth;
     const containerH = containerRef.current.clientHeight;
-    const centerX = containerW / 2;
-    const centerY = containerH / 2;
-
-    const newZoom = Math.min(Math.max(Number((zoom * factor).toFixed(2)), 0.5), 2.8);
-    const newPanX = centerX - (centerX - pan.x) * (newZoom / zoom);
-    const newPanY = centerY - (centerY - pan.y) * (newZoom / zoom);
-
-    setZoom(newZoom);
-    setPan({ x: newPanX, y: newPanY });
+    zoomAt(zoomRef.current * factor, containerW / 2, containerH / 2);
   };
 
   // Section drill down
@@ -354,10 +372,7 @@ export default function VenueLayoutCanvas({
       const containerW = containerRef.current.clientWidth;
       const containerH = containerRef.current.clientHeight;
 
-      const scale = Math.min(
-        Math.max(Math.min((containerW - 80) / secW, (containerH - 80) / secH), 0.9),
-        2.2
-      );
+      const scale = clampZoom(Math.min((containerW - 80) / secW, (containerH - 80) / secH, 2.2));
       const targetPanX = containerW / 2 - (minX + secW / 2) * scale;
       const targetPanY = containerH / 2 - (minY + secH / 2) * scale;
 
@@ -418,6 +433,7 @@ export default function VenueLayoutCanvas({
         y: e.touches[0].clientY - panRef.current.y,
       };
     } else if (e.touches.length === 2) {
+      setIsDragging(false);
       touchDistanceRef.current = Math.hypot(
         e.touches[0].clientX - e.touches[1].clientX,
         e.touches[0].clientY - e.touches[1].clientY
@@ -444,7 +460,10 @@ export default function VenueLayoutCanvas({
         e.touches[0].clientY - e.touches[1].clientY
       );
       const factor = currentDist / touchDistanceRef.current;
-      setZoom((prev) => Math.min(Math.max(prev * factor, 0.5), 2.8));
+      const rect = containerRef.current?.getBoundingClientRect();
+      const midX = (e.touches[0].clientX + e.touches[1].clientX) / 2 - (rect?.left ?? 0);
+      const midY = (e.touches[0].clientY + e.touches[1].clientY) / 2 - (rect?.top ?? 0);
+      zoomAt(zoomRef.current * factor, midX, midY);
       touchDistanceRef.current = currentDist;
     }
   };
@@ -562,7 +581,7 @@ export default function VenueLayoutCanvas({
       {/* 2. Hardware-Accelerated Interactive Canvas Container */}
       <div
         ref={containerRef}
-        onWheel={handleWheel}
+        data-testid="seat-map-viewport"
         onMouseDown={handleMouseDown}
         onMouseMove={handleMouseMove}
         onMouseUp={handleMouseUp}
@@ -570,7 +589,8 @@ export default function VenueLayoutCanvas({
         onTouchStart={handleTouchStart}
         onTouchMove={handleTouchMove}
         onTouchEnd={handleTouchEnd}
-        className={`relative h-[550px] w-full overflow-hidden rounded-xl border border-slate-800/90 bg-[#080a10] ${
+        style={{ touchAction: "none" }}
+        className={`relative h-[min(550px,65vh)] w-full overflow-hidden rounded-xl border border-slate-800/90 bg-[#080a10] ${
           isDragging ? "cursor-grabbing" : "cursor-grab"
         }`}
       >

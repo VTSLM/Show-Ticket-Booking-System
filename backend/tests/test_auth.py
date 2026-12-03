@@ -9,11 +9,13 @@ Run from the backend directory with: pytest -q tests/test_auth.py
 """
 
 import asyncio
+from datetime import date, timedelta
 
 import pytest
 from fastapi import HTTPException
 
 from routers import auth
+from services.age_policy import AGE_RESTRICTION_DETAIL, is_underage
 
 
 class FakeConn:
@@ -47,6 +49,62 @@ async def call_verify_token(body, conn, decoded=None, firebase_error=None):
 
 def run(coro):
     return asyncio.run(coro)
+
+
+def test_age_policy_rejects_before_15th_birthday():
+    today = date(2026, 12, 3)
+
+    assert is_underage(date(2011, 12, 4), today)
+
+
+def test_age_policy_allows_on_15th_birthday():
+    today = date(2026, 12, 3)
+
+    assert not is_underage(date(2011, 12, 3), today)
+
+
+def test_register_rejects_underage_before_database_write(monkeypatch):
+    conn = FakeConn()
+    monkeypatch.setattr(
+        auth,
+        "verify_firebase_token",
+        lambda _token: {"uid": "firebase-underage"},
+    )
+    request = auth.RegisterRequest(
+        id_token="valid-token",
+        name="Underage Customer",
+        email="underage@example.com",
+        birthdate=date.today() - timedelta(days=14 * 365),
+    )
+
+    with pytest.raises(HTTPException) as exc:
+        run(auth.register(request, conn))
+
+    assert exc.value.status_code == 403
+    assert exc.value.detail == AGE_RESTRICTION_DETAIL
+    assert conn.queries == []
+
+
+def test_verify_token_rejects_underage_user():
+    conn = FakeConn({
+        "id": "underage-1",
+        "name": "Underage Customer",
+        "email": "underage@example.com",
+        "birthdate": date.today() - timedelta(days=14 * 365),
+        "status": "active",
+        "roles": ["customer"],
+    })
+
+    with pytest.raises(HTTPException) as exc:
+        run(call_verify_token(
+            {"id_token": "underage-token"},
+            conn,
+            decoded={"uid": "firebase-underage"},
+        ))
+
+    assert exc.value.status_code == 403
+    assert exc.value.detail == AGE_RESTRICTION_DETAIL
+    assert len(conn.queries) == 1
 
 
 def test_verify_token_valid_active_customer():
@@ -188,3 +246,128 @@ def test_verify_token_active_admin_is_allowed():
 
     assert result["user"]["roles"] == ["admin"]
     assert result["user"]["status"] == "active"
+
+
+@pytest.mark.asyncio
+async def test_register_sessions_and_admin_approval_routes(monkeypatch):
+    from datetime import date, timedelta
+    from unittest.mock import AsyncMock, patch
+    from types import SimpleNamespace
+    from contextlib import asynccontextmanager
+    import uuid
+    from routers.auth import (
+        ApproveUserRequest,
+        RegisterRequest,
+        get_me,
+        get_session_policy,
+        list_pending,
+        process_approval,
+        register,
+        session_heartbeat,
+        session_logout,
+    )
+
+    conn = AsyncMock()
+
+    @asynccontextmanager
+    async def _tx():
+        yield
+
+    conn.transaction = _tx
+
+    def _req_body(**kw):
+        defaults = dict(
+            id_token="tok", name="Asha", email="a@t.com",
+            phone="9999999999", birthdate=date(2000, 1, 1), role="customer",
+        )
+        defaults.update(kw)
+        return RegisterRequest(**defaults)
+
+    # Bad firebase token -> 401
+    with patch("routers.auth.verify_firebase_token", side_effect=RuntimeError("bad")):
+        with pytest.raises(HTTPException) as exc_401:
+            await register(_req_body(), conn=conn)
+    assert exc_401.value.status_code == 401
+
+    # Future birthdate -> 400
+    with patch("routers.auth.verify_firebase_token", return_value={"uid": "u1"}):
+        with pytest.raises(HTTPException) as exc_bd:
+            await register(_req_body(birthdate=date.today() + timedelta(days=1)), conn=conn)
+        assert exc_bd.value.status_code == 400
+
+        # Invalid admin invite code -> 403
+        monkeypatch.setenv("ADMIN_INVITE_CODE", "SECRET")
+        with pytest.raises(HTTPException) as exc_inv:
+            await register(_req_body(role="admin", invite_code="WRONG"), conn=conn)
+        assert exc_inv.value.status_code == 403
+
+        # Unsupported role -> 400
+        with pytest.raises(HTTPException) as exc_role:
+            await register(_req_body(role="critic"), conn=conn)
+        assert exc_role.value.status_code == 400
+
+        # Already registered -> 409
+        conn.fetchrow.return_value = {"id": "1", "status": "active"}
+        with pytest.raises(HTTPException) as exc_dup:
+            await register(_req_body(), conn=conn)
+        assert exc_dup.value.status_code == 409
+
+        # Customer happy path with missing role auto-seed fallback
+        uid = uuid.uuid4()
+        conn.fetchrow.return_value = None
+        conn.fetchval.side_effect = [uid, None, 10]
+        cust_res = await register(_req_body(role="customer"), conn=conn)
+        assert cust_res.status == "active" and "successful" in cust_res.message
+
+        # Manager pending approval path
+        conn.fetchval.side_effect = [uid, 11]
+        mgr_res = await register(_req_body(role="manager"), conn=conn)
+        assert mgr_res.status == "inactive" and "admin approval" in mgr_res.message
+
+    # session_heartbeat: 400 when missing, 401 when expired, active when valid
+    fake_req_no_hdr = SimpleNamespace(headers={})
+    with pytest.raises(HTTPException) as exc_hb400:
+        await session_heartbeat(fake_req_no_hdr, body=None, current_user={"id": uid}, conn=conn)
+    assert exc_hb400.value.status_code == 400
+
+    with patch("services.session_service.heartbeat_session", new=AsyncMock(return_value=(False, "Expired", None))):
+        with pytest.raises(HTTPException) as exc_hb401:
+            await session_heartbeat(fake_req_no_hdr, body={"session_id": "s1"}, current_user={"id": uid}, conn=conn)
+    assert exc_hb401.value.status_code == 401
+
+    fake_req_hdr = SimpleNamespace(headers={"x-session-id": "s1"})
+    with patch("services.session_service.heartbeat_session", new=AsyncMock(return_value=(True, "ok", {"id": "s1"}))):
+        hb_ok = await session_heartbeat(fake_req_hdr, body=None, current_user={"id": uid}, conn=conn)
+    assert hb_ok == {"status": "active", "session": {"id": "s1"}}
+
+    # session_logout calls revoke_session when session_id present
+    with patch("services.session_service.revoke_session", new=AsyncMock(return_value=True)) as rev_mock:
+        lo_ok = await session_logout(fake_req_hdr, body=None, conn=conn)
+    assert lo_ok == {"status": "logged_out"} and rev_mock.await_count == 1
+
+    # session/policy and /me
+    pol = await get_session_policy()
+    assert pol["customer_timeout_seconds"] > 0 and pol["warning_lead_seconds"] > 0
+    me_user = {"id": "u1", "roles": ["customer"]}
+    assert await get_me(me_user) == me_user
+
+    # Admin pending & approval
+    conn.fetch.return_value = [{"id": str(uid), "roles": None}]
+    assert await list_pending(_={"roles": ["admin"]}, conn=conn) == [{"id": str(uid), "roles": []}]
+
+    with pytest.raises(HTTPException) as exc_app400:
+        await process_approval(str(uid), ApproveUserRequest(action="hold"), admin={"id": str(uid)}, conn=conn)
+    assert exc_app400.value.status_code == 400
+
+    conn.execute.side_effect = ["UPDATE 0", "UPDATE 1", "UPDATE 1"]
+    with pytest.raises(HTTPException) as exc_app404:
+        await process_approval(str(uid), ApproveUserRequest(action="approve"), admin={"id": str(uid)}, conn=conn)
+    assert exc_app404.value.status_code == 404
+
+    with patch("routers.auth.write_audit", new=AsyncMock()) as aud:
+        r_ap = await process_approval(str(uid), ApproveUserRequest(action="approve"), admin={"id": str(uid)}, conn=conn)
+        r_rj = await process_approval(str(uid), ApproveUserRequest(action="reject"), admin={"id": str(uid)}, conn=conn)
+    assert r_ap == {"message": "User approved"}
+    assert r_rj == {"message": "User rejected"}
+    assert aud.await_args_list[0].args[3] == "manager_approved"
+    assert aud.await_args_list[1].args[3] == "manager_rejected"
