@@ -159,3 +159,66 @@ def test_feedback_rejects_invalid_reply_id():
             reply_id="not-a-valid-uuid",
             rating=1,
         )
+
+
+@pytest.mark.asyncio
+async def test_chat_endpoints_admin_logs_and_stream(monkeypatch):
+    from unittest.mock import AsyncMock
+    import config
+    from services import chatbot
+
+    assert chat._is_admin(None) is False
+    assert chat._is_admin({"role": "ADMIN"}) is True
+    assert chat._is_admin({"role": "customer", "roles": ["admin"]}) is True
+    assert chat._is_admin({"role": "customer", "roles": "Admin"}) is True
+    assert chat._is_admin({"role": "customer", "roles": ["customer"]}) is False
+
+    # Chat disabled -> 503
+    monkeypatch.setattr(config, "CHAT_ENABLED", False)
+    with pytest.raises(HTTPException) as exc_off:
+        await chat.chat(chat.ChatRequest(message="hi"), None)
+    assert exc_off.value.status_code == 503
+
+    monkeypatch.setattr(config, "CHAT_ENABLED", True)
+    conn = FakeConn()
+    conn.fetch = AsyncMock(return_value=[{"id": "1", "provider": "openai", "model": "gpt"}])
+    monkeypatch.setattr(chat, "get_pool", lambda: _resolved(FakePool(conn)))
+    monkeypatch.setattr(chat, "get_optional_user", lambda auth, c: _resolved({"id": "u1", "status": "suspended", "role": "admin"}))
+
+    # Suspended user loses admin access on /logs -> 403
+    with pytest.raises(HTTPException) as exc_adm:
+        await chat.chat_logs(chat.ChatLogQuery(), None)
+    assert exc_adm.value.status_code == 403
+
+    # Active admin sees filtered logs
+    monkeypatch.setattr(chat, "get_optional_user", lambda auth, c: _resolved({"id": "u1", "status": "active", "role": "admin"}))
+    logs = await chat.chat_logs(chat.ChatLogQuery(provider="openai", model="gpt", limit=5), None)
+    assert len(logs["logs"]) == 1
+    sql_logs, *args_logs = conn.fetch.await_args.args
+    assert "provider = $1 AND model = $2" in sql_logs and args_logs == ["openai", "gpt", 5]
+
+    # /chat handles busy / unavailable
+    monkeypatch.setattr(chatbot, "answer", AsyncMock(side_effect=chatbot.AssistantUnavailable("busy", busy=True)))
+    with pytest.raises(HTTPException) as exc_busy:
+        await chat.chat(chat.ChatRequest(message="hi"), None)
+    assert exc_busy.value.status_code == 503 and exc_busy.value.detail == chatbot.BUSY_REPLY
+
+    monkeypatch.setattr(chatbot, "answer", AsyncMock(return_value="Hello!"))
+    assert await chat.chat(chat.ChatRequest(message="hi"), None) == {"reply": "Hello!"}
+
+    # /stream 503 before SSE and SSE frames when ready
+    monkeypatch.setattr(chatbot, "_get_client", lambda: (_ for _ in ()).throw(chatbot.AssistantUnavailable("down")))
+    with pytest.raises(HTTPException) as exc_st:
+        await chat.chat_stream(chat.ChatRequest(message="hi"), None)
+    assert exc_st.value.status_code == 503
+
+    monkeypatch.setattr(chatbot, "_get_client", lambda: object())
+
+    async def fake_stream(*args):
+        yield {"type": "text", "text": "Hi"}
+
+    monkeypatch.setattr(chatbot, "answer_stream", fake_stream)
+    resp = await chat.chat_stream(chat.ChatRequest(message="hi"), None)
+    chunks = [c async for c in resp.body_iterator]
+    assert chunks == ['data: {"type": "text", "text": "Hi"}\n\n']
+    assert resp.headers["Cache-Control"] == "no-cache"

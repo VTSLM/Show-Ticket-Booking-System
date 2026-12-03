@@ -116,3 +116,27 @@ async def test_browse_nearby_joins_distances_into_the_query():
 async def test_india_cities_endpoint_lists_cities():
     cities = await india_cities()
     assert {"name", "state", "lat", "lng"} <= set(cities[0])
+
+
+def test_geo_precision_partial_coords_and_radius_boundary():
+    # Exact haversine precision kills cos division / EARTH_RADIUS / exponent mutants
+    d = haversine_km(*AHMEDABAD, 19.0760, 72.8777)
+    assert abs(d - 439.98) < 0.05
+
+    # Partial coordinates (only latitude set, longitude None) must NOT be treated as exact
+    partial = venue_point({"city": "Ahmedabad", "latitude": 23.1, "longitude": None})
+    assert partial == (AHMEDABAD[0], AHMEDABAD[1], False)
+
+    # Exact radius_km boundary (d == radius_km included, d > radius_km excluded)
+    v_exact = uuid4()
+    v_outside = uuid4()
+    found = venues_within(
+        [
+            {"id": v_exact, "latitude": AHMEDABAD[0], "longitude": AHMEDABAD[1]},
+            {"id": v_outside, "latitude": 23.0226, "longitude": 72.5714},
+        ],
+        *AHMEDABAD,
+        radius_km=0.0,
+    )
+    assert [f["venue_id"] for f in found] == [v_exact]
+    assert found[0]["distance_km"] == 0.0
