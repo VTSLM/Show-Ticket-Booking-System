@@ -54,7 +54,7 @@ for (const position of ["front", "center"]) {
     await expect(zones.first()).toContainText("VIP FAN PIT");
 
     // Whole layout fits in the view after auto-fit
-    const view = await page.locator("div.h-\\[550px\\]").boundingBox();
+    const view = await page.getByTestId("seat-map-viewport").boundingBox();
     const tiers = await page.getByTestId("arena-tiers").boundingBox();
     expect(tiers!.x).toBeGreaterThanOrEqual(view!.x - 1);
     expect(tiers!.x + tiers!.width).toBeLessThanOrEqual(view!.x + view!.width + 1);
@@ -76,4 +76,23 @@ test("seats and standing zones can still be clicked in an arena", async ({ page 
 test("cinema layouts keep their straight rows", async ({ page }) => {
   await open(page, "front", "cinema");
   await expect(page.getByTestId("arena-tiers")).toHaveCount(0);
+});
+
+// #266: the buttons, wheel and pinch share one zoom range, and zooming the
+// map does not scroll the page.
+test("seat map zooms from 10% to 300% and the wheel does not scroll the page", async ({ page }) => {
+  await open(page, "front");
+  const zoomOut = page.getByTitle("Zoom Out");
+  const zoomIn = page.getByTitle("Zoom In");
+  for (let i = 0; i < 25; i++) await zoomOut.click();
+  await expect(page.getByText("10%", { exact: true })).toBeVisible();
+  for (let i = 0; i < 30; i++) await zoomIn.click();
+  await expect(page.getByText("300%", { exact: true })).toBeVisible();
+
+  await page.getByTitle("Fit to Screen").click();
+  const before = await page.evaluate(() => window.scrollY);
+  const view = await page.getByTestId("seat-map-viewport").boundingBox();
+  await page.mouse.move(view!.x + view!.width / 2, view!.y + view!.height / 2);
+  await page.mouse.wheel(0, 600);
+  expect(await page.evaluate(() => window.scrollY)).toBe(before);
 });

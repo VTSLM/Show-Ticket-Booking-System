@@ -90,3 +90,42 @@ test("a failed attempt keeps the alternate method action available", async ({ pa
   await expect(page.getByText("Your last payment by card did not go through", { exact: false })).toBeVisible();
   await expect(page.getByRole("button", { name: /Try another payment method/ })).toBeEnabled();
 });
+
+// D18: the Razorpay handler and the status poll both see the success, and the
+// user used to get two "Payment confirmed" messages.
+test("a successful payment shows one confirmation message", async ({ page }) => {
+  await fakeLogin(page);
+  let status = "open";
+  await page.route(`**/api/bookings/${booking}`, (route) => route.fulfill({
+    json: { id: booking, status: "pending", total_amount: 490, seats_info: [] },
+  }));
+  await page.route(`**/api/payments/orders/${booking}/status`, (route) => route.fulfill({
+    json: { booking_id: booking, status },
+  }));
+  await page.route(`**/api/payments/booking/${booking}/attempts`, (route) => route.fulfill({
+    json: { booking_status: "pending", state: "none", retry_allowed: true },
+  }));
+  await page.route("**/api/payments/orders", (route) => route.fulfill({
+    json: { booking_id: booking, razorpay_order_id: "order_fixture", amount: 49000, currency: "INR", key_id: "fixture" },
+  }));
+  await page.route(`**/api/payments/orders/${booking}/verify`, (route) => {
+    status = "success";
+    return route.fulfill({ json: { booking_id: booking, status: "success" } });
+  });
+  await page.route(`**/api/tickets/bookings/${booking}/confirm`, (route) => route.fulfill({
+    json: { ticket_id: "t1" },
+  }));
+  await page.route("**/checkout.razorpay.com/**", (route) => route.fulfill({
+    contentType: "application/javascript",
+    body: "window.Razorpay = class { constructor(o) { this.o = o; } on() {} open() { this.o.handler({ razorpay_payment_id: 'pay_1', razorpay_order_id: 'order_fixture', razorpay_signature: 'sig' }); } };",
+  }));
+
+  await page.goto(`/payment?booking_id=${booking}`);
+  await page.getByLabel("Mobile number for Razorpay").fill("9876543210");
+  await page.getByRole("button", { name: "Pay ₹490.00" }).click();
+  await expect(page).toHaveURL(new RegExp(`/bookings/${booking}$`), { timeout: 15_000 });
+  const message = page.getByText("Payment confirmed. Your ticket is available in My Bookings.");
+  await expect(message.first()).toBeVisible();
+  await page.waitForTimeout(1500);
+  await expect(message).toHaveCount(1);
+});

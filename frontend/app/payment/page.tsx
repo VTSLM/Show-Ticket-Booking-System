@@ -1,5 +1,5 @@
 "use client";
-import { useState, useEffect, useCallback, Suspense } from "react";
+import { useState, useEffect, useCallback, useRef, Suspense } from "react";
 import { useSearchParams, useRouter } from "next/navigation";
 import Script from "next/script";
 import toast from "react-hot-toast";
@@ -74,13 +74,19 @@ function PaymentForm() {
     return () => { active = false; };
   }, [bookingId, authLoading, user]);
 
+  // Both the Razorpay handler and the status poll can see the payment succeed.
+  // Finish checkout once so the user gets one confirmation message.
+  const checkoutDone = useRef(false);
   const completeCheckout = useCallback(async () => {
+    if (checkoutDone.current) return;
+    checkoutDone.current = true;
     router.replace(`/bookings/${bookingId}`);
+    const toastId = `payment-confirmed-${bookingId}`;
     try {
       await ticketsApi.confirm(bookingId);
-      toast.success("Payment confirmed. Your ticket is available in My Bookings.");
+      toast.success("Payment confirmed. Your ticket is available in My Bookings.", { id: toastId });
     } catch {
-      toast.error("Payment confirmed. Open My Bookings to try downloading your ticket.");
+      toast.error("Payment confirmed. Open My Bookings to try downloading your ticket.", { id: toastId });
     }
   }, [bookingId, router]);
 
