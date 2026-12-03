@@ -386,6 +386,9 @@ async def test_recommendations_scoring_cache_ai_reasons_and_router_endpoints(mon
     assert rec.score_event({"event_id": "x", "event_type": "movie", "genre": "Sci-Fi", "artists": [], "cities": set()}, taste) == (0.0, [])
 
     # 2. _taste_summary, cache put/evict/expiry, and ai_reasons fallbacks
+    # Clear module-level cache state left by earlier tests so the eviction assertion
+    # is deterministic when this test is imported into a coverage-completion batch.
+    rec._reasons_cache.clear()
     summary = rec._taste_summary(taste)
     assert summary["likes_genres"] == ["Thriller"] and summary["likes_artists"] == ["Asha Rao"]
 

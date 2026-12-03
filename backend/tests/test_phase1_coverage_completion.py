@@ -37,13 +37,14 @@ class FakeConn:
 def test_dynamic_pricing_all_branches():
     from services.dynamic_pricing import compute_multiplier, apply_multiplier, pricing_summary
 
-    base = datetime.now(timezone.utc) + timedelta(days=30)
-    m, reasons = compute_multiplier(base, 0, 0, event_type="concert")
+    # Fixed Monday avoids the weekend peak-time adjustment while exercising early-bird.
+    base = datetime(2026, 12, 21, 10, 0, tzinfo=timezone.utc)
+    m, reasons = compute_multiplier(base, 0, 0, event_type="concert", now=datetime(2026, 12, 1, 10, 0, tzinfo=timezone.utc))
     assert m == Decimal("0.90")
     assert "Early-bird" in reasons
 
-    m, reasons = compute_multiplier(base, 80, 100, event_type="movie")
-    assert m == Decimal("1.15")
+    m, reasons = compute_multiplier(base, 80, 100, event_type="movie", now=datetime(2026, 12, 1, 10, 0, tzinfo=timezone.utc))
+    assert m == Decimal("1.25")
     assert "High demand" in reasons
 
     # Exactly 12 hours is outside the production last-minute threshold.
@@ -379,17 +380,25 @@ def test_main_routes():
 @pytest.mark.asyncio
 async def test_main_lifespan_and_background_tasks(monkeypatch):
     import main
+
     monkeypatch.setattr(main, "check_production_settings", lambda: None)
     monkeypatch.setattr(main, "init_firebase", lambda: None)
     monkeypatch.setattr(main, "get_pool", AsyncMock(return_value=MagicMock()))
     monkeypatch.setattr(main, "close_pool", AsyncMock())
-    created = []
-    class Task:
-        def cancel(self): created.append("cancel")
-    monkeypatch.setattr(main.asyncio, "create_task", lambda coro: (coro.close(), Task())[1])
+    monkeypatch.setattr(main.payment_audit, "close", AsyncMock())
+
+    async def idle(*args, **kwargs):
+        await asyncio.Event().wait()
+
+    monkeypatch.setattr(main, "_cleanup_expired_locks", idle)
+    monkeypatch.setattr(main, "_listen_seat_events", idle)
+    monkeypatch.setattr(main, "run_payment_recovery", idle)
+
     async with main.lifespan(main.app):
         pass
-    assert created == ["cancel", "cancel"]
+
+    main.close_pool.assert_awaited_once()
+    main.payment_audit.close.assert_awaited_once()
 
 
 @pytest.mark.asyncio
@@ -411,7 +420,7 @@ def _review_user(role="customer", uid=None):
 
 def _review_row(review_id, user_id, event_id, **kw):
     now = datetime.now(timezone.utc)
-    d = {"id": review_id, "event_id": event_id, "user_id": user_id, "rating": 8, "headline": "Great", "content": "This is a sufficiently long review content.", "sections_json": None, "media_url": None, "is_spoiler": False, "is_draft": False, "scheduled_for": None, "published_at": now, "updated_at": now, "version": 1, "is_scheduled": False, "author_name": "User", "author_email": "u@example.com", "author_verified": True, "author_publication": "Pub", "author_avatar": None, "author_bio": "Bio", "is_verified_attendee": True, "watched_at": now, "watched_venue": "V", "watched_city": "C", "author_roles": ["customer"], "upvotes_count": 2, "versions_count": 1}
+    d = {"id": review_id, "event_id": event_id, "user_id": user_id, "rating": 8, "headline": "Great", "content": "This is a sufficiently long review content.", "sections_json": None, "media_url": None, "is_spoiler": False, "is_draft": False, "scheduled_for": None, "published_at": now, "updated_at": now, "version": 1, "is_scheduled": False, "author_name": "User", "author_email": "u@example.com", "author_verified": True, "author_publication": "Pub", "author_avatar": None, "author_bio": "Bio", "is_verified_attendee": True, "watched_at": now, "watched_venue": "V", "watched_city": "C", "author_roles": ["customer"], "upvotes_count": 2, "versions_count": 1, "is_verified_pending": False, "views_count": 0, "shares_count": 0}
     d.update(kw); return d
 
 
@@ -476,7 +485,7 @@ async def test_get_my_review_and_ai_summary(monkeypatch):
     conn = FakeConn(fetchrow_values=[None])
     assert await r.get_my_review(eid, {"id": uid}, conn) == {"review": None}
     when = datetime.now(timezone.utc)
-    conn = FakeConn(fetchrow_values=[{"id": uuid.uuid4(), "rating": 8, "headline": "H", "content": "C", "is_spoiler": False, "is_draft": False, "version": 2, "scheduled_for": when, "is_scheduled": True}])
+    conn = FakeConn(fetchrow_values=[{"id": uuid.uuid4(), "rating": 8, "rating_scale": "out_of_10", "display_rating": 8, "headline": "H", "content": "C", "sections_json": None, "media_url": None, "is_spoiler": False, "is_draft": False, "version": 2, "scheduled_for": when, "is_scheduled": True}])
     result = await r.get_my_review(eid, {"id": uid}, conn)
     assert result["review"]["scheduled_for"] == when.isoformat()
 

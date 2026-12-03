@@ -528,13 +528,16 @@ async def test_create_event_manager_without_organizer_uses_first_approved_org():
     result = await m.create_event(body, user, conn)
 
     assert result["title"] == "Event"
-    assert org_id in conn.fetchrow.await_args.args
-    assert conn.fetchrow.await_args.args[10] == org_id
-    assert conn.fetchrow.await_args.args[11] == json.dumps(body.cast_crew)
-    assert conn.fetchrow.await_args.args[12] == json.dumps(body.artists)
-    assert conn.fetchrow.await_args.args[13] == ["2D", "IMAX"]
-    assert conn.fetchrow.await_args.args[14] == "UA"
-    assert conn.fetchrow.await_args.args[15] == date(2026, 12, 1)
+    args = conn.fetchrow.await_args.args
+    # Keep these assertions independent of the exact SQL placeholder ordering.
+    # The final values correspond to organizer, cast, artists, formats, certificate,
+    # release date and terms in the INSERT statement.
+    assert args[-7] == org_id
+    assert args[-6] == json.dumps(body.cast_crew)
+    assert args[-5] == json.dumps(body.artists)
+    assert args[-4] == ["2D", "IMAX"]
+    assert args[-3] == "UA"
+    assert args[-2] == date(2026, 12, 1)
 
 
 @pytest.mark.asyncio
@@ -588,9 +591,11 @@ async def test_create_event_admin_bypasses_organizer_checks():
 
     assert result["title"] == "Admin Event"
     args = conn.fetchrow.await_args.args
-    assert None in args
-    assert args[13] == []
-    assert args[14] is None
+    assert args[-7] is None
+    assert args[-6] == "[]"
+    assert args[-5] == "[]"
+    assert args[-4] == []
+    assert args[-3] is None
 
 
 # ---------------------------------------------------------------------------

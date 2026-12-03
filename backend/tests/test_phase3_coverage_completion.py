@@ -521,10 +521,11 @@ async def test_phase3_refund_initiation_notes_and_string_result(monkeypatch):
 
 
 @pytest.mark.asyncio
-async def test_phase3_refund_and_record_both_failure_paths(monkeypatch, capsys):
+async def test_phase3_refund_and_record_both_failure_paths(monkeypatch, caplog):
     monkeypatch.setattr(refund, "initiate_razorpay_refund", AsyncMock(side_effect=RuntimeError("gateway")))
-    await refund.refund_and_record("p1", "rp1", 100)
-    assert "manual follow-up" in capsys.readouterr().out
+    with caplog.at_level("WARNING"):
+        await refund.refund_and_record("p1", "rp1", 100)
+    assert any("Razorpay refund failed" in record.message for record in caplog.records)
 
     monkeypatch.setattr(refund, "initiate_razorpay_refund", AsyncMock(return_value="rfnd_1"))
     pool = MagicMock()
@@ -535,8 +536,9 @@ async def test_phase3_refund_and_record_both_failure_paths(monkeypatch, capsys):
     conn.execute.assert_called()
 
     monkeypatch.setattr(refund, "get_pool", AsyncMock(side_effect=RuntimeError("db")))
-    await refund.refund_and_record("p1", "rp1", 100)
-    assert "could not be saved" in capsys.readouterr().out
+    with caplog.at_level("ERROR"):
+        await refund.refund_and_record("p1", "rp1", 100)
+    assert any("could not be saved" in record.message for record in caplog.records)
 
 
 def test_phase3_refund_webhook_signature():

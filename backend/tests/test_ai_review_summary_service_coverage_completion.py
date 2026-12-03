@@ -15,6 +15,7 @@ def reset_client():
 
 def test_client_or_raise_without_api_key(monkeypatch):
     svc._client = None
+    monkeypatch.setenv("CHAT_PROVIDER", "openai")
     monkeypatch.delenv("OPENAI_API_KEY", raising=False)
     with pytest.raises(RuntimeError, match="OPENAI_API_KEY is not configured"):
         svc._client_or_raise()
@@ -26,40 +27,44 @@ def test_client_or_raise_creates_and_reuses_client(monkeypatch):
     fake_client = object()
     calls = []
 
-    monkeypatch.setattr(svc, "AsyncOpenAI", lambda api_key: calls.append(api_key) or fake_client)
+    monkeypatch.setattr(svc, "AsyncOpenAI", lambda api_key, base_url=None: calls.append((api_key, base_url)) or fake_client)
 
     assert svc._client_or_raise() is fake_client
     assert svc._client_or_raise() is fake_client
-    assert calls == ["test-key"]
+    assert calls == [("test-key", None)]
 
 
 @pytest.mark.asyncio
 async def test_call_json_returns_parsed_json(monkeypatch):
     response = MagicMock()
-    response.output_text = '  {"answer": "ok"}  '
+    response.choices = [MagicMock(message=MagicMock(content='  {"answer": "ok"}  '))]
     create = AsyncMock(return_value=response)
     client = MagicMock()
-    client.responses.create = create
+    client.chat.completions.create = create
     monkeypatch.setattr(svc, "_client_or_raise", lambda: client)
+    monkeypatch.setenv("CHAT_PROVIDER", "openai")
 
     result = await svc._call_json("instructions", '{"input": 1}')
 
     assert result == {"answer": "ok"}
     create.assert_awaited_once_with(
-        model=svc.MODEL_NAME,
-        instructions="instructions",
-        input='{"input": 1}',
+        model=svc._model(),
+        messages=[
+            {"role": "system", "content": "instructions"},
+            {"role": "user", "content": '{"input": 1}'},
+        ],
     )
 
 
 @pytest.mark.asyncio
 async def test_call_json_invalid_json_raises_runtime_error(monkeypatch):
     response = MagicMock()
-    response.output_text = "not-json"
+    response.choices = [MagicMock(message=MagicMock(content="not-json"))]
     create = AsyncMock(return_value=response)
     client = MagicMock()
-    client.responses.create = create
+    client.chat.completions.create = create
     monkeypatch.setattr(svc, "_client_or_raise", lambda: client)
+    monkeypatch.setenv("CHAT_PROVIDER", "openai")
 
     with pytest.raises(RuntimeError, match="AI returned invalid JSON: not-json") as exc:
         await svc._call_json("instructions", "payload")

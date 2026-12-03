@@ -364,7 +364,7 @@ async def test_cancel_without_request_uses_default_reason_and_no_comments():
         )
 
     assert result["status"] == "cancelled"
-    assert result["refund_status"] == "PROCESSED"
+    assert result["refund_status"] == "refunded"
     assert result["refund_amount"] == 900.0
     assert result["cancellation_charge"] == 100.0
     assert result["razorpay_refund_id"] == "rfnd_success"
@@ -454,7 +454,7 @@ async def test_cancel_unpaid_booking_no_refund_record_or_gateway():
         )
 
     assert result["refund_initiated"] is False
-    assert result["refund_status"] == "NOT_APPLICABLE"
+    assert result["refund_status"] == "not_applicable"
     assert result["refund_amount"] == 0.0
     assert gateway.await_count == 0
 
@@ -483,7 +483,7 @@ async def test_cancel_refund_record_insert_failure_is_swallowed():
             BOOKING_ID, None, CURRENT_USER, conn, None
         )
 
-    assert result["refund_status"] == "PROCESSED"
+    assert result["refund_status"] == "refunded"
 
 
 @pytest.mark.asyncio
@@ -520,15 +520,17 @@ async def test_cancel_background_task_path_marks_processed_and_schedules_refund(
             BOOKING_ID, tasks, CURRENT_USER, conn, None
         )
 
-    assert result["refund_status"] == "PROCESSED"
+    assert result["refund_status"] == "refunded"
     assert result["refund_initiated"] is True
     assert len(tasks.tasks) == 1
 
     await tasks()
     refund_and_record.assert_awaited_once_with(
-        PAYMENT_ID,
+        str(PAYMENT_ID),
         "pay_rzp_123",
         90000,
+        None,
+        BOOKING_ID,
     )
 
 
@@ -556,7 +558,7 @@ async def test_cancel_gateway_returns_string_success():
             BOOKING_ID, None, CURRENT_USER, conn, None
         )
 
-    assert result["refund_status"] == "PROCESSED"
+    assert result["refund_status"] == "refunded"
     assert result["razorpay_refund_id"] == "rfnd_string"
 
 
@@ -589,7 +591,7 @@ async def test_cancel_gateway_dict_processed_updates_refund_payment_and_booking(
             BOOKING_ID, None, CURRENT_USER, conn, None
         )
 
-    assert result["refund_status"] == "PROCESSED"
+    assert result["refund_status"] == "refunded"
     assert result["razorpay_refund_id"] == "rfnd_processed"
     sql = [c.args[0] for c in conn.execute.await_args_list]
     assert any("SET razorpay_refund_id" in s for s in sql)
@@ -627,7 +629,7 @@ async def test_cancel_gateway_dict_failed_notifies_admins():
             BOOKING_ID, None, CURRENT_USER, conn, None
         )
 
-    assert result["refund_status"] == "FAILED"
+    assert result["refund_status"] == "failed"
     assert result["message"].startswith("Booking cancelled. Automatic gateway refund failed")
     notify_admins.assert_awaited_once()
 
@@ -658,7 +660,7 @@ async def test_cancel_gateway_dict_pending_updates_pending_status():
             BOOKING_ID, None, CURRENT_USER, conn, None
         )
 
-    assert result["refund_status"] == "PENDING"
+    assert result["refund_status"] == "pending"
     assert result["razorpay_refund_id"] == "rfnd_pending"
 
 
@@ -691,7 +693,7 @@ async def test_cancel_gateway_exception_marks_failed_and_alerts_admins():
             BOOKING_ID, None, CURRENT_USER, conn, None
         )
 
-    assert result["refund_status"] == "FAILED"
+    assert result["refund_status"] == "failed"
     assert result["razorpay_refund_id"] is None
     notify_admins.assert_awaited_once()
 
@@ -731,7 +733,7 @@ async def test_cancel_notification_branches_success_and_email():
             BOOKING_ID, None, CURRENT_USER, conn, None
         )
 
-    assert result["refund_status"] == "PROCESSED"
+    assert result["refund_status"] == "refunded"
     assert create_notification.await_count == 2
     send_email.assert_awaited_once()
 
@@ -865,7 +867,7 @@ async def test_refund_status_with_refund_record():
     )
 
     assert result["booking_status"] == "confirmed"
-    assert result["refund_status"] == "PROCESSED"
+    assert result["refund_status"] == "refunded"
     assert result["total_amount"] == 1000.0
     assert result["refund_amount"] == 700.0
     assert result["refund"]["id"] == "refund-1"
@@ -886,7 +888,7 @@ async def test_refund_status_uses_booking_status_when_refund_status_exists():
         BOOKING_ID, CURRENT_USER, conn
     )
 
-    assert result["refund_status"] == "REFUNDED"
+    assert result["refund_status"] == "refunded"
     assert result["refund"] is None
 
 
@@ -903,7 +905,7 @@ async def test_refund_status_handles_refund_query_exception():
     )
 
     assert result["refund"] is None
-    assert result["refund_status"] == "NOT_APPLICABLE"
+    assert result["refund_status"] == "not_applicable"
 
 
 # ---------------------------------------------------------------------------
@@ -1212,7 +1214,7 @@ async def test_admin_list_without_filters():
         conn=conn,
     )
 
-    assert result == [{"booking_id": BOOKING_ID, "refund_status": "PENDING"}]
+    assert result == [{"booking_id": BOOKING_ID, "refund_status": "pending", "refund_status_label": "Refund pending"}]
     assert conn.fetch.await_args.args[1:] == ()
 
 
@@ -1229,8 +1231,8 @@ async def test_admin_list_with_refund_status_filter():
     )
 
     args = conn.fetch.await_args.args
-    assert args[1] == "FAILED"
-    assert "UPPER(b.refund_status)" in args[0]
+    assert args[1] == ["FAILED", "REFUND_FAILED"]
+    assert "UPPER(COALESCE(b.refund_status, 'NOT_APPLICABLE')) = ANY" in args[0]
 
 
 @pytest.mark.asyncio
@@ -1263,7 +1265,7 @@ async def test_admin_list_with_both_filters():
     )
 
     args = conn.fetch.await_args.args
-    assert args[1:] == ("PROCESSED", "%Alice%")
+    assert args[1:] == (["COMPLETED", "PROCESSED", "REFUNDED", "SUCCESSFUL"], "%Alice%")
 
 
 @pytest.mark.asyncio
@@ -1326,7 +1328,7 @@ async def test_admin_retry_refund_success_string_response():
             conn,
         )
 
-    assert result["refund_status"] == "PROCESSED"
+    assert result["refund_status"] == "refunded"
     assert result["razorpay_refund_id"] == "rfnd_retry"
 
 
@@ -1354,7 +1356,7 @@ async def test_admin_retry_refund_processing_dict_response():
             conn,
         )
 
-    assert result["refund_status"] == "PROCESSING"
+    assert result["refund_status"] == "pending"
 
 
 @pytest.mark.asyncio
