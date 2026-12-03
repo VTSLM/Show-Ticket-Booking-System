@@ -1,0 +1,88 @@
+{
+  "requirement": "NFR-08",
+  "workload": {
+    "concurrent_users": 50,
+    "requests_per_user": 6,
+    "pattern": "2x create order, 1x attempts check, 1x signed capture webhook, 2x verify"
+  },
+  "environment": {
+    "date": "2026-12-01T17:19:18.874522+00:00",
+    "machine": "Linux 7.2.15-200.fc44.x86_64 x86_64, 4 CPU",
+    "server": "uvicorn, 1 worker, asyncpg pool max 10",
+    "database": "local PostgreSQL 16 (all migrations applied)",
+    "gateway": "Razorpay Test Mode orders; isolated signed capture fixtures; no charges"
+  },
+  "requests": 297,
+  "wall_seconds": 85.98,
+  "throughput_rps": 3.5,
+  "error_rate": 0.101,
+  "status_counts": {
+    "create_order": {
+      "200": 93,
+      "409": 3,
+      "503": 4
+    },
+    "attempts": {
+      "200": 27,
+      "0": 23
+    },
+    "webhook": {
+      "200": 49
+    },
+    "verify": {
+      "200": 98
+    }
+  },
+  "latency_ms": {
+    "create_order": {
+      "p50": 12137,
+      "p95": 46173,
+      "max": 58239
+    },
+    "attempts": {
+      "p50": 58509,
+      "p95": 60026,
+      "max": 60042
+    },
+    "webhook": {
+      "p50": 12573,
+      "p95": 28688,
+      "max": 33271
+    },
+    "verify": {
+      "p50": 357,
+      "p95": 449,
+      "max": 739
+    }
+  },
+  "database": {
+    "bookings_confirmed": 49,
+    "payment_orders": 49,
+    "max_orders_per_booking": 1,
+    "payments": 49,
+    "max_payments_per_booking": 1,
+    "receipts": 49,
+    "tickets": 49,
+    "max_tickets_per_booking": 1,
+    "seats_booked": 49,
+    "seats_in_two_bookings": 0,
+    "audit_rows": 294,
+    "webhook_audit_rows": 49,
+    "webhook_events": 49
+  },
+  "checks": {
+    "every booking confirmed once": false,
+    "one Razorpay order per booking": false,
+    "one simulated payment record per booking": false,
+    "one receipt per booking": false,
+    "one ticket per booking": false,
+    "one captured event and webhook audit per booking": false,
+    "every seat booked, none twice": false,
+    "double-clicks got the same order": false,
+    "duplicate verify returned the same receipt": false,
+    "all requests succeeded": false
+  },
+  "passed": false,
+  "create_order_503": 4,
+  "gateway_rate_limited": null
+}

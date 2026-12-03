@@ -9,17 +9,25 @@ DELETE /api/profile/photo  → remove profile photo
 Email is not editable here because it is the Firebase login identity.
 """
 import re
+import smtplib
 from datetime import date
-from typing import Optional
+from typing import Literal, Optional
 
 import asyncpg
 from fastapi import APIRouter, Depends, File, HTTPException, UploadFile
 from pydantic import BaseModel, Field, field_validator
 
+from config import OTP_EXPIRY_MINUTES
 from database import get_conn
 from dependencies import get_current_user
 from services.avatar_storage import (
     MAX_UPLOAD_BYTES, AvatarError, delete_avatar, process_image, upload_avatar,
+)
+from services.otp_email_service import (
+    is_2fa_session_fresh,
+    issue_otp,
+    send_otp_email,
+    verify_otp,
 )
 
 router = APIRouter(prefix="/api/profile", tags=["profile"])
@@ -164,3 +172,152 @@ async def remove_my_photo(
     )
     await delete_avatar(old_url)
     return await _load_profile(conn, current_user["id"])
+
+
+# ── Critic Email OTP 2FA (NFR-12) ────────────────────────────────────────────
+
+TwoFAPurpose = Literal["critic_2fa_enable", "critic_2fa_disable", "critic_2fa_challenge"]
+
+
+class TwoFARequestOtpBody(BaseModel):
+    purpose: TwoFAPurpose = "critic_2fa_enable"
+
+
+class TwoFAVerifyOtpBody(BaseModel):
+    code: str = Field(min_length=6, max_length=6)
+    purpose: TwoFAPurpose = "critic_2fa_enable"
+
+    @field_validator("code")
+    @classmethod
+    def digits_only(cls, v: str) -> str:
+        v = v.strip()
+        if len(v) != 6 or not v.isdigit():
+            raise ValueError("OTP code must be a 6-digit number")
+        return v
+
+
+def _require_critic_for_2fa(user: dict) -> None:
+    roles = user.get("roles") or []
+    if "critic" not in roles and "admin" not in roles:
+        raise HTTPException(
+            status_code=403,
+            detail="Email OTP two-factor authentication is restricted to approved critics.",
+        )
+
+
+@router.get("/2fa/status")
+async def get_2fa_status(
+    current_user: dict = Depends(get_current_user),
+    conn: asyncpg.Connection = Depends(get_conn),
+):
+    """Return the user's current 2FA status and session freshness."""
+    row = await conn.fetchrow(
+        "SELECT is_2fa_enabled, twofa_verified_at FROM users WHERE id = $1",
+        current_user["id"],
+    )
+    is_enabled = bool(row["is_2fa_enabled"]) if row else bool(current_user.get("is_2fa_enabled", False))
+    verified_at = row["twofa_verified_at"] if row else current_user.get("twofa_verified_at")
+    roles = current_user.get("roles") or []
+    session_fresh = is_2fa_session_fresh(
+        {"is_2fa_enabled": is_enabled, "twofa_verified_at": verified_at}
+    )
+    return {
+        "is_2fa_enabled": is_enabled,
+        "twofa_verified_at": verified_at.isoformat() if verified_at else None,
+        "session_verified": session_fresh,
+        "is_critic": ("critic" in roles or "admin" in roles),
+    }
+
+
+@router.post("/2fa/request-otp")
+async def request_2fa_otp(
+    body: TwoFARequestOtpBody,
+    current_user: dict = Depends(get_current_user),
+    conn: asyncpg.Connection = Depends(get_conn),
+):
+    """Generate and email a 6-digit OTP to an approved critic's registered email."""
+    _require_critic_for_2fa(current_user)
+    row = await conn.fetchrow(
+        "SELECT email, name, is_2fa_enabled FROM users WHERE id = $1",
+        current_user["id"],
+    )
+    if not row:
+        raise HTTPException(status_code=404, detail="User not found")
+
+    is_enabled = bool(row["is_2fa_enabled"])
+    if body.purpose == "critic_2fa_enable" and is_enabled:
+        raise HTTPException(status_code=400, detail="Two-factor authentication is already enabled")
+    if body.purpose in ("critic_2fa_disable", "critic_2fa_challenge") and not is_enabled:
+        raise HTTPException(status_code=400, detail="Two-factor authentication is not enabled yet")
+
+    code = await issue_otp(conn, current_user["id"], body.purpose, ttl_minutes=OTP_EXPIRY_MINUTES)
+    try:
+        await send_otp_email(
+            user_email=row["email"],
+            user_name=row["name"],
+            otp_code=code,
+            purpose=body.purpose,
+            ttl_minutes=OTP_EXPIRY_MINUTES,
+        )
+    except (RuntimeError, smtplib.SMTPException, OSError):
+        raise HTTPException(
+            status_code=503,
+            detail="Could not send verification code email. Check SMTP configuration and try again.",
+        )
+
+    return {
+        "sent": True,
+        "email": row["email"],
+        "expires_in_minutes": OTP_EXPIRY_MINUTES,
+    }
+
+
+@router.post("/2fa/verify")
+async def verify_2fa_otp(
+    body: TwoFAVerifyOtpBody,
+    current_user: dict = Depends(get_current_user),
+    conn: asyncpg.Connection = Depends(get_conn),
+):
+    """Verify the 6-digit email OTP and enable, disable, or verify the critic's 2FA session."""
+    _require_critic_for_2fa(current_user)
+    ok = await verify_otp(conn, current_user["id"], body.code, body.purpose)
+    if not ok:
+        raise HTTPException(status_code=400, detail="Invalid or expired OTP code")
+
+    if body.purpose == "critic_2fa_enable":
+        row = await conn.fetchrow(
+            """
+            UPDATE users
+            SET is_2fa_enabled = true, twofa_verified_at = now(), updated_at = now()
+            WHERE id = $1
+            RETURNING is_2fa_enabled, twofa_verified_at
+            """,
+            current_user["id"],
+        )
+    elif body.purpose == "critic_2fa_disable":
+        row = await conn.fetchrow(
+            """
+            UPDATE users
+            SET is_2fa_enabled = false, twofa_verified_at = NULL, updated_at = now()
+            WHERE id = $1
+            RETURNING is_2fa_enabled, twofa_verified_at
+            """,
+            current_user["id"],
+        )
+    else:
+        row = await conn.fetchrow(
+            """
+            UPDATE users
+            SET twofa_verified_at = now(), updated_at = now()
+            WHERE id = $1
+            RETURNING is_2fa_enabled, twofa_verified_at
+            """,
+            current_user["id"],
+        )
+
+    return {
+        "verified": True,
+        "is_2fa_enabled": bool(row["is_2fa_enabled"]),
+        "twofa_verified_at": row["twofa_verified_at"].isoformat() if row["twofa_verified_at"] else None,
+        "session_verified": True,
+    }

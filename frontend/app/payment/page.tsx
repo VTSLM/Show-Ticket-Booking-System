@@ -1,10 +1,10 @@
 "use client";
-import { useState, useEffect, Suspense } from "react";
+import { useState, useEffect, useCallback, Suspense } from "react";
 import { useSearchParams, useRouter } from "next/navigation";
 import Script from "next/script";
 import toast from "react-hot-toast";
 import { friendlyErrorMessage } from "@/lib/errorMessages";
-import { bookingsApi, paymentsApi, ticketsApi } from "@/lib/api";
+import { bookingsApi, paymentsApi, ticketsApi, type BookingPaymentStatus, type PaymentAttempts } from "@/lib/api";
 import { useAuth } from "@/contexts/AuthContext";
 
 interface PaymentVerification {
@@ -36,6 +36,10 @@ declare global {
   }
 }
 
+const METHOD_LABELS: Record<string, string> = {
+  card: "card", upi: "UPI", netbanking: "net banking", wallet: "wallet", emi: "EMI", paylater: "pay later",
+};
+
 function PaymentForm() {
   const params = useSearchParams();
   const router = useRouter();
@@ -44,10 +48,14 @@ function PaymentForm() {
   const [booking, setBooking] = useState<any>(null);
   const [loading, setLoading] = useState(true);
   const [paying, setPaying] = useState(false);
+  const [confirmingFree, setConfirmingFree] = useState(false);
   const [verifying, setVerifying] = useState(false);
   const [checkoutReady, setCheckoutReady] = useState(false);
   const [checkoutError, setCheckoutError] = useState("");
   const [verification, setVerification] = useState<PaymentVerification | null>(null);
+  const [paymentState, setPaymentState] = useState<BookingPaymentStatus["status"] | "checking">("checking");
+  const [attempts, setAttempts] = useState<PaymentAttempts | null>(null);
+  const [checkingAttempts, setCheckingAttempts] = useState(false);
   const [phone, setPhone] = useState<string | null>(null);
   const contact = phone ?? profile?.phone ?? "";
 
@@ -56,6 +64,8 @@ function PaymentForm() {
     let active = true;
     setLoading(true);
     setVerification(null);
+    setPaymentState("checking");
+    setAttempts(null);
     setCheckoutError("");
     bookingsApi.get(bookingId)
       .then((result) => { if (active) setBooking(result); })
@@ -64,29 +74,88 @@ function PaymentForm() {
     return () => { active = false; };
   }, [bookingId, authLoading, user]);
 
-  const verifyCheckout = async (response: PaymentVerification) => {
-    setVerification(response);
-    setVerifying(true);
-    setCheckoutError("");
-    try {
-      await paymentsApi.verify(bookingId, response);
-    } catch {
-      setCheckoutError("We could not confirm your payment. Retry verification before trying to pay again.");
-      setVerifying(false);
-      return;
-    }
+  const completeCheckout = useCallback(async () => {
+    router.replace(`/bookings/${bookingId}`);
     try {
       await ticketsApi.confirm(bookingId);
       toast.success("Payment confirmed. Your ticket is available in My Bookings.");
     } catch {
       toast.error("Payment confirmed. Open My Bookings to try downloading your ticket.");
     }
-    router.push(`/bookings/${bookingId}`);
+  }, [bookingId, router]);
+
+  const refreshAttempts = useCallback(async () => {
+    setCheckingAttempts(true);
+    try {
+      const result = await paymentsApi.attempts(bookingId);
+      setAttempts(result);
+    } catch {
+      // Checkout still checks the gateway before allowing an existing order to reopen.
+    } finally {
+      setCheckingAttempts(false);
+    }
+  }, [bookingId]);
+
+  const watchPayment = !!booking && booking.status !== "confirmed" && Number(booking.total_amount) > 0;
+  useEffect(() => {
+    if (!watchPayment || verifying) return;
+    let stopped = false;
+    let lastStatus: BookingPaymentStatus["status"] | undefined;
+    let timer: ReturnType<typeof setTimeout>;
+    const poll = async () => {
+      try {
+        const current = await paymentsApi.status(bookingId);
+        if (stopped) return;
+        setPaymentState(current.status);
+        if (current.status === "success") {
+          await completeCheckout();
+          return;
+        }
+        if (["needs_review", "expired", "cancelled"].includes(current.status)) return;
+        if (current.status === "open" && lastStatus !== "open") void refreshAttempts();
+        lastStatus = current.status;
+      } catch {
+        // A transient status error should never prompt a second payment.
+      }
+      if (!stopped) timer = setTimeout(poll, 4000);
+    };
+    void poll();
+    return () => {
+      stopped = true;
+      clearTimeout(timer);
+    };
+  }, [watchPayment, bookingId, completeCheckout, refreshAttempts, verifying]);
+
+  const verifyCheckout = async (response: PaymentVerification) => {
+    setVerification(response);
+    setVerifying(true);
+    setCheckoutError("");
+    try {
+      const result = await paymentsApi.verify(bookingId, response);
+      setPaymentState(result.status);
+      setVerification(null);
+      if (result.status !== "success") {
+        setCheckoutError(
+          "Your payment has not been confirmed. Check its status before trying to pay again."
+        );
+        setVerifying(false);
+        setPaying(false);
+        return;
+      }
+
+      await completeCheckout();
+    } catch {
+      setCheckoutError("We could not confirm your payment. Retry verification before trying to pay again.");
+    } finally {
+      setVerifying(false);
+      setPaying(false);
+    }
   };
 
   const handlePay = async () => {
     const Razorpay = window.Razorpay;
-    if (!Razorpay || !booking || booking.status !== "pending" || paying || verification) return;
+    if (!Razorpay || !booking || booking.status !== "pending" || paying || verification
+        || paymentState !== "open" || attempts?.retry_allowed === false || checkingAttempts) return;
 
     const digits = contact.trim().replace(/[\s()-]/g, "");
     const paymentContact = /^\d{10}$/.test(digits) ? `+91${digits}` : digits;
@@ -113,12 +182,26 @@ function PaymentForm() {
         modal: { ondismiss: () => setPaying(false) },
       });
       checkout.on("payment.failed", () => {
-        setCheckoutError("Razorpay could not complete the payment. You can retry with the same booking.");
+        setCheckoutError("Razorpay could not complete this attempt. Checking its status before you try again.");
+        void refreshAttempts();
       });
       checkout.open();
     } catch (error) {
       setCheckoutError(friendlyErrorMessage(error, "Could not open checkout. Please try again."));
       setPaying(false);
+    }
+  };
+
+  const handleConfirmFree = async () => {
+    setCheckoutError("");
+    setConfirmingFree(true);
+    try {
+      await ticketsApi.confirmFree(bookingId);
+      toast.success("Booking confirmed. Your ticket is available in My Bookings.");
+      router.push(`/bookings/${bookingId}`);
+    } catch (error) {
+      setCheckoutError(friendlyErrorMessage(error, "Could not confirm your free booking. Please try again."));
+      setConfirmingFree(false);
     }
   };
 
@@ -183,90 +266,153 @@ function PaymentForm() {
 
   const seats = booking.seats_info || [];
   const total = Number(booking.total_amount);
+  const discount = Number(booking.discount_amount);
+  const canConfirmFree = booking.status === "pending" && total === 0;
   const canPay = booking.status === "pending" && total > 0;
+  const statusStyle = booking.status === "confirmed"
+    ? "bg-emerald-400/10 text-emerald-300"
+    : booking.status === "pending"
+      ? "bg-amber-400/10 text-amber-200"
+      : "bg-[var(--surface-raised)] text-[var(--muted)]";
 
   return (
-    <div className="max-w-lg mx-auto px-4 py-10">
-      <div className="card">
-        <h1 className="text-2xl font-bold mb-4">Complete Payment</h1>
-        <div className="space-y-3 text-sm mb-6">
-          <div className="flex justify-between">
-            <span className="text-gray-500">Booking ID</span>
-            <span className="font-mono">{bookingId.slice(0, 16)}...</span>
+    <div className="mx-auto w-full max-w-lg px-4 py-8 sm:py-12">
+      <section aria-labelledby="checkout-title" className="card space-y-6 p-6 sm:p-8">
+        <header className="space-y-1">
+          <p className="text-xs font-semibold uppercase tracking-widest text-[var(--muted)]">Booking checkout</p>
+          <h1 id="checkout-title" className="text-2xl font-bold tracking-tight">
+            {total === 0 ? "Free booking" : "Complete Payment"}
+          </h1>
+          {booking.event_title && (
+            <p className="break-words text-sm text-[var(--muted)]">{booking.event_title}</p>
+          )}
+        </header>
+        <dl className="space-y-4 border-t border-[var(--border)] pt-5 text-sm text-[var(--muted)]">
+          <div className="flex items-start justify-between gap-4">
+            <dt className="shrink-0">Booking ID</dt>
+            <dd className="min-w-0 break-all text-right font-mono text-xs leading-5 text-[var(--foreground)]">
+              {booking.booking_number || bookingId}
+            </dd>
           </div>
-          <div className="flex justify-between">
-            <span className="text-gray-500">Seats</span>
-            <span>{seats.map((s: any) => `${s.row_label}${s.seat_number}`).join(", ") || `${seats.length} seats`}</span>
+          {seats.length > 0 && (
+            <div className="flex items-start justify-between gap-4">
+              <dt className="shrink-0">Seats</dt>
+              <dd className="min-w-0 break-words text-right text-[var(--foreground)]">
+                {seats.map((s: any) => `${s.row_label}${s.seat_number}`).join(", ")}
+              </dd>
+            </div>
+          )}
+          <div className="flex items-center justify-between gap-4">
+            <dt>Status</dt>
+            <dd className={`rounded-full px-2.5 py-1 text-xs font-medium capitalize ${statusStyle}`}>
+              {booking.status}
+            </dd>
           </div>
-          <div className="flex justify-between">
-            <span className="text-gray-500">Status</span>
-            <span className={`px-2 py-0.5 rounded-full text-xs ${
-              booking.status === "confirmed" ? "bg-green-100 text-green-700" : "bg-yellow-100 text-yellow-700"
-            }`}>{booking.status}</span>
-          </div>
-          {Number(booking.discount_amount) > 0 && (
+        </dl>
+
+        <dl className="space-y-2 rounded-xl border border-[var(--border)] bg-[var(--surface-raised)] p-4 text-sm tabular-nums">
+          {discount > 0 && (
             <>
-              <div className="border-t pt-3 flex justify-between">
-                <span className="text-gray-500">Subtotal</span>
-                <span>₹{Number(booking.subtotal_amount).toFixed(2)}</span>
+              <div className="flex justify-between gap-3">
+                <dt className="text-[var(--muted)]">Subtotal</dt>
+                <dd className="shrink-0">₹{Number(booking.subtotal_amount).toFixed(2)}</dd>
               </div>
-              <div className="flex justify-between text-green-600">
-                <span>
+              <div className="flex justify-between gap-3 pb-2 text-emerald-300">
+                <dt className="min-w-0 break-words">
                   Coupon {booking.coupon_code ? `(${booking.coupon_code})` : ""}
-                </span>
-                <span>-₹{Number(booking.discount_amount).toFixed(2)}</span>
+                </dt>
+                <dd className="shrink-0">−₹{discount.toFixed(2)}</dd>
               </div>
             </>
           )}
-          <div className="border-t pt-3 flex justify-between font-bold text-lg">
-            <span>Total</span>
-            <span className="text-red-500">₹{parseFloat(booking.total_amount).toFixed(2)}</span>
+          <div className={`flex items-baseline justify-between gap-3 ${discount > 0 ? "border-t border-[var(--border)] pt-3" : ""}`}>
+            <dt className="font-semibold">Total</dt>
+            <dd className="text-xl font-bold">₹{total.toFixed(2)}</dd>
           </div>
-        </div>
+        </dl>
 
-        {booking.status === "confirmed" ? (
-          <div className="text-center">
-            <p className="text-green-600 font-semibold mb-3">Payment already completed!</p>
-            <button
-              onClick={handleDownloadPdf}
-              className="btn-primary inline-block"
-            >
-              Download Ticket PDF
+        <div className="space-y-3">
+          {booking.status === "confirmed" ? (
+            <div className="space-y-3">
+              <p className="text-sm font-semibold text-emerald-300">
+                {total === 0 ? "Booking confirmed" : "Payment confirmed"}
+              </p>
+              <button onClick={handleDownloadPdf} className="btn-primary w-full">
+                Download Ticket PDF
+              </button>
+            </div>
+          ) : canConfirmFree ? (
+            <button onClick={handleConfirmFree} disabled={confirmingFree} className="btn-primary w-full">
+              {confirmingFree ? "Confirming booking…" : "Confirm free booking"}
             </button>
-          </div>
-        ) : verification ? (
-          <button onClick={() => verifyCheckout(verification)} disabled={verifying} className="btn-primary w-full py-3">
-            {verifying ? "Verifying payment…" : "Retry payment verification"}
-          </button>
-        ) : canPay ? (
-          <>
-            <Script
-              src="https://checkout.razorpay.com/v1/checkout.js"
-              onReady={() => setCheckoutReady(true)}
-              onError={() => setCheckoutError("Razorpay could not load. Refresh this page to try again.")}
-            />
-            <label htmlFor="payment-contact" className="block text-sm mb-1">Mobile number for Razorpay</label>
-            <input
-              id="payment-contact"
-              type="tel"
-              autoComplete="tel"
-              placeholder="+91 90000 90000"
-              className="input w-full mb-3"
-              value={contact}
-              onChange={(event) => setPhone(event.target.value)}
-              disabled={paying}
-            />
-            <button onClick={handlePay} disabled={!checkoutReady || paying} className="btn-primary w-full text-lg py-3">
-              {paying ? "Opening Razorpay…" : `Pay ₹${total.toFixed(2)}`}
+          ) : paymentState === "success" ? (
+            <p role="status">Payment confirmed. Opening your booking…</p>
+          ) : paymentState === "needs_review" ? (
+            <p role="status">Your payment was received but the booking needs review. Contact support with your booking ID.</p>
+          ) : paymentState === "expired" || paymentState === "cancelled" ? (
+            <p role="status">This booking is no longer available. Select tickets again to start a new booking.</p>
+          ) : verification ? (
+            <button onClick={() => verifyCheckout(verification)} disabled={verifying} className="btn-primary w-full py-3">
+              {verifying ? "Verifying payment…" : "Retry payment verification"}
             </button>
-          </>
-        ) : (
-          <p>{booking.status === "pending"
-            ? "Online payment requires a booking total greater than ₹0."
-            : "This booking is no longer available for payment."}</p>
-        )}
-        {checkoutError && <p role="alert" className="mt-3 text-sm text-red-400">{checkoutError}</p>}
-      </div>
+          ) : paymentState === "pending" || (canPay && attempts?.retry_allowed === false) ? (
+            <div className="space-y-3">
+              <p role="status">{paymentState === "pending"
+                ? "We’re checking your payment. You can close this page and check My Bookings later."
+                : attempts?.message}</p>
+              <button onClick={refreshAttempts} disabled={checkingAttempts} className="btn-primary w-full">
+                {checkingAttempts ? "Checking payment…" : "Check payment status again"}
+              </button>
+            </div>
+          ) : canPay && paymentState === "checking" ? (
+            <p>Checking booking status…</p>
+          ) : canPay ? (
+            <>
+              {attempts?.state === "failed" && (
+                <p className="rounded-lg border border-amber-500/30 bg-amber-500/10 p-3 text-sm text-amber-300">
+                  Your last payment{attempts.last_method
+                    ? ` by ${METHOD_LABELS[attempts.last_method] ?? attempts.last_method}`
+                    : ""} did not go through. Choose another payment method in Razorpay to try again.
+                </p>
+              )}
+              <Script
+                src="https://checkout.razorpay.com/v1/checkout.js"
+                onReady={() => setCheckoutReady(true)}
+                onError={() => setCheckoutError("Razorpay could not load. Refresh this page to try again.")}
+              />
+              <div className="space-y-2">
+                <label htmlFor="payment-contact" className="block text-sm font-medium">Mobile number for Razorpay</label>
+                <input
+                  id="payment-contact"
+                  type="tel"
+                  autoComplete="tel"
+                  placeholder="+91 90000 90000"
+                  className="input"
+                  value={contact}
+                  onChange={(event) => setPhone(event.target.value)}
+                  disabled={paying}
+                />
+              </div>
+              <button onClick={handlePay} disabled={!checkoutReady || paying || checkingAttempts} className="btn-primary w-full">
+                {paying ? "Opening Razorpay…" : attempts?.state === "failed"
+                  ? `Try another payment method · ₹${total.toFixed(2)}`
+                  : `Pay ₹${total.toFixed(2)}`}
+              </button>
+            </>
+          ) : (
+            <p className="text-sm text-[var(--muted)]">
+              {booking.status === "pending"
+                ? "Online payment requires a booking total greater than ₹0."
+                : "This booking is no longer available for payment."}
+            </p>
+          )}
+          {checkoutError && (
+            <p role="alert" className="rounded-lg border border-red-400/20 bg-red-400/10 px-3 py-2 text-sm text-red-300">
+              {checkoutError}
+            </p>
+          )}
+        </div>
+      </section>
     </div>
   );
 }

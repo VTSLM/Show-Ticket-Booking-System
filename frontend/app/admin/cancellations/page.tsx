@@ -5,6 +5,7 @@ import { cancellationsApi, AdminCancellationItem } from "@/lib/cancellationsApi"
 import { useAuth } from "@/contexts/AuthContext";
 import { useRouter } from "next/navigation";
 import toast from "react-hot-toast";
+import { normalizeRefundStatus, REFUND_STATUS_LABELS } from "@/lib/refundStatus";
 
 export default function AdminCancellationsPage() {
   const { isAdmin, loading: authLoading } = useAuth();
@@ -96,11 +97,10 @@ export default function AdminCancellationsPage() {
           className="rounded-xl border border-[#2a2f45] bg-[#121524] px-4 py-2.5 text-xs text-white focus:border-blue-500 focus:outline-none"
         >
           <option value="all">All Refund Statuses</option>
-          <option value="PROCESSED">PROCESSED (Completed)</option>
-          <option value="PROCESSING">PROCESSING (Initiated)</option>
-          <option value="PENDING">PENDING</option>
-          <option value="REFUND_FAILED">FAILED (Action Needed)</option>
-          <option value="NOT_APPLICABLE">NOT_APPLICABLE (Unpaid)</option>
+          <option value="refunded">Refunded (Completed)</option>
+          <option value="pending">Refund pending</option>
+          <option value="failed">Refund failed (Action Needed)</option>
+          <option value="not_applicable">No refund (Unpaid)</option>
         </select>
 
         <button
@@ -135,8 +135,8 @@ export default function AdminCancellationsPage() {
                 </tr>
               ) : (
                 cancellations.map((item) => {
-                  const status = (item.refund_status || "NOT_APPLICABLE").toUpperCase();
-                  const isFailed = status.includes("FAILED");
+                  const status = normalizeRefundStatus(item.refund_status);
+                  const isFailed = status === "failed";
 
                   return (
                     <tr key={item.booking_id} className="hover:bg-[#181c30]/50 transition-colors">
@@ -158,16 +158,16 @@ export default function AdminCancellationsPage() {
                       <td className="py-3.5 px-4">
                         <span
                           className={`inline-block px-2.5 py-0.5 rounded-full text-[10px] font-bold ${
-                            ["PROCESSED", "REFUNDED"].includes(status)
+                            status === "refunded"
                               ? "bg-emerald-500/10 text-emerald-400 border border-emerald-500/30"
                               : isFailed
                               ? "bg-red-500/10 text-red-400 border border-red-500/30"
-                              : status === "NOT_APPLICABLE"
+                              : status === "not_applicable"
                               ? "bg-gray-500/10 text-gray-400"
                               : "bg-amber-500/10 text-amber-400 border border-amber-500/30"
                           }`}
                         >
-                          {status}
+                          {REFUND_STATUS_LABELS[status]}
                         </span>
                         {item.razorpay_refund_id && (
                           <div className="font-mono text-[10px] text-gray-500 mt-1">{item.razorpay_refund_id}</div>

@@ -3,6 +3,7 @@ from fastapi.security import HTTPBearer, HTTPAuthorizationCredentials
 import asyncpg
 from database import get_conn
 from firebase_admin_setup import EMAIL_NOT_VERIFIED, is_email_verified, verify_firebase_token
+from services.age_policy import AGE_RESTRICTION_DETAIL, is_underage
 
 security = HTTPBearer()
 
@@ -30,6 +31,7 @@ async def get_current_user(
         """
         SELECT u.id, u.firebase_uid, u.name, u.email, u.phone, u.birthdate, u.status,
                u.is_verified, u.publication, u.avatar_url, u.bio,
+               u.is_2fa_enabled, u.twofa_verified_at,
                array_agg(r.code) FILTER (WHERE r.code IS NOT NULL) AS roles
         FROM users u
         LEFT JOIN user_roles ur ON ur.user_id = u.id
@@ -43,6 +45,13 @@ async def get_current_user(
         raise HTTPException(status_code=404, detail="User profile not found. Please register first.")
     user = dict(row)
     user["roles"] = list(user["roles"]) if user["roles"] else []
+
+    if is_underage(user.get("birthdate")):
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail=AGE_RESTRICTION_DETAIL,
+        )
+
     # Only active accounts may use the API. Pending managers and blocked users are
     # turned away here, not just on the login screen.
     if user["status"] != "active":

@@ -5,6 +5,7 @@ from fastapi.middleware.cors import CORSMiddleware
 
 from config import CORS_ORIGINS, IS_PRODUCTION, check_production_settings
 from database import get_pool, close_pool
+from services import payment_audit
 from error_handling import CatchUnhandledErrors
 from firebase_admin_setup import init_firebase
 from path_ids import validate_path_ids
@@ -16,7 +17,7 @@ from routers.seats import router as seats_router
 from routers.payments import router as payments_router
 from routers.bookings import router as bookings_router
 from routers.cancellations import router as cancellations_router
-from routers.tickets import router as tickets_router
+from routers.tickets import router as tickets_router, email_paid_booking_ticket
 from routers.reviews import router as reviews_router
 from routers.support import router as support_router
 from routers.profile import router as profile_router
@@ -32,7 +33,9 @@ from routers.chat import router as chat_router
 from routers.manager_analytics import router as manager_analytics_router
 from routers.ticket_transfers import router as ticket_transfers_router
 from routers.recommendations import router as recommendations_router
+from routers.payment_admin import router as payment_admin_router
 from services.ticket_transfer import expire_pending_transfers
+from services.payment_recovery import run_payment_recovery
 from services.transfer_demo_payments import reconcile_pending
 from services.transfer_notifier import deliver_pending
 
@@ -48,7 +51,7 @@ async def _cleanup_expired_locks():
                 rows = await conn.fetch(
                     """UPDATE show_seats
                        SET status='available', locked_by=NULL, locked_until=NULL, locked_price=NULL
-                       WHERE status='locked' AND locked_until < NOW()
+                       WHERE status='locked' AND locked_until < NOW() AND payment_booking_id IS NULL
                        RETURNING id, show_id"""
                 )
                 if rows:
@@ -103,13 +106,19 @@ async def _listen_seat_events():
 async def lifespan(app: FastAPI):
     check_production_settings()
     init_firebase()
-    await get_pool()
+    pool = await get_pool()
     cleanup_task = asyncio.create_task(_cleanup_expired_locks())
     listen_task = asyncio.create_task(_listen_seat_events())
-    yield
-    cleanup_task.cancel()
-    listen_task.cancel()
-    await close_pool()
+    payment_task = asyncio.create_task(run_payment_recovery(pool, email_paid_booking_ticket))
+    tasks = (cleanup_task, listen_task, payment_task)
+    try:
+        yield
+    finally:
+        for task in tasks:
+            task.cancel()
+        await asyncio.gather(*tasks, return_exceptions=True)
+        await payment_audit.close()
+        await close_pool()
 
 
 app = FastAPI(
@@ -165,6 +174,7 @@ app.include_router(chat_router)
 app.include_router(manager_analytics_router)
 app.include_router(ticket_transfers_router)
 app.include_router(recommendations_router)
+app.include_router(payment_admin_router)
 
 @app.get("/")
 def root():

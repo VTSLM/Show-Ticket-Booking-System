@@ -17,6 +17,8 @@ from services.cancellation_policy_service import (
     get_show_cancellation_policy,
     evaluate_cancellation_eligibility,
 )
+from services import refund_status as rs
+from services.payment_audit import AuditEvent, audited
 from services.refund_service import (
     initiate_razorpay_refund,
     refund_and_record,
@@ -288,8 +290,10 @@ async def cancel_booking(
                 str(booking["payment_id"]),
                 booking["transaction_id"],
                 amount_paise,
+                refund_id_db,
+                booking_id,
             )
-            gateway_status = "PROCESSED"
+            gateway_status = "PENDING"
         else:
             try:
                 rz_res = await initiate_razorpay_refund(
@@ -450,7 +454,8 @@ async def cancel_booking(
     return {
         "status": "cancelled",
         "refund_initiated": has_transaction,
-        "refund_status": gateway_status,
+        "refund_status": rs.normalize(gateway_status),
+        "refund_status_label": rs.LABELS[rs.normalize(gateway_status)],
         "refund_amount": refund_amount,
         "cancellation_charge": cancellation_charge,
         "razorpay_refund_id": gateway_refund_id,
@@ -494,10 +499,14 @@ async def get_booking_refund_status(
         except Exception:
             pass
 
+    raw_status = booking.get("refund_status") or (refund["status"] if refund else None)
+    if refund:
+        refund["status"] = rs.normalize(refund.get("status"))
     return {
         "booking_id": booking_id,
         "booking_status": booking["status"],
-        "refund_status": booking.get("refund_status") or (refund["status"] if refund else "NOT_APPLICABLE"),
+        "refund_status": rs.normalize(raw_status),
+        "refund_status_label": rs.LABELS[rs.normalize(raw_status)],
         "total_amount": float(booking.get("total_amount", 0.0)),
         "cancellation_charge": float(booking.get("cancellation_charge", 0.0)),
         "refund_amount": float(booking.get("refund_amount", 0.0)),
@@ -520,7 +529,18 @@ async def razorpay_refund_webhook(
     - refund.failed
     """
     body = await request.body()
+    audit = AuditEvent("webhook.refund", source="webhook", actor_user_id=None)
+    async with audited(audit):
+        result = await _process_refund_webhook(body, x_razorpay_signature, conn, audit)
+        audit.response = result
+        if result.get("status") in ("ignored", "duplicate"):
+            audit.outcome = "rejected" if result.get("status") == "ignored" else "success"
+        return result
 
+
+async def _process_refund_webhook(
+    body: bytes, x_razorpay_signature: Optional[str], conn: asyncpg.Connection, audit: AuditEvent
+) -> dict:
     if not RAZORPAY_WEBHOOK_SECRET:
         raise HTTPException(status_code=500, detail="Razorpay webhook secret not configured on server")
 
@@ -538,6 +558,12 @@ async def razorpay_refund_webhook(
     payload = data.get("payload", {}).get("refund", {}).get("entity", {})
     refund_id = payload.get("id")
     rz_payment_id = payload.get("payment_id")
+    audit.operation = f"webhook.{event or 'unknown'}"
+    audit.gateway_refund_id = refund_id
+    audit.gateway_payment_id = rz_payment_id
+    audit.amount_paise = payload.get("amount")
+    audit.currency = payload.get("currency")
+    audit.request = {"event": event, "refund": payload}
 
     if not refund_id:
         return {"status": "ignored", "reason": "No refund entity found"}
@@ -552,12 +578,16 @@ async def razorpay_refund_webhook(
 
     refund_row = await conn.fetchrow(
         """
-        SELECT r.id, r.booking_id, r.user_id, r.amount, r.status,
-               b.event_title, u.email AS user_email, u.name AS user_name
+        SELECT r.id, r.booking_id, r.user_id, r.payment_id, r.amount, r.status,
+               e.title AS event_title, u.email AS user_email, u.name AS user_name
         FROM refunds r
         JOIN bookings b ON b.id = r.booking_id
+        JOIN shows s ON s.id = b.show_id
+        JOIN events e ON e.id = s.event_id
         JOIN users u ON u.id = r.user_id
-        WHERE r.razorpay_refund_id = $1 OR r.razorpay_payment_id = $2
+        WHERE r.razorpay_refund_id = $1
+           OR (r.razorpay_refund_id IS NULL AND r.razorpay_payment_id = $2)
+        ORDER BY (r.razorpay_refund_id = $1) DESC NULLS LAST, r.created_at DESC
         LIMIT 1
         """,
         refund_id,
@@ -569,8 +599,16 @@ async def razorpay_refund_webhook(
 
     db_refund_id = refund_row["id"]
     booking_id = refund_row["booking_id"]
+    audit.booking_id = str(booking_id)
     user_id = str(refund_row["user_id"])
     refund_amount = float(refund_row["amount"])
+    current = rs.normalize(refund_row.get("status"))
+
+    # Razorpay retries webhooks; a refund that already reached this state is a no-op.
+    if (event == "refund.processed" and current == rs.REFUNDED) or (
+        event == "refund.failed" and current in (rs.FAILED, rs.REFUNDED)
+    ):
+        return {"status": "duplicate", "event": event}
 
     if event == "refund.processed":
         await conn.execute(
@@ -586,6 +624,18 @@ async def razorpay_refund_webhook(
             "UPDATE bookings SET refund_status = 'REFUNDED', updated_at = now() WHERE id = $1::uuid",
             booking_id,
         )
+        if refund_row.get("payment_id"):
+            await conn.execute(
+                """
+                UPDATE payments
+                SET status = 'refunded', razorpay_refund_id = $1,
+                    refunded_amount = $2, refunded_at = COALESCE(refunded_at, now())
+                WHERE id = $3::uuid
+                """,
+                refund_id,
+                refund_amount,
+                refund_row["payment_id"],
+            )
         await create_notification(
             conn,
             user_id,
@@ -663,8 +713,8 @@ async def list_admin_cancellations(
     params = []
 
     if refund_status and refund_status != "all":
-        params.append(refund_status.upper())
-        conditions.append(f"UPPER(b.refund_status) = ${len(params)}")
+        params.append(rs.raw_values_for(refund_status))
+        conditions.append(f"UPPER(COALESCE(b.refund_status, 'NOT_APPLICABLE')) = ANY(${len(params)}::text[])")
 
     if search and search.strip():
         params.append(f"%{search.strip()}%")
@@ -695,7 +745,14 @@ async def list_admin_cancellations(
         *params,
     )
 
-    return [dict(r) for r in rows]
+    items = []
+    for r in rows:
+        item = rs.with_status_fields(dict(r))
+        item["detailed_refund_status"] = (
+            rs.normalize(item["detailed_refund_status"]) if item.get("detailed_refund_status") else None
+        )
+        items.append(item)
+    return items
 
 
 @router.post("/admin/refunds/{refund_id}/retry")
@@ -733,7 +790,8 @@ async def retry_failed_refund(
         )
         new_rz_refund_id = rz_res if isinstance(rz_res, str) else (rz_res.get("id") or rz_res.get("refund_id"))
         raw_status = (rz_res.get("status") or "PENDING").upper() if isinstance(rz_res, dict) else "PROCESSED"
-        new_status = "PROCESSED" if (raw_status in ("PROCESSED", "REFUNDED") or isinstance(rz_res, str)) else "PROCESSING"
+        canon = rs.REFUNDED if (raw_status in ("PROCESSED", "REFUNDED") or isinstance(rz_res, str)) else rs.PENDING
+        new_status = rs.REFUND_ROW_VALUE[canon]
 
         await conn.execute(
             """
@@ -751,14 +809,14 @@ async def retry_failed_refund(
         )
 
         await conn.execute(
-            "UPDATE bookings SET refund_status = $1 WHERE id = $2::uuid",
-            new_status,
+            "UPDATE bookings SET refund_status = $1, updated_at = now() WHERE id = $2::uuid",
+            rs.BOOKING_VALUE[canon],
             refund["booking_id"],
         )
 
         return {
             "status": "success",
-            "refund_status": new_status,
+            "refund_status": canon,
             "razorpay_refund_id": new_rz_refund_id,
         }
 

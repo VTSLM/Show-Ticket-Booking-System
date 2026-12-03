@@ -8,9 +8,11 @@ import { useAuth } from "@/contexts/AuthContext";
 import AiReviewSummaryCard from "@/components/AiReviewSummary";
 import {
   reviewsApi,
+  formatCriticRating,
   Audience,
   EventReviews,
   MyReview,
+  RatingScale,
   Review,
   ReviewComment,
   ReportReason,
@@ -32,7 +34,7 @@ const MIN_LEAD_MS = 2 * 60 * 1000; // pick a time at least 2 minutes ahead (serv
 const minScheduleInput = () => toLocalInput(new Date(Date.now() + MIN_LEAD_MS));
 const maxScheduleInput = () => toLocalInput(new Date(Date.now() + 364 * 24 * 60 * 60 * 1000));
 
-// "TF Verified" = reviews by people who booked a ticket for this event on TicketFlow
+// "TF Verified" = reviews written after the reviewer's TicketFlow show had ended
 type ReviewTab = Audience | "verified";
 
 // "Watched on 14 Nov, PVR Ahmedabad" — from the show the reviewer booked
@@ -40,16 +42,42 @@ const watchedLine = (r: Review) => {
   if (!r.watched_at) return null;
   const day = new Date(r.watched_at).toLocaleDateString("en-IN", { day: "numeric", month: "short" });
   const place = [r.watched_venue, r.watched_city].filter(Boolean).join(" ");
-  return place ? `Watched on ${day}, ${place}` : `Watched on ${day}`;
+  // a show that hasn't started yet is booked, not watched
+  const label = new Date(r.watched_at).getTime() > Date.now() ? "Booked for" : "Watched on";
+  return place ? `${label} ${day}, ${place}` : `${label} ${day}`;
 };
 
 const EMPTY_FORM = {
   rating: 8,
+  rating_scale: "out_of_10" as RatingScale,
+  display_rating: 8,
   headline: "",
   content: "",
   is_spoiler: false,
   media_url: "",
   sections: {} as Record<string, string>,
+};
+
+const RATING_SCALE_OPTIONS: { value: RatingScale; label: string; min: number; max: number; step: number }[] = [
+  { value: "out_of_5", label: "Out of 5 ★", min: 0.5, max: 5, step: 0.5 },
+  { value: "out_of_10", label: "Out of 10", min: 1, max: 10, step: 0.5 },
+  { value: "percentage", label: "Percentage %", min: 0, max: 100, step: 1 },
+];
+
+const convertRatingToScale = (normalized10: number, targetScale: RatingScale): number => {
+  if (targetScale === "out_of_5") {
+    return Math.min(5, Math.max(0.5, Math.round(normalized10) / 2));
+  }
+  if (targetScale === "percentage") {
+    return Math.min(100, Math.max(0, Math.round(normalized10 * 10)));
+  }
+  return Math.min(10, Math.max(1, Math.round(normalized10 * 2) / 2));
+};
+
+const normalizeFromScale = (scale: RatingScale, value: number): number => {
+  if (scale === "out_of_5") return Math.min(10, Math.max(1, Math.round(value * 2 * 10) / 10));
+  if (scale === "percentage") return Math.min(10, Math.max(1, Math.round((value / 10) * 10) / 10));
+  return Math.min(10, Math.max(1, Math.round(value * 10) / 10));
 };
 
 const CRITIC_SECTION_OPTIONS = [
@@ -71,6 +99,12 @@ const countWords = (text: string, secs?: Record<string, string>) => {
   return count;
 };
 
+const formatReadingTime = (words: number) => {
+  if (words <= 0) return "0 min read";
+  if (words < 100) return "< 1 min read";
+  return `~${Math.ceil(words / 200)} min read`;
+};
+
 function ScoreCard({
   label,
   score,
@@ -83,7 +117,7 @@ function ScoreCard({
   total: number;
 }) {
   return (
-    <div className="card text-center">
+    <div className="card p-5 text-center">
       <p className="text-xs font-semibold uppercase tracking-widest text-slate-400">{label}</p>
       {total === 0 ? (
         <p className="mt-3 text-sm text-slate-500">No reviews yet</p>
@@ -254,8 +288,22 @@ function ReviewCard({
     </div>
   );
 
+  const shareReview = async () => {
+    const shareUrl = `${window.location.origin}/events/${review.event_id}/reviews#review-${review.id}`;
+    try {
+      if (navigator.clipboard?.writeText) {
+        await navigator.clipboard.writeText(shareUrl);
+      }
+      const res = await reviewsApi.recordShare(review.id);
+      onChange({ ...review, shares_count: res.shares_count });
+      toast.success("Review link copied");
+    } catch {
+      toast.success("Link ready to share");
+    }
+  };
+
   return (
-    <article className="card">
+    <article id={`review-${review.id}`} className="card p-5">
       <div className="flex items-start justify-between gap-4">
         <div>
           <p className="font-semibold text-white">
@@ -269,9 +317,9 @@ function ReviewCard({
             {review.is_verified_attendee && (
               <span
                 className="ml-2 rounded-md bg-emerald-500/20 px-2 py-0.5 text-xs text-emerald-300"
-                title="This reviewer booked a ticket for this event on TicketFlow"
+                title="Written after the reviewer attended this event, booked on TicketFlow"
               >
-                ✓ Verified attendee
+                ✓ TF Verified
               </span>
             )}
             {isCritic && (
@@ -286,15 +334,28 @@ function ReviewCard({
           <p className="text-xs text-slate-500">
             {fmtDate(review.published_at)}
             {review.version > 1 && " · edited"}
-            {review.is_verified_attendee && " · Booked on TicketFlow"}
+            {review.is_verified_attendee && " · Attended via TicketFlow"}
           </p>
           {watchedLine(review) && (
             <p className="text-xs text-emerald-300/80">🎟 {watchedLine(review)}</p>
           )}
+          {isMine && review.is_verified_pending && (
+            <p className="mt-1 text-xs text-amber-300/90">
+              Not TF Verified yet. Edit your review after you have watched the show to get the tag.
+            </p>
+          )}
         </div>
-        <div className="shrink-0 rounded-xl border border-slate-700 px-3 py-1 text-lg font-bold text-blue-400">
-          {review.rating.toFixed(1)}
-        </div>
+        {(() => {
+          const fmt = formatCriticRating(review.rating, review.rating_scale, review.display_rating);
+          return (
+            <div className="shrink-0 rounded-xl border border-slate-700 px-3 py-1 text-right">
+              <div className="text-lg font-bold text-blue-400">{fmt.primary}</div>
+              {fmt.normalized && (
+                <div className="text-[11px] text-slate-400">{fmt.normalized}</div>
+              )}
+            </div>
+          );
+        })()}
       </div>
 
       <h3 className="mt-3 text-lg font-bold text-white">{review.headline}</h3>
@@ -344,7 +405,7 @@ function ReviewCard({
         </div>
       )}
 
-      <div className="mt-4 flex items-center gap-4 border-t border-slate-800 pt-3 text-sm">
+      <div className="mt-4 flex flex-wrap items-center gap-4 border-t border-slate-800 pt-3 text-sm">
         <button
           onClick={upvote}
           className={review.has_upvoted ? "font-semibold text-blue-400" : "text-slate-400 hover:text-white"}
@@ -357,6 +418,16 @@ function ReviewCard({
         >
           💬 Comments ({review.comments_count})
         </button>
+        <button
+          type="button"
+          onClick={shareReview}
+          className="text-slate-400 hover:text-white"
+        >
+          🔗 Share ({review.shares_count ?? 0})
+        </button>
+        <span className="text-xs text-slate-500" title="Total views">
+          👁 {review.views_count ?? 0}
+        </span>
         {!isMine && (
           <button
             onClick={() => {
@@ -542,6 +613,30 @@ export default function EventReviewsPage() {
     load();
   }, [load]);
 
+  // Record a single view per review per browser session for analytics (FR-24)
+  useEffect(() => {
+    if (!data?.reviews?.length || typeof window === "undefined") return;
+    const key = "tf_viewed_reviews";
+    let seen: string[] = [];
+    try {
+      seen = JSON.parse(sessionStorage.getItem(key) || "[]");
+    } catch {
+      seen = [];
+    }
+    const seenSet = new Set(seen);
+    const unseen = data.reviews.filter((r) => !seenSet.has(r.id));
+    if (unseen.length === 0) return;
+
+    unseen.forEach((r) => seenSet.add(r.id));
+    try {
+      sessionStorage.setItem(key, JSON.stringify(Array.from(seenSet).slice(-200)));
+    } catch {}
+
+    unseen.forEach((r) => {
+      reviewsApi.recordView(r.id).catch(() => {});
+    });
+  }, [data?.reviews]);
+
   // The logged-in user's own review for this event (one review per user)
   const loadMine = useCallback(async () => {
     if (!token || !eventId) return setMine(null);
@@ -604,12 +699,18 @@ export default function EventReviewsPage() {
 
     const cleanedSections = isCritic && Object.keys(form.sections).length > 0 ? form.sections : undefined;
     const cleanedMedia = isCritic && form.media_url?.trim() ? form.media_url.trim() : undefined;
+    const effectiveScale: RatingScale = isCritic ? form.rating_scale : "out_of_10";
+    const effectiveDisplay = isCritic ? form.display_rating : form.rating;
+    const effectiveRating = isCritic ? normalizeFromScale(effectiveScale, effectiveDisplay) : form.rating;
 
     setSubmitting(true);
     try {
       if (editingId) {
         const updatePayload = {
           ...form,
+          rating: effectiveRating,
+          rating_scale: effectiveScale,
+          display_rating: effectiveDisplay,
           sections: cleanedSections,
           media_url: cleanedMedia,
         };
@@ -639,6 +740,9 @@ export default function EventReviewsPage() {
         await reviewsApi.submit(token, {
           event_id: eventId,
           ...form,
+          rating: effectiveRating,
+          rating_scale: effectiveScale,
+          display_rating: effectiveDisplay,
           sections: cleanedSections,
           media_url: cleanedMedia,
           ...extra,
@@ -667,6 +771,8 @@ export default function EventReviewsPage() {
     setEditingId(mine.id);
     setForm({
       rating: mine.rating,
+      rating_scale: mine.rating_scale || "out_of_10",
+      display_rating: mine.display_rating ?? mine.rating,
       headline: mine.headline,
       content: mine.content,
       is_spoiler: mine.is_spoiler,
@@ -706,6 +812,8 @@ export default function EventReviewsPage() {
     setEditingId(r.id);
     setForm({
       rating: r.rating,
+      rating_scale: r.rating_scale || "out_of_10",
+      display_rating: r.display_rating ?? r.rating,
       headline: r.headline,
       content: r.content,
       is_spoiler: r.is_spoiler,
@@ -846,7 +954,7 @@ export default function EventReviewsPage() {
       </div>
 
       {mine?.is_draft && !showForm && (
-        <div className="card mt-4 border border-slate-600 bg-slate-800/40">
+        <div className="card p-5 mt-4 border border-slate-600 bg-slate-800/40">
           <p className="text-xs font-semibold uppercase tracking-widest text-slate-300">
             📝 Draft — only you can see this
           </p>
@@ -872,7 +980,7 @@ export default function EventReviewsPage() {
       )}
 
       {mine?.is_scheduled && mine.scheduled_for && !showForm && (
-        <div className="card mt-4 border border-amber-500/40 bg-amber-500/5">
+        <div className="card p-5 mt-4 border border-amber-500/40 bg-amber-500/5">
           <p className="text-xs font-semibold uppercase tracking-widest text-amber-300">
             ⏰ Scheduled — only you can see this
           </p>
@@ -902,7 +1010,7 @@ export default function EventReviewsPage() {
       )}
 
       {showForm && (
-        <form onSubmit={submit} className="card mt-4 space-y-3">
+        <form onSubmit={submit} className="card p-5 mt-4 space-y-3">
           <p className="font-semibold text-white">
             {editingId
               ? editingDraft
@@ -921,18 +1029,83 @@ export default function EventReviewsPage() {
             </div>
           )}
 
-          <div>
-            <label className="text-sm text-slate-300">Rating: {form.rating.toFixed(1)} / 10</label>
-            <input
-              type="range"
-              min={1}
-              max={10}
-              step={0.5}
-              value={form.rating}
-              onChange={(e) => setForm({ ...form, rating: Number(e.target.value) })}
-              className="w-full"
-            />
-          </div>
+          {isCritic ? (
+            <div className="space-y-2 rounded-lg border border-slate-800 bg-slate-900/50 p-3">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <label className="text-sm text-slate-300">
+                  Rating Scale &amp; Score:{" "}
+                  <span className="font-semibold text-blue-400">
+                    {formatCriticRating(form.rating, form.rating_scale, form.display_rating).primary}
+                  </span>
+                  {form.rating_scale !== "out_of_10" && (
+                    <span className="ml-2 text-xs text-slate-400">
+                      (Normalized: {form.rating.toFixed(1)} / 10)
+                    </span>
+                  )}
+                </label>
+                <div className="flex flex-wrap gap-1.5" role="group" aria-label="Rating scale">
+                  {RATING_SCALE_OPTIONS.map((opt) => (
+                    <button
+                      key={opt.value}
+                      type="button"
+                      onClick={() => {
+                        const converted = convertRatingToScale(form.rating, opt.value);
+                        setForm({
+                          ...form,
+                          rating_scale: opt.value,
+                          display_rating: converted,
+                          rating: normalizeFromScale(opt.value, converted),
+                        });
+                      }}
+                      className={`rounded-md border px-2.5 py-1 text-xs font-medium transition-colors ${
+                        form.rating_scale === opt.value
+                          ? "border-blue-500 bg-blue-500/20 text-blue-300"
+                          : "border-slate-700 text-slate-400 hover:text-white"
+                      }`}
+                    >
+                      {opt.label}
+                    </button>
+                  ))}
+                </div>
+              </div>
+              {(() => {
+                const activeOpt =
+                  RATING_SCALE_OPTIONS.find((o) => o.value === form.rating_scale) ||
+                  RATING_SCALE_OPTIONS[1];
+                return (
+                  <input
+                    type="range"
+                    min={activeOpt.min}
+                    max={activeOpt.max}
+                    step={activeOpt.step}
+                    value={form.display_rating}
+                    onChange={(e) => {
+                      const val = Number(e.target.value);
+                      setForm({
+                        ...form,
+                        display_rating: val,
+                        rating: normalizeFromScale(form.rating_scale, val),
+                      });
+                    }}
+                    className="w-full"
+                  />
+                );
+              })()}
+            </div>
+          ) : (
+            <div>
+              <label className="text-sm text-slate-300">Rating: {form.rating.toFixed(1)} / 10</label>
+              <input
+                type="range"
+                min={1}
+                max={10}
+                step={0.5}
+                value={form.rating}
+                onChange={(e) => setForm({ ...form, rating: Number(e.target.value) })}
+                className="w-full"
+              />
+            </div>
+          )}
           <input
             className="input"
             placeholder="Headline (3–255 chars)"
@@ -951,21 +1124,30 @@ export default function EventReviewsPage() {
             onChange={(e) => setForm({ ...form, content: e.target.value })}
           />
 
-          {isCritic && (
-            <div className="text-right text-xs text-slate-400">
-              Total words:{" "}
-              <span
-                className={
-                  countWords(form.content, form.sections) < 10 || countWords(form.content, form.sections) > 1000
-                    ? "font-semibold text-amber-400"
-                    : "font-semibold text-emerald-400"
-                }
-              >
-                {countWords(form.content, form.sections)}
-              </span>{" "}
-              (10–1000 words required for critics)
-            </div>
-          )}
+          {isCritic && (() => {
+            const totalWords = countWords(form.content, form.sections);
+            return (
+              <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-slate-400">
+                <span>
+                  Estimated reading time:{" "}
+                  <span className="font-semibold text-blue-300">{formatReadingTime(totalWords)}</span>
+                </span>
+                <span>
+                  Total words:{" "}
+                  <span
+                    className={
+                      totalWords < 10 || totalWords > 1000
+                        ? "font-semibold text-amber-400"
+                        : "font-semibold text-emerald-400"
+                    }
+                  >
+                    {totalWords}
+                  </span>{" "}
+                  (10–1000 words required for critics)
+                </span>
+              </div>
+            );
+          })()}
 
           {isCritic && (
             <div className="space-y-3 rounded-lg border border-slate-800 bg-slate-900/60 p-3">

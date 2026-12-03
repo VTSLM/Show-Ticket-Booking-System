@@ -44,6 +44,7 @@ export interface EventFormValues {
   description: string;
   poster_url: string;
   backdrop_url: string;
+  trailer_url: string;
   release_date: string;
   certificate: string;
   formats: string[];
@@ -74,6 +75,7 @@ export function eventToFormValues(ev?: any): EventFormValues {
     description: ev?.description ?? "",
     poster_url: ev?.poster_url ?? "",
     backdrop_url: ev?.backdrop_url ?? "",
+    trailer_url: ev?.trailer_url ?? "",
     release_date: ev?.release_date ? String(ev.release_date).slice(0, 10) : "",
     certificate: ev?.certificate ?? "UA",
     formats: Array.isArray(ev?.formats) && ev.formats.length ? ev.formats : ["2D"],
@@ -97,6 +99,7 @@ export function formValuesToPayload(v: EventFormValues) {
     description: v.description.trim() || null,
     poster_url: v.poster_url.trim() || null,
     backdrop_url: v.backdrop_url.trim() || null,
+    trailer_url: v.trailer_url.trim() || null,
     terms_and_conditions: v.terms_and_conditions.trim() || null,
     cast_crew: isMovie ? clean(v.cast_crew) : [],
     artists: isMovie ? [] : clean(v.artists),
@@ -264,6 +267,16 @@ export default function EventDetailsForm({
 
       <ImagePicker kind="poster" label="Poster" value={v.poster_url} onChange={(url) => set("poster_url", url)} />
       <ImagePicker kind="backdrop" label="Backdrop" value={v.backdrop_url} onChange={(url) => set("backdrop_url", url)} />
+
+      <Field label="YouTube trailer URL" wide>
+        <input
+          style={inputStyle}
+          type="url"
+          placeholder="https://www.youtube.com/watch?v=..."
+          value={v.trailer_url}
+          onChange={(e) => set("trailer_url", e.target.value)}
+        />
+      </Field>
 
       {isMovie ? (
         <>

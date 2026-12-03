@@ -258,14 +258,13 @@ async def browse_shows(
     return results[:100]
 
 
-
 @router.get("/shows/{show_id}")
 async def get_show_details(show_id: str, conn: asyncpg.Connection = Depends(get_conn)):
     row = await conn.fetchrow(
         """SELECT s.id as show_id, s.start_time, s.end_time, MIN(ss.price) as base_price, s.status as show_status, s.dynamic_pricing,
                   s.terms_and_conditions as show_terms,
                   e.id as event_id, e.title, e.event_type, e.language, e.genre,
-                  e.duration_minutes, e.poster_url, e.backdrop_url, e.description,
+                  e.duration_minutes, e.poster_url, e.backdrop_url, e.trailer_url, e.description,
                   e.cast_crew, e.artists, e.formats, e.certificate, e.release_date,
                   e.terms_and_conditions as event_terms,
                   e.imdb_score, e.metacritic_score, e.age_rating, e.match_rate,

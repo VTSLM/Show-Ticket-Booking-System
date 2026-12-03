@@ -1,0 +1,84 @@
+{
+  "requirement": "NFR-08",
+  "workload": {
+    "concurrent_users": 50,
+    "requests_per_user": 6,
+    "pattern": "2x create order, 1x attempts check, 1x signed capture webhook, 2x verify"
+  },
+  "environment": {
+    "date": "2026-12-01T17:20:13.953588+00:00",
+    "machine": "Linux 7.2.15-200.fc44.x86_64 x86_64, 4 CPU",
+    "server": "uvicorn, 1 worker, asyncpg pool max 10",
+    "database": "local PostgreSQL 16 (all migrations applied)",
+    "gateway": "Local order and signed capture fixtures; no provider calls"
+  },
+  "requests": 300,
+  "wall_seconds": 1.74,
+  "throughput_rps": 172.4,
+  "error_rate": 0.0,
+  "status_counts": {
+    "create_order": {
+      "200": 100
+    },
+    "attempts": {
+      "200": 50
+    },
+    "webhook": {
+      "200": 50
+    },
+    "verify": {
+      "200": 100
+    }
+  },
+  "latency_ms": {
+    "create_order": {
+      "p50": 682,
+      "p95": 916,
+      "max": 966
+    },
+    "attempts": {
+      "p50": 214,
+      "p95": 327,
+      "max": 467
+    },
+    "webhook": {
+      "p50": 204,
+      "p95": 349,
+      "max": 413
+    },
+    "verify": {
+      "p50": 335,
+      "p95": 395,
+      "max": 583
+    }
+  },
+  "gateway_rate_limited": 0,
+  "database": {
+    "bookings_confirmed": 50,
+    "payment_orders": 50,
+    "max_orders_per_booking": 1,
+    "payments": 50,
+    "max_payments_per_booking": 1,
+    "receipts": 50,
+    "tickets": 50,
+    "max_tickets_per_booking": 1,
+    "seats_booked": 50,
+    "seats_in_two_bookings": 0,
+    "audit_rows": 300,
+    "webhook_audit_rows": 50,
+    "webhook_events": 50
+  },
+  "checks": {
+    "every booking confirmed once": true,
+    "one Razorpay order per booking": true,
+    "one simulated payment record per booking": true,
+    "one receipt per booking": true,
+    "one ticket per booking": true,
+    "one captured event and webhook audit per booking": true,
+    "every seat booked, none twice": true,
+    "double-clicks got the same order": true,
+    "duplicate verify returned the same receipt": true,
+    "all requests succeeded": true
+  },
+  "passed": true
+}

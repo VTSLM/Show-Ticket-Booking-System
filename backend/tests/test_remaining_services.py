@@ -145,13 +145,11 @@ async def test_ai_review_summary_service(monkeypatch):
     empty = await ai_review_summary_service.generate_summary([])
     assert "No audience reviews" in empty["audience_summary"]
 
-    # Client initialization is lazy.  The current service implementation does
-    # not raise when the environment variable is absent, so exercise the
-    # initialization path without imposing an outdated exception contract.
+    # Missing API key raises RuntimeError
     monkeypatch.delenv("OPENAI_API_KEY", raising=False)
     monkeypatch.setattr(ai_review_summary_service, "_client", None)
-    client = ai_review_summary_service._client_or_raise()
-    assert client is not None
+    with pytest.raises(RuntimeError, match="OPENAI_API_KEY"):
+        ai_review_summary_service._client_or_raise()
 
     # Single-chunk vs multi-chunk synthesis with fake OpenAI client
     summary_payload = {
