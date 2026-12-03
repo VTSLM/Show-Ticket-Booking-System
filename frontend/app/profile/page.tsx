@@ -14,6 +14,7 @@ import {
 } from "@/lib/profileApi";
 
 import PreferencesForm from "@/components/PreferencesForm";
+import { formatDateTime } from "@/lib/format";
 
 type Form = { name: string; phone: string; birthdate: string; bio: string };
 
@@ -321,7 +322,7 @@ export default function ProfilePage() {
               </span>
               {twofa.twofa_verified_at && (
                 <span className="text-slate-500">
-                  {" "}· Last verified {new Date(twofa.twofa_verified_at).toLocaleString("en-IN")}
+                  {" "}· Last verified {formatDateTime(twofa.twofa_verified_at)}
                 </span>
               )}
             </p>

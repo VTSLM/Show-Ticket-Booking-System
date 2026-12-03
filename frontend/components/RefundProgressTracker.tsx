@@ -3,6 +3,7 @@
 import { useEffect, useState } from "react";
 import { cancellationsApi, RefundStatusResponse } from "@/lib/cancellationsApi";
 import { normalizeRefundStatus, REFUND_STATUS_LABELS } from "@/lib/refundStatus";
+import { formatDateTime } from "@/lib/format";
 
 interface RefundTrackerProps {
   bookingId?: string;
@@ -156,13 +157,13 @@ export default function RefundProgressTracker({
         {completedAt && (
           <div className="flex justify-between items-center text-gray-300">
             <span className="text-gray-400">Credited At</span>
-            <span>{new Date(completedAt).toLocaleString("en-IN")}</span>
+            <span>{formatDateTime(completedAt)}</span>
           </div>
         )}
         {cancelledAt && !completedAt && (
           <div className="flex justify-between items-center text-gray-300">
             <span className="text-gray-400">Cancelled At</span>
-            <span>{new Date(cancelledAt).toLocaleString("en-IN")}</span>
+            <span>{formatDateTime(cancelledAt)}</span>
           </div>
         )}
       </div>

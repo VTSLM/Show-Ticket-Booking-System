@@ -5,6 +5,7 @@ import { adminApi } from "@/lib/api";
 import { useAuth } from "@/contexts/AuthContext";
 import { useRouter } from "next/navigation";
 import toast from "react-hot-toast";
+import { formatDate } from "@/lib/format";
 
 export default function AdminPage() {
   const { isAdmin, loading: authLoading } = useAuth();
@@ -44,7 +45,7 @@ export default function AdminPage() {
               <div>
                 <p className="font-semibold">{u.name}</p>
                 <p className="text-sm text-gray-500">{u.email} • {u.roles?.join(", ")}</p>
-                <p className="text-xs text-gray-400">Registered {new Date(u.created_at).toLocaleDateString()}</p>
+                <p className="text-xs text-gray-400">Registered {formatDate(u.created_at)}</p>
               </div>
               <div className="flex gap-2">
                 <button onClick={() => handle(u.id, "approve")} className="btn-primary text-sm py-1 px-3">Approve</button>
