@@ -9,6 +9,7 @@ interface CancelModalProps {
   onConfirm: (reason: string, comments: string) => Promise<void>;
   eligibility: CancelEligibilityResponse | null;
   bookingId: string;
+  bookingNumber?: string;
   loading: boolean;
 }
 
@@ -26,6 +27,7 @@ export default function CancelConfirmationModal({
   onConfirm,
   eligibility,
   bookingId,
+  bookingNumber,
   loading,
 }: CancelModalProps) {
   const [reason, setReason] = useState(CANCELLATION_REASONS[0]);
@@ -58,7 +60,7 @@ export default function CancelConfirmationModal({
             </span>
             <div>
               <h2 className="text-lg font-bold text-white">Cancel Booking</h2>
-              <p className="text-xs text-gray-400">Booking ID: {bookingId.slice(0, 8)}</p>
+              <p className="text-xs text-gray-400">Booking: {bookingNumber || bookingId.slice(0, 8).toUpperCase()}</p>
             </div>
           </div>
           <button

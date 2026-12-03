@@ -219,7 +219,7 @@ export default function BookingDetailPage() {
   };
 
   const copyBookingId = () => {
-    navigator.clipboard.writeText(bookingId).then(() => {
+    navigator.clipboard.writeText(booking?.booking_number || bookingId).then(() => {
       setCopied(true);
       setTimeout(() => setCopied(false), 1800);
     });
@@ -438,11 +438,11 @@ export default function BookingDetailPage() {
               <p style={{ fontSize: 11, color: "var(--muted)", letterSpacing: "0.08em", fontWeight: 600, marginBottom: 6 }}>BOOKING NUMBER</p>
               <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
                 <span style={{ fontFamily: "monospace", fontSize: 15, color: "var(--foreground)", letterSpacing: "0.06em", fontWeight: 700 }}>
-                  {bookingId.slice(0, 8).toUpperCase()}–{bookingId.slice(9, 13).toUpperCase()}
+                  {booking?.booking_number || `${bookingId.slice(0, 8).toUpperCase()}–${bookingId.slice(9, 13).toUpperCase()}`}
                 </span>
                 <button
                   onClick={copyBookingId}
-                  title="Copy booking ID"
+                  title="Copy booking number"
                   style={{
                     background: copied ? "#00c97720" : "var(--surface-raised)",
                     border: `1px solid ${copied ? "#00c97740" : "var(--border)"}`,
@@ -617,6 +617,7 @@ export default function BookingDetailPage() {
         onConfirm={handleConfirmCancel}
         eligibility={eligibility}
         bookingId={bookingId}
+        bookingNumber={booking?.booking_number}
         loading={cancelling}
       />
     </>
