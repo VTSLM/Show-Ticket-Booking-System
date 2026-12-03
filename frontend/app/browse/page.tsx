@@ -100,6 +100,9 @@ export default function BrowsePage() {
   const latestSuggestion = useRef(0); // so a slow older answer never replaces a newer one
 
   const [searchInput, setSearchInput] = useState("");
+  // Phones: language, sort and date sit behind a Filters button so results
+  // are visible on the first screen (P2).
+  const [filtersOpen, setFiltersOpen] = useState(false);
   const [dropdownOpen, setDropdownOpen] = useState(false);
   const searchBoxRef = useRef<HTMLDivElement>(null);
 
@@ -343,6 +346,8 @@ export default function BrowsePage() {
   };
 
   const todayStr = getDateOffset(0);
+  // Filters hidden behind the phone Filters button
+  const hiddenFilterCount = (filters.language ? 1 : 0) + (filters.date ? 1 : 0);
   const tomorrowStr = getDateOffset(1);
 
   // One show card (fixed width so cards sit side by side in a swipeable row)
@@ -535,7 +540,7 @@ export default function BrowsePage() {
         className="mb-8 space-y-4 rounded-2xl border border-slate-800 bg-slate-900/80 p-4 sm:p-5"
       >
         {/* Row 1: Search Input + Search Button + Language + Sort */}
-        <div className="grid gap-3 md:grid-cols-[1fr_auto_180px_230px]">
+        <div className="grid grid-cols-[1fr_auto] gap-3 md:grid-cols-[1fr_auto_180px_230px]">
           <div ref={searchBoxRef} className="relative">
             <span
               aria-hidden="true"
@@ -714,8 +719,24 @@ export default function BrowsePage() {
             Search
           </button>
 
+          <button
+            type="button"
+            onClick={() => setFiltersOpen((o) => !o)}
+            aria-expanded={filtersOpen}
+            aria-controls="browse-more-filters"
+            className="col-span-2 flex items-center justify-between rounded-xl border border-slate-700 bg-slate-800/60 px-4 py-2.5 text-sm font-medium text-slate-200 md:hidden"
+          >
+            <span>
+              Filters
+              {hiddenFilterCount > 0 && (
+                <span className="ml-2 rounded-full bg-blue-600 px-2 py-0.5 text-xs text-white">{hiddenFilterCount}</span>
+              )}
+            </span>
+            <span aria-hidden>{filtersOpen ? "▴" : "▾"}</span>
+          </button>
+
           <select
-            className="input"
+            className={`input col-span-2 md:col-span-1 ${filtersOpen ? "" : "hidden md:block"}`}
             aria-label="Filter by language"
             value={filters.language}
             onChange={(e) => updateFilter("language", e.target.value)}
@@ -729,7 +750,7 @@ export default function BrowsePage() {
           </select>
 
           <select
-            className="input"
+            className={`input col-span-2 md:col-span-1 ${filtersOpen ? "" : "hidden md:block"}`}
             aria-label="Sort shows"
             value={filters.sort_by}
             onChange={(e) => updateFilter("sort_by", e.target.value)}
@@ -745,7 +766,7 @@ export default function BrowsePage() {
 
         {/* Row 2: Event Type Pills + Quick Date Filters */}
         <div className="flex flex-wrap items-center justify-between gap-3 border-t border-slate-800/80 pt-3">
-          <div className="flex flex-wrap items-center gap-2">
+          <div className="-mx-1 flex w-full items-center gap-2 overflow-x-auto px-1 pb-1 [scrollbar-width:none] sm:w-auto sm:flex-wrap sm:overflow-visible sm:pb-0">
             {EVENT_TYPES.map((type) => {
               const active = filters.event_type === type.value;
               return (
@@ -753,7 +774,7 @@ export default function BrowsePage() {
                   key={type.label}
                   type="button"
                   onClick={() => updateFilter("event_type", type.value)}
-                  className={`rounded-full px-3.5 py-1.5 text-xs font-medium transition ${
+                  className={`shrink-0 rounded-full px-3.5 py-1.5 text-xs font-medium transition ${
                     active
                       ? "bg-blue-600 text-white shadow-sm shadow-blue-600/40"
                       : "border border-slate-700 bg-slate-800/60 text-slate-300 hover:border-slate-600 hover:text-white"
@@ -765,7 +786,7 @@ export default function BrowsePage() {
             })}
           </div>
 
-          <div className="flex flex-wrap items-center gap-2">
+          <div id="browse-more-filters" className={`flex-wrap items-center gap-2 ${filtersOpen ? "flex" : "hidden md:flex"}`}>
             <button
               type="button"
               onClick={() => updateFilter("date", "")}

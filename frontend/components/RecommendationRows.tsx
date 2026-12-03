@@ -135,7 +135,7 @@ export default function RecommendationRows() {
   }
   if (!data) return null;
 
-  const basedOn = data.based_on.length ? `Based on ${data.based_on.join(", ")}` : undefined;
+  const basedOn = data.based_on?.length ? `Based on ${data.based_on.join(", ")}` : undefined;
   const trendingTitle = location ? `Trending near ${location.label}` : "Trending now";
 
   return (
@@ -163,11 +163,11 @@ export default function RecommendationRows() {
       <Row
         title={trendingTitle}
         subtitle={
-          data.trending.some((e) => e.recent_bookings)
+          (data.trending ?? []).some((e) => e.recent_bookings)
             ? "Most booked in the last two weeks"
             : "Top rated and coming up soon"
         }
-        events={data.trending}
+        events={data.trending ?? []}
         testId="trending-row"
       />
     </div>

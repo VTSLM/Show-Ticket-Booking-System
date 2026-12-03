@@ -368,7 +368,7 @@ export default function ShowDetailsView({
   const totalDistinctTheatres = Array.from(new Set(upcomingShows.map((s: any) => s.venue_name || s.venue_id))).length || 1;
 
   return (
-    <div className="min-h-screen bg-[#090b12] text-[#f4f6fb]">
+    <div className="min-h-screen bg-[#090b12] pb-24 text-[#f4f6fb] md:pb-0">
       {/* 1. Backdrop Hero Section */}
       <div className="relative w-full overflow-hidden border-b border-[#1b2030] bg-[#0c0f18]">
         {backdrop ? (
@@ -386,7 +386,7 @@ export default function ShowDetailsView({
         <div className="relative mx-auto max-w-7xl px-4 py-8 sm:px-6 lg:px-8 lg:py-14">
           <div className="flex flex-col gap-8 md:flex-row md:items-start md:gap-12">
             {/* Left: Poster Card */}
-            <div className="mx-auto w-60 shrink-0 overflow-hidden rounded-2xl border border-slate-700/60 bg-slate-900/90 shadow-2xl shadow-black/80 md:mx-0 md:w-72">
+            <div className="mx-auto w-40 shrink-0 overflow-hidden rounded-2xl sm:w-60 border border-slate-700/60 bg-slate-900/90 shadow-2xl shadow-black/80 md:mx-0 md:w-72">
               <EventPoster
                 src={poster}
                 alt={`${title} poster`}
@@ -1172,6 +1172,26 @@ export default function ShowDetailsView({
           </div>
         </div>
       )}
+      {/* Phones: keep Book Tickets in reach while scrolling, as booking apps do (P6).
+          Right padding leaves room for the chat button. */}
+      <div
+        data-testid="mobile-book-bar"
+        className="fixed inset-x-0 bottom-0 z-30 flex items-center gap-3 border-t border-slate-800 bg-[#0c0f18]/95 py-3 pl-4 pr-20 backdrop-blur md:hidden"
+      >
+        <div className="min-w-0 flex-1">
+          <p className="truncate text-sm font-semibold text-white">{title}</p>
+          <p className="text-xs text-slate-400">
+            {upcomingShows.length > 0 || showData.show_id ? `From ₹${minStartingPrice}` : "No upcoming shows"}
+          </p>
+        </div>
+        <button
+          type="button"
+          onClick={handleBookTickets}
+          className="shrink-0 rounded-xl bg-blue-600 px-5 py-2.5 text-sm font-bold text-white shadow-lg shadow-blue-600/30 active:scale-95"
+        >
+          Book Tickets
+        </button>
+      </div>
     </div>
   );
 }
