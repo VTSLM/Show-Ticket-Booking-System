@@ -43,5 +43,4 @@
 
 ### Testing Reports & Unit Catalog
 - `TicketFlow_Black_Box_Testing_Report.pdf` — Master black-box functional system testing deliverable
-- `TicketFlow_Mutation_Testing_Report.md` — Full-stack mutation testing report (all 65 backend modules via AST runner + 25 frontend modules via StrykerJS/RTL, with raw artifacts in `docs/mutation-testing/`)
-- `TicketFlow_Unit_Test_Cases_Catalog.md` — Complete catalog of all 644 automated unit test cases (`593` backend `pytest` + `51` frontend `Vitest`/`RTL`), with CSV companion at `docs/unit-test-cases.csv`
+- `TicketFlow_Mutation_Testing_Report.pdf` / `TicketFlow_Mutation_Testing_Report.md` — Full-stack mutation testing report (all 65 backend modules via AST runner + 25 frontend modules via StrykerJS/RTL, with raw artifacts in `docs/mutation-testing/`)

@@ -17,7 +17,7 @@ BACKEND_TESTS_DIR = ROOT / "backend" / "tests"
 FRONTEND_TESTS_DIR = ROOT / "frontend" / "__tests__"
 MUTATION_CONFIG_PATH = ROOT / "scripts" / "mutation_config_all.json"
 CSV_OUTPUT_PATH = ROOT / "docs" / "unit-test-cases.csv"
-MD_OUTPUT_PATH = ROOT / "docs" / "submission" / "TicketFlow_Unit_Test_Cases_Catalog.md"
+MD_OUTPUT_PATH = ROOT / "docs" / "unit-test-cases-catalog.md"
 
 FRONTEND_TARGET_MAP: dict[str, tuple[str, str]] = {
     "api.test.ts": ("API Client & Session", "frontend/lib/api.ts"),

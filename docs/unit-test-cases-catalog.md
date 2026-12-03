@@ -698,15 +698,15 @@ Comprehensive catalog of every automated unit test case executed in the TicketFl
 
 | ID | Suite | Test Case | Line | Assertions | Description | Status |
 |---|---|---|---:|---|---|---|
-| `UT-BE-390` | `(module)` | `test_review_schema_validators_and_constraints` | 70 | 24 asserts | Review schema validators and constraints | PASS |
-| `UT-BE-391` | `(module)` | `test_review_helper_functions_and_schedule_validation` | 130 | 12 asserts | Review helper functions and schedule validation | PASS |
-| `UT-BE-392` | `(module)` | `test_get_optional_user_branches` | 156 | 5 asserts [asyncio] | Get optional user branches | PASS |
-| `UT-BE-393` | `(module)` | `test_get_event_reviews_aggregations_filters_and_comments` | 185 | 17 asserts [asyncio] | Get event reviews aggregations filters and comments | PASS |
-| `UT-BE-394` | `(module)` | `test_get_my_review_and_ai_summary_branches` | 307 | 17 asserts [asyncio] | Get my review and ai summary branches | PASS |
-| `UT-BE-395` | `(module)` | `test_submit_update_delete_and_versioning_endpoints` | 401 | 22 asserts [asyncio] | Submit update delete and versioning endpoints | PASS |
-| `UT-BE-396` | `(module)` | `test_upvote_comments_pin_export_and_moderation` | 579 | 22 asserts [asyncio] | Upvote comments pin export and moderation | PASS |
-| `UT-BE-397` | `(module)` | `test_reviews_http_routing_wiring` | 688 | 1 asserts | Reviews http routing wiring | PASS |
-| `UT-BE-398` | `(module)` | `test_reviews_router_sort_filters_fresh_boundary_and_report_grouping` | 703 | 24 asserts [asyncio] | Reviews router sort filters fresh boundary and report grouping | PASS |
+| `UT-BE-390` | `(module)` | `test_review_schema_validators_and_constraints` | 69 | 24 asserts | Review schema validators and constraints | PASS |
+| `UT-BE-391` | `(module)` | `test_review_helper_functions_and_schedule_validation` | 129 | 12 asserts | Review helper functions and schedule validation | PASS |
+| `UT-BE-392` | `(module)` | `test_get_optional_user_branches` | 155 | 5 asserts [asyncio] | Get optional user branches | PASS |
+| `UT-BE-393` | `(module)` | `test_get_event_reviews_aggregations_filters_and_comments` | 184 | 17 asserts [asyncio] | Get event reviews aggregations filters and comments | PASS |
+| `UT-BE-394` | `(module)` | `test_get_my_review_and_ai_summary_branches` | 306 | 17 asserts [asyncio] | Get my review and ai summary branches | PASS |
+| `UT-BE-395` | `(module)` | `test_submit_update_delete_and_versioning_endpoints` | 400 | 22 asserts [asyncio] | Submit update delete and versioning endpoints | PASS |
+| `UT-BE-396` | `(module)` | `test_upvote_comments_pin_export_and_moderation` | 578 | 22 asserts [asyncio] | Upvote comments pin export and moderation | PASS |
+| `UT-BE-397` | `(module)` | `test_reviews_http_routing_wiring` | 687 | 1 asserts | Reviews http routing wiring | PASS |
+| `UT-BE-398` | `(module)` | `test_reviews_router_sort_filters_fresh_boundary_and_report_grouping` | 702 | 24 asserts [asyncio] | Reviews router sort filters fresh boundary and report grouping | PASS |
 
 ### `backend/tests/test_seats.py` (8 cases — Seat Allocation)
 

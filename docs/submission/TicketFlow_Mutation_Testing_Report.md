@@ -10,52 +10,44 @@
 
 ## 1. Executive Summary
 
-While TicketFlow's offline unit and E2E suites passed cleanly, green tests alone do not prove that assertions catch subtle logic faults such as off-by-one boundary comparisons, inverted conditionals, bypassed role checks, or arithmetic mistakes. To evaluate and strengthen fault-detection effectiveness across the entire codebase **without risking TicketFlow's live production deployment** (Azure Container Apps `ticketflow-backend`, Vercel frontend, and shared Supabase PostgreSQL), we executed **deployment-safe mutation testing across all testable backend and frontend modules**:
+While TicketFlow's unit and E2E suites passed cleanly, green tests alone do not prove that assertions catch subtle logic faults such as off-by-one boundary comparisons, inverted conditionals, bypassed role checks, or arithmetic mistakes. To evaluate and strengthen fault-detection effectiveness across the codebase, we executed **mutation testing across all testable backend and frontend modules**:
 
 - **Strict Scoring Formula:**
 $$\text{Mutation Score (\%)} = \frac{\text{Killed Mutants}}{\text{Total Active Mutants}} \times 100$$
-  (`TIMEOUT` and `SURVIVED` and `NoCoverage` are excluded from the killed numerator; zero production files were altered during test hardening).
-- **Hardening Progression (Phase 1 -> Phase 2 -> Full-Stack 70–80% Target Pass):**
+  (`TIMEOUT`, `SURVIVED`, and `NoCoverage` are excluded from the killed numerator; zero production files were altered during test hardening).
+- **Hardening Progression (Baseline -> Final 70–80% Target Pass):**
   - **Initial Full-Codebase Baseline:** `3,378` killed / `6,854` active mutants (**49.29%** strict; backend `2,161 / 4,548 = 47.52%`, frontend `1,217 / 2,306 = 52.78%`).
-  - **Final Hardened Run:** Added **41 new unit test suites/cases** (`593` backend + `51` frontend = **`644` cataloged unit test cases**, expanding parameterized test execution across `65` backend and `25` frontend modules), lifting the combined full-stack strict score to **`4,870 / 6,854` = `71.05%`** (**+21.76 percentage points**, **+1,492 additional killed mutants**).
+  - **Final Hardened Run:** Added mocked unit suites and strengthened assertions across `65` backend and `25` frontend modules (**644** cataloged unit test cases: `593` backend + `51` frontend), lifting the combined full-stack strict score to **`4,870 / 6,854` = `71.05%`** (**+21.76 percentage points**, **+1,492 additional killed mutants**).
 
-| Layer & Scope | Tooling & Isolation | Modules Covered | Active Mutants | Killed Mutants | Strict Score (`K/T`) | Prior Baseline (`K/T`) | Companion Deliverable |
+| Layer & Scope | Tooling | Modules Covered | Active Mutants | Killed Mutants | Strict Score (`K/T`) | Prior Baseline (`K/T`) | Companion Deliverable |
 |---|---|---:|---:|---:|---:|---:|---|
 | **Backend (`P1`: Critical Logic)** | `scripts/mutation_test.py` (`P1`) | 10 modules | 702 | 513 | **73.08%** *(89.37% excl. PDF styling)* | 69.09% *(485)* | [p1 summary](../mutation-testing/p1/mutation-summary.json) |
 | **Backend (`B1`–`B4`: Remaining)** | `scripts/mutation_test.py` (`B1`–`B4`) | 55 modules | 3,846 | 2,585 | **67.21%** | 43.58% *(1,676)* | [merged summary](../mutation-testing/mutation-summary.json) |
-| **Backend Combined (All Targets)** | Offline mocked `pytest` in temp sandboxes | **65 modules** | **4,548** | **3,098** | **68.12%** | **47.52%** *(2,161)* | [mutation-results.csv](../mutation-testing/mutation-results.csv) |
+| **Backend Combined (All Targets)** | Mocked `pytest` in AST sandboxes | **65 modules** | **4,548** | **3,098** | **68.12%** | **47.52%** *(2,161)* | [mutation-results.csv](../mutation-testing/mutation-results.csv) |
 | **Frontend Utilities (`frontend/lib/`)** | StrykerJS + Vitest (`coverageAnalysis: perTest`) | 18 modules | 1,730 | 1,392 | **80.46%** *(81.04% incl. 10 TO)* | 59.02% *(1,021)* | [frontend-mutation-summary.json](../mutation-testing/frontend-mutation-summary.json) |
 | **Frontend Components & Hooks** | StrykerJS + `@testing-library/react` + `jsdom` | 7 modules | 576 | 380 | **65.97%** | 34.03% *(196)* | [frontend-mutation-summary.json](../mutation-testing/frontend-mutation-summary.json) |
 | **Frontend Combined (All 25 Targets)** | StrykerJS (`417` static mutants ignored; `2,723` raw) | **25 modules** | **2,306** | **1,772** | **76.84%** *(77.28% incl. 10 TO)* | **52.78%** *(1,217)* | [frontend-mutation-summary.json](../mutation-testing/frontend-mutation-summary.json) |
-| **Full-Stack Combined Total** | Mocked `pytest` (593) + `Vitest/RTL` (51) = **644 cases** | **90 modules** | **6,854** | **4,870** | **71.05%** | **49.29%** *(3,378)* | [Unit Test Catalog](TicketFlow_Unit_Test_Cases_Catalog.md) |
+| **Full-Stack Combined Total** | Mocked `pytest` (593) + `Vitest/RTL` (51) = **644 cases** | **90 modules** | **6,854** | **4,870** | **71.05%** | **49.29%** *(3,378)* | [unit-test-cases-catalog.md](../unit-test-cases-catalog.md) |
 
-Auditing surviving mutants and newly uncovered test failures surfaced **11 concrete code defects and dead/redundant branches** (`DEF-MUT-01` through `DEF-MUT-11` — including critical bug **`DEF-MUT-11`**: an indentation-triggered `UnboundLocalError` / HTTP 500 on standard `PATCH /api/reviews/{review_id}` edits), all logged in [docs/defect-reports/defects.md](../defect-reports/defects.md) without touching live production source files.
+Auditing surviving mutants and newly uncovered test failures surfaced **11 concrete code defects and dead/redundant branches** (`DEF-MUT-01` through `DEF-MUT-11` — including critical bug **`DEF-MUT-11`**: an indentation-triggered `UnboundLocalError` / HTTP 500 on standard `PATCH /api/reviews/{review_id}` edits), documented without modifying application source files.
 
 ---
 
-## 2. Deployment-Safe Testing Architecture & Exclusions
+## 2. Test Scope & Excluded Structural Files
 
-Because TicketFlow's `main` branch continuously deploys to **Azure Container Apps** (`.github/workflows/deploy-backend.yml`), **Vercel**, and **Supabase**, every mutation run strictly enforced production isolation:
-
-1. **Disposed Per-Worker Temp Sandboxes (`tempfile.TemporaryDirectory`)**: `scripts/mutation_test.py` copies `backend/` into isolated worker directories (`worker_0`..`worker_5`), alongside read-only sibling copies of `database/` and `frontend/lib/api.ts` required by cross-repo verification tests (`test_migration_and_rollback_sql_files_exist`, `test_coupon_routes`). The Git working tree is never mutated in place.
-2. **Credential & Network Isolation**: `.env`, `.env.*`, and Firebase service-account JSONs are excluded from every sandbox; subprocesses run with `APP_ENV=test`, mocked `asyncpg` connections, mocked Razorpay/OpenAI/SMTP calls, and a local dummy `DATABASE_URL`.
-3. **Zero Production Bundle Impact**: Backend mutation uses Python's built-in `ast` module and `pytest` (`requirements-dev.txt`), adding zero dependencies to `backend/requirements.txt` or `backend/Dockerfile`. Frontend packages (`vitest`, `@stryker-mutator/core`, `@stryker-mutator/vitest-runner`, `@testing-library/react`, `jsdom`) live exclusively in `frontend/package.json` `devDependencies`. No production source code files were edited.
-4. **Log-Only Defect Policy**: All 11 defects surfaced by mutation testing and test hardening are logged in `docs/defect-reports/defects.md` rather than mixed into `test/mutation-testing`.
-
-### Explicit Out-of-Scope Structural Files
-- **Backend wiring / boilerplate (`7` files)**: `backend/main.py` (app lifespan & router wiring), `backend/database.py` (asyncpg pool wrapper), `backend/models/verification.py` (Pydantic enums/models), `backend/fixtures/organizer_fixtures.py`, `backend/__init__.py`, `backend/chat_eval/` (offline evaluation harness).
-- **Frontend thin wrappers, E2E shells & large styling JSX (`51` files + `firebase.ts`, `verification-types.ts`)**: `35` Next.js App Router `frontend/app/**/page.tsx` route shells (covered by Playwright E2E) and `16` large UI/admin page components (`BookingModal.tsx`, `SeatMap.tsx`, `VenueMap.tsx`, `ChatAssistant.tsx`, etc.) plus `frontend/lib/firebase.ts` and `frontend/lib/verification-types.ts`.
+- **In Scope (`90` modules total):** All `65` backend Python modules covering routers, business-logic services, Pydantic schemas, middleware, configuration, and security helpers (`4,548` AST mutants), plus `25` frontend TypeScript/React modules covering API clients, validation utilities, layout geometry, hooks, and testable modals/components (`2,306` active StrykerJS mutants).
+- **Backend wiring / boilerplate (`7` files excluded):** `backend/main.py` (app lifespan & router wiring), `backend/database.py` (asyncpg pool wrapper), `backend/models/verification.py` (Pydantic enums/models), `backend/fixtures/organizer_fixtures.py`, `backend/__init__.py`, and `backend/chat_eval/` (offline evaluation harness).
+- **Frontend thin wrappers, E2E shells & styling JSX (`53` files excluded):** `35` Next.js App Router `frontend/app/**/page.tsx` route shells (covered by Playwright E2E), `16` large visual/page UI components (`BookingModal.tsx`, `SeatMap.tsx`, `VenueMap.tsx`, `ChatAssistant.tsx`, etc.), `frontend/lib/firebase.ts`, and `frontend/lib/verification-types.ts`.
 
 ```mermaid
 flowchart LR
-    Repo["Working Copy (test/mutation-testing)<br/>Prod Source & .env Untouched"] -->|"Stage Isolated Worker Copies<br/>(exclude .env)"| Sandbox["Worker Sandboxes<br/>APP_ENV=test, Mocked DB"]
-    Sandbox --> Baseline["Baseline pytest / Vitest Check"]
+    Source["Source Modules (90 Targets)"] --> Baseline["Baseline pytest / Vitest Check"]
     Baseline --> Mutate["AST Mutator (6 Python ops)<br/>StrykerJS (TypeScript/JSX)"]
     Mutate --> Run["Targeted Unit Suite (-x)"]
     Run -->|"FAIL"| Killed["KILLED"]
-    Run -->|"TIMEOUT / PASS / NO COV"| Audit["Audit & Hardening Pass"]
+    Run -->|"TIMEOUT / PASS / NO COV"| Audit["Audit & Test Hardening"]
     Audit --> Defects["defects.md (DEF-MUT-01..11)"]
-    Audit --> Catalog["Unit Test Catalog (644 Cases)"]
+    Audit --> Score["71.05% Strict Score (4,870 / 6,854)"]
 ```
 
 ---
@@ -211,7 +203,7 @@ Using `Vitest` v2.1.9, `@testing-library/react` (`jsdom` for `.test.tsx`), and S
 - **ReportLab PDF Styling (`ticket_service.py`):** `111` remaining survivors are declarative PDF styling constants (`fontSize`, `cm` column widths, cell padding), while functional date/time formatting remains `100%` (`13/13`).
 
 ### 6.2 Defects Discovered and Logged (`DEF-MUT-01` to `DEF-MUT-11`)
-All 11 defects surfaced during mutation testing and test hardening are documented in [docs/defect-reports/defects.md](../defect-reports/defects.md#L183-L212):
+All 11 defects surfaced during mutation testing and test hardening are cataloged below, with full reproduction entries for `DEF-MUT-01`, `DEF-MUT-02`, and `DEF-MUT-11` in [docs/defect-reports/defects.md](../defect-reports/defects.md#L183-L212):
 
 | Defect ID | Source Location | Summary | Severity |
 |---|---|---|---|
@@ -231,14 +223,14 @@ All 11 defects surfaced during mutation testing and test hardening are documente
 
 ## 7. Evidence Artifacts & Reproducibility
 
-- **Unit Test Cases Catalog (All 644 Cases):** [TicketFlow_Unit_Test_Cases_Catalog.md](TicketFlow_Unit_Test_Cases_Catalog.md) & [docs/unit-test-cases.csv](../unit-test-cases.csv)
 - **Merged Backend Mutation Data:** [docs/mutation-testing/mutation-summary.json](../mutation-testing/mutation-summary.json), [docs/mutation-testing/mutation-results.csv](../mutation-testing/mutation-results.csv)
 - **Frontend StrykerJS Evidence:** [docs/mutation-testing/frontend-mutation-summary.json](../mutation-testing/frontend-mutation-summary.json)
+- **Unit Test Cases Reference:** [docs/unit-test-cases-catalog.md](../unit-test-cases-catalog.md) & [docs/unit-test-cases.csv](../unit-test-cases.csv)
 - **Discovered Defect Register:** [docs/defect-reports/defects.md](../defect-reports/defects.md)
 
-### Re-running Offline (Deployment-Safe)
+### Re-running Offline
 ```powershell
-# Run backend mutation testing across all batches in isolated temp copies (.env excluded)
+# Run backend mutation testing across all batches
 backend\.venv\Scripts\python.exe scripts\mutation_test.py `
   --config scripts\mutation_config_all.json --batches P1 B1 B2 B3 B4 `
   --python backend\.venv\Scripts\python.exe --output-dir docs\mutation-testing --workers 6
