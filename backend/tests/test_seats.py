@@ -210,3 +210,118 @@ async def test_g_multi_instance_notification():
     assert payload["show_id"] == show_id
     assert payload["instance_id"] == INSTANCE_ID
     assert payload["message"] == message
+
+
+@pytest.mark.asyncio
+async def test_h_display_layout_zones_terms_and_dynamic_seat_map(monkeypatch):
+    from fastapi.security import HTTPAuthorizationCredentials
+    from routers import seats as seats_mod
+    from routers.seats import (
+        ZoneLockRequest,
+        display_layout,
+        get_show_terms_endpoint,
+        lock_zone,
+        release_zone,
+    )
+
+    assert display_layout("movie", "concert") == "cinema"
+    assert display_layout(None, "theatre") == "cinema"
+    assert display_layout("concert", "cinema") == "concert"
+    assert display_layout("comedy", "concert") == "concert"
+    assert display_layout("comedy", "theatre") == "theatre"
+    assert display_layout("comedy", "general") == "stage"
+
+    conn = AsyncMock()
+    show_id = str(uuid.uuid4())
+    zone_id = str(uuid.uuid4())
+    user = {"id": str(uuid.uuid4())}
+
+    # empty seat_ids -> 400
+    with pytest.raises(HTTPException) as exc_empty:
+        await lock_seats(show_id=show_id, req=LockRequest(seat_ids=[]), current_user=user, conn=conn)
+    assert exc_empty.value.status_code == 400
+
+    # lock_zone qty <= 0 -> 400
+    with pytest.raises(HTTPException) as exc_q:
+        await lock_zone(show_id=show_id, req=ZoneLockRequest(zone_id=zone_id, quantity=0), current_user=user, conn=conn)
+    assert exc_q.value.status_code == 400
+
+    # lock_zone capacity insufficient -> 409
+    conn.fetchrow.return_value = None
+    with pytest.raises(HTTPException) as exc_full:
+        await lock_zone(show_id=show_id, req=ZoneLockRequest(zone_id=zone_id, quantity=2), current_user=user, conn=conn)
+    assert exc_full.value.status_code == 409
+
+    # lock_zone success + release_zone broadcast
+    conn.fetchrow.return_value = {
+        "id": uuid.UUID(zone_id),
+        "name": "Fan Pit",
+        "total_capacity": 100,
+        "booked_count": 20,
+        "locked_count": 10,
+        "price": 1500.0,
+    }
+    with patch.object(manager, "broadcast", new_callable=AsyncMock) as bcast:
+        res_lz = await lock_zone(show_id=show_id, req=ZoneLockRequest(zone_id=zone_id, quantity=3), current_user=user, conn=conn)
+        assert res_lz == {"zone_id": zone_id, "name": "Fan Pit", "locked_quantity": 3, "price": 1500.0, "total_price": 4500.0}
+        assert bcast.await_args.args[1] == {"type": "zone_update", "zone_id": zone_id, "available_capacity": 70}
+
+        res_rz = await release_zone(show_id=show_id, req=ZoneLockRequest(zone_id=zone_id, quantity=3), current_user=user, conn=conn)
+        assert res_rz == {"released": True}
+        assert bcast.await_count == 2
+
+    # get_show_terms_endpoint 404 & 200
+    conn.fetchrow.return_value = None
+    with pytest.raises(HTTPException) as exc_t:
+        await get_show_terms_endpoint(show_id, conn=conn)
+    assert exc_t.value.status_code == 404
+
+    from datetime import datetime, timezone
+    dt = datetime(2027, 5, 1, 18, 0, tzinfo=timezone.utc)
+    conn.fetchrow.return_value = {
+        "show_id": show_id,
+        "show_terms": "Custom Rule 1",
+        "event_title": "Rock Night",
+        "event_terms": None,
+        "venue_name": "Arena",
+        "start_time": dt,
+    }
+    terms_res = await get_show_terms_endpoint(show_id, conn=conn)
+    assert terms_res["event_title"] == "Rock Night" and terms_res["is_default"] is False
+    assert terms_res["start_time"] == dt.isoformat()
+
+    # get_seat_map 404 + dynamic pricing frozen vs available + auth + zones json parse
+    conn.fetchrow.return_value = None
+    with pytest.raises(HTTPException) as exc_m404:
+        await get_seat_map(show_id, conn=conn)
+    assert exc_m404.value.status_code == 404
+
+    from decimal import Decimal
+    uid = uuid.uuid4()
+    monkeypatch.setattr(seats_mod, "verify_firebase_token", lambda tok: {"uid": "fb1"})
+    monkeypatch.setattr(
+        seats_mod,
+        "get_show_pricing",
+        AsyncMock(return_value={"dynamic": True, "multiplier": Decimal("1.25"), "reasons": ["High demand"], "change_pct": 25}),
+    )
+    conn.fetchrow.side_effect = [
+        {"layout_type": "arena", "stage_position": "center", "event_type": "concert", "layout_config": '{"rows": 5}',
+         "show_terms": None, "event_terms": None},
+        {"id": uid},
+    ]
+    conn.fetch.side_effect = [
+        [],
+        [
+            {"show_seat_id": "s1", "status": "available", "price": Decimal("200"), "locked_price": None,
+             "row_label": "A", "seat_number": 1, "seat_type": "vip", "is_mine": False},
+            {"show_seat_id": "s2", "status": "locked", "price": Decimal("200"), "locked_price": Decimal("210"),
+             "row_label": "A", "seat_number": 2, "seat_type": "vip", "is_mine": True},
+        ],
+        [{"id": zone_id, "name": "Pit", "polygon_coords": "[[0,0],[1,1]]"}],
+    ]
+    smap = await get_seat_map(show_id, conn=conn, auth=HTTPAuthorizationCredentials(scheme="Bearer", credentials="tok"))
+    assert smap["layout_type"] == "concert" and smap["layout_config"] == {"rows": 5}
+    assert smap["zones"][0]["polygon_coords"] == [[0, 0], [1, 1]]
+    assert smap["seats"][0]["price"] == Decimal("250.00")
+    assert smap["seats"][1]["price"] == Decimal("210") and smap["seats"][1]["is_mine"] is True
+    assert smap["pricing"]["change_pct"] == 25

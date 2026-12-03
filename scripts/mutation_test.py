@@ -550,10 +550,10 @@ def run_mutation_suite(
 
             total = len(sites)
             effective_total = total - counts["ERROR"]
-            killed_total = counts["KILLED"] + counts["TIMEOUT"]
-            score = round((killed_total / effective_total) * 100.0, 2) if effective_total else 0.0
+            killed_strict = counts["KILLED"]
+            score = round((killed_strict / total) * 100.0, 2) if total else 0.0
             print(
-                f"  -> {tid}: {killed_total}/{effective_total} killed ({score:.2f}%), "
+                f"  -> {tid}: {killed_strict}/{total} killed ({score:.2f}%), "
                 f"survived={counts['SURVIVED']}, timeout={counts['TIMEOUT']}, error={counts['ERROR']}",
                 flush=True,
             )
@@ -586,17 +586,17 @@ def _write_summary_outputs(
     out_dir.mkdir(parents=True, exist_ok=True)
     total_all = sum(s["total"] for s in target_summaries)
     error_all = sum(s["error"] for s in target_summaries)
-    killed_all = sum(s["killed"] + s["timeout"] for s in target_summaries)
+    killed_strict = sum(s["killed"] for s in target_summaries)
     survived_all = sum(s["survived"] for s in target_summaries)
     eff_all = total_all - error_all
-    overall_score = round((killed_all / eff_all) * 100.0, 2) if eff_all else 0.0
+    overall_score = round((killed_strict / total_all) * 100.0, 2) if total_all else 0.0
 
     summary = {
         "generated_at_utc": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
         "overall": {
             "total_mutants": total_all,
             "effective_mutants": eff_all,
-            "killed": sum(s["killed"] for s in target_summaries),
+            "killed": killed_strict,
             "timeout": sum(s["timeout"] for s in target_summaries),
             "survived": survived_all,
             "error": error_all,
@@ -644,7 +644,7 @@ def _write_summary_outputs(
                 ]
             )
 
-    print(f"\n[done] Overall Mutation Score: {killed_all}/{eff_all} ({overall_score:.2f}%)", flush=True)
+    print(f"\n[done] Overall Mutation Score: {killed_strict}/{total_all} ({overall_score:.2f}%)", flush=True)
     print(f"[done] JSON: {json_path}", flush=True)
     print(f"[done] CSV : {csv_path}", flush=True)
     return summary
@@ -657,8 +657,12 @@ def merge_summaries(input_files: list[Path], out_dir: Path) -> dict[str, Any]:
     for path in input_files:
         data = json.loads(path.read_text(encoding="utf-8"))
         for t in data.get("targets", []):
-            by_target[t["target_id"]] = t
-            mutants_by_target[t["target_id"]] = []
+            t_copy = dict(t)
+            tot = t_copy.get("total", 0)
+            k = t_copy.get("killed", 0)
+            t_copy["mutation_score_pct"] = round((k / tot) * 100.0, 2) if tot else 0.0
+            by_target[t_copy["target_id"]] = t_copy
+            mutants_by_target[t_copy["target_id"]] = []
         for m in data.get("mutants", []):
             mutants_by_target.setdefault(m["target_id"], []).append(m)
 

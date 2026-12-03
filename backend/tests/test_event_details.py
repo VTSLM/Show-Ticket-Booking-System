@@ -171,3 +171,63 @@ async def test_a_movie_without_certificate_defaults_to_ua():
     await manager.create_event(EventCreate(title="Dune", event_type="movie", certificate=""), user=ADMIN, conn=conn)
     args = next(c for c in conn.fetchrow.await_args_list if "INSERT INTO events" in c.args[0]).args
     assert args[14] == "UA"
+
+
+@pytest.mark.asyncio
+async def test_event_images_processing_and_upload(monkeypatch):
+    import io
+    from unittest.mock import AsyncMock, MagicMock, patch
+    from PIL import Image
+    import services.event_images as ei
+
+    monkeypatch.setattr(ei, "SUPABASE_URL", "https://supa.test/")
+    monkeypatch.setattr(ei, "SUPABASE_SERVICE_KEY", "srv-key")
+
+    assert ei._headers("image/jpeg")["Content-Type"] == "image/jpeg"
+    assert ei._base() == "https://supa.test/storage/v1"
+
+    # Invalid kind / size / fake image / unsupported GIF format
+    with pytest.raises(ei.EventImageError):
+        ei.process_image(b"123", "banner")
+    with pytest.raises(ei.EventImageError):
+        ei.process_image(b"x" * (ei.MAX_UPLOAD_BYTES + 1), "poster")
+    with pytest.raises(ei.EventImageError):
+        ei.process_image(b"not an image", "poster")
+
+    gif_buf = io.BytesIO()
+    Image.new("RGB", (10, 10), (255, 0, 0)).save(gif_buf, format="GIF")
+    with pytest.raises(ei.EventImageError):
+        ei.process_image(gif_buf.getvalue(), "poster")
+
+    # RGBA PNG resized to fit poster (1000x1500) and encoded as JPEG
+    png_buf = io.BytesIO()
+    Image.new("RGBA", (2000, 3000), (10, 20, 30, 128)).save(png_buf, format="PNG")
+    out_bytes = ei.process_image(png_buf.getvalue(), "poster")
+    out_img = Image.open(io.BytesIO(out_bytes))
+    assert out_img.format == "JPEG" and out_img.size == (1000, 1500)
+
+    # RGB JPEG resized to fit backdrop (1920x1080)
+    jpg_buf = io.BytesIO()
+    Image.new("RGB", (3840, 2160), (40, 50, 60)).save(jpg_buf, format="JPEG")
+    out_back = Image.open(io.BytesIO(ei.process_image(jpg_buf.getvalue(), "backdrop")))
+    assert out_back.size == (1920, 1080)
+
+    # upload_event_image creates public bucket if missing and returns public URL
+    client = MagicMock()
+    client.get = AsyncMock(return_value=MagicMock(status_code=404, text="not found"))
+    client.post = AsyncMock(side_effect=[
+        MagicMock(status_code=201, text="created"),
+        MagicMock(status_code=201, text="uploaded"),
+    ])
+    cm = MagicMock()
+    cm.__aenter__ = AsyncMock(return_value=client)
+    cm.__aexit__ = AsyncMock(return_value=False)
+    with patch("services.event_images.httpx.AsyncClient", return_value=cm):
+        url = await ei.upload_event_image("u1", "poster", out_bytes)
+    assert url.startswith("https://supa.test/storage/v1/object/public/event-images/u1/poster-")
+    assert client.post.await_args_list[0].kwargs["json"]["public"] is True
+
+    # Missing config raises EventImageError
+    monkeypatch.setattr(ei, "SUPABASE_URL", "")
+    with pytest.raises(ei.EventImageError):
+        ei._base()

@@ -202,74 +202,11 @@ Auditing surviving mutants against TicketFlow's backend and frontend codebases e
 - **Severity:** Low
 - **Status:** Open (Logged)
 
-### DEF-MUT-03: Missing Coordinate Range & Non-Numeric Validation in `geo_service.venue_point`
-- **Defect ID:** `DEF-MUT-03`
-- **Source Location:** `backend/services/geo_service.py` (lines 122–128, `venue_point`)
-- **Exposing Mutant:** `MUT-GEO_SERVICE-022` (`lat is not None and lng is not None` audit)
-- **Description:** Unlike `frontend/lib/maps.ts` (`isCoord`), `venue_point` only checks `is not None` and casts directly via `float(lat), float(lng)`. Empty strings (`""`), `NaN`, or out-of-range coordinates (`|lat| > 90`, `|lng| > 180`) raise `ValueError` or produce corrupted distances rather than falling back to `city_centroid(venue.get("city"))`.
-- **Expected Behavior:** Validate finite numeric conversion and coordinate bounds (`-90 <= lat <= 90`, `-180 <= lng <= 180`), falling back to `city_centroid` when invalid.
-- **Severity:** Low
-- **Status:** Open (Logged)
-
-### DEF-MUT-04: Return Type Annotation Mismatch on `_get_full_booking`
-- **Defect ID:** `DEF-MUT-04`
-- **Source Location:** `backend/routers/tickets.py` (lines 146 & 162, `_get_full_booking`)
-- **Exposing Mutant:** `MUT-TICKETS_ROUTER-038` (`return dict(row) if row else None` → `return None`)
-- **Description:** `_get_full_booking` is annotated as returning `dict`, yet explicitly returns `None` when no matching booking row exists (`dict(row) if row else None`). Should be annotated `Optional[dict]`.
-- **Severity:** Info / Low
-- **Status:** Open (Logged)
-
-### DEF-MUT-05: Unreachable Embedded-PAN Branch & Redundant Checks in Frontend Helpers
-- **Defect ID:** `DEF-MUT-05`
-- **Source Locations:** `frontend/lib/identity-validators.ts` (lines 156–166), `frontend/lib/layouts.ts` (lines 33–34)
-- **Exposing Mutants:** StrykerJS `NoCoverage` (13 mutants on `identity-validators.ts:158-166`) and `Survived` (`layouts.ts:33` `if (event === "theatre")` → `if (true)`)
-- **Description:**
-  1. In `validateGstin`, `GSTIN_REGEX` (`^[0-9]{2}[A-Z]{5}[0-9]{4}[A-Z]...`) already guarantees the embedded 10-character PAN matches `PAN_REGEX` before `validatePan(embeddedPan)` runs without `businessType`. Consequently, `if (!panCheck.isValid)` (lines 158–166) is unreachable dead code.
-  2. In `layoutWarning`, after `layoutFits`, `"movie"`, `layout === "cinema"`, and `"concert"` are handled, the only possible remaining mismatch is `event === "theatre"`, making `if (event === "theatre")` on line 33 always true and `return null` on line 34 unreachable.
-- **Severity:** Info / Code Quality
-- **Status:** Open (Logged)
-
-### DEF-MUT-06: `RefundProgressTracker` Step 2 ("Refund Initiated") Fails to Highlight `"INITIATED"` Status
-- **Defect ID:** `DEF-MUT-06`
-- **Source Location:** `frontend/components/RefundProgressTracker.tsx` (lines 57–69 & 94)
-- **Exposing Mutants:** StrykerJS `Survived` mutants `#385` (`[]`), `#386–#388` (`""` string replacements on `["PROCESSING", "PROCESSED", "REFUNDED"].includes(normStatus)`)
-- **Description:** Step 2 of the refund tracker (`key: "INITIATED", label: "Refund Initiated"`) sets `completed: ["PROCESSING", "PROCESSED", "REFUNDED"].includes(normStatus)`, omitting `"INITIATED"` and `"PENDING"`. Meanwhile line 94 explicitly styles `["INITIATED", "PENDING"]` as active amber states. When a booking's `refund_status` is `"INITIATED"`, the pill reads `INITIATED` while the `"Refund Initiated"` progress step remains gray/incomplete.
-- **Expected Behavior:** Include `"INITIATED"` (and handle `"PENDING"` consistently) in Step 2's completed/active state check.
-- **Severity:** Medium
-- **Status:** Open (Logged)
-
-### DEF-MUT-07: Legacy `verification_admin` Router References Non-Seeded Role Codes and Remains Unmounted
-- **Defect ID:** `DEF-MUT-07`
-- **Source Locations:** `backend/routers/verification_admin.py` (lines 17–18, 89, 107, 158) & `backend/main.py` (lines 144–167)
-- **Exposing Mutants:** `verification_admin_router` survivor on line 107 (`'platform_admin' in roles` → `'platform_admin' not in roles`) and full codebase RBAC audit
-- **Description:** `verification_admin.py` restricts endpoints via `require_role("verification_reviewer", "platform_admin")` and `require_role("platform_admin")`, and branches actor roles on `"platform_admin" in roles`. However, SQL migrations (`database/migrations/0003_tickets_receipts_and_birthdate.sql`, `database/schema.sql`) only seed `"customer"`, `"manager"`, and `"admin"` roles. Additionally, `verification_admin.router` is omitted from `app.include_router(...)` in `backend/main.py` (superseded by `organizer_admin_router` and `venue_verification_router`). Any TicketFlow `"admin"` user hitting those dependencies would receive HTTP `403 Forbidden`.
-- **Expected Behavior:** Either remove the obsolete unmounted router or align its role guards with `"admin"` (as done in `organizer_admin.py` and `services/document_vault.py`).
-- **Severity:** Low / Architecture Cleanup
-- **Status:** Open (Logged)
-
-### DEF-MUT-08: Registration Allows Today's Date (`birthdate == date.today()`) as Valid Birthdate
-- **Defect ID:** `DEF-MUT-08`
-- **Source Location:** `backend/routers/auth.py` (lines 43–44, `register`)
-- **Exposing Mutant:** `MUT-AUTH_ROUTER-003` (`req.birthdate > date.today()` → `req.birthdate >= date.today()` survived)
-- **Description:** The `/api/auth/register` endpoint only rejects strictly future dates (`req.birthdate > date.today()`), permitting a user to register with `birthdate == date.today()` (age 0 days).
-- **Expected Behavior:** Reject `req.birthdate >= date.today()` (or enforce a minimum age policy matching platform Terms & Conditions).
-- **Severity:** Info / Low
-- **Status:** Open (Logged)
-
-### DEF-MUT-09: `searchFaqs` Ignores `limit = 0` Due to Truthiness Check
-- **Defect ID:** `DEF-MUT-09`
-- **Source Location:** `frontend/lib/faqs.ts` (line 116, `searchFaqs`)
-- **Exposing Mutant:** Survivor audit on `searchFaqs` (`return limit ? scored.slice(0, limit) : scored`)
-- **Description:** Checking `limit ? ...` treats `limit = 0` as falsy and returns the full untruncated `scored` FAQ list instead of an empty array `[]`.
-- **Expected Behavior:** Check `limit !== undefined ? scored.slice(0, limit) : scored` (when `limit >= 0`).
-- **Severity:** Low
-- **Status:** Open (Logged)
-
-### DEF-MUT-10: `CancelConfirmationModal` Retains Previous Booking Input & Relies on Browser Timezone Instead of IST
-- **Defect ID:** `DEF-MUT-10`
-- **Source Location:** `frontend/components/CancelConfirmationModal.tsx` (lines 31–34 & 84–86)
-- **Exposing Mutant:** StrykerJS survivors on `CancelConfirmationModal.tsx:83-85` (`toLocaleString("en-IN", ...)`) and `onConfirm(reason, comments)` state audit
-- **Description:** `CancelConfirmationModal` initializes `reason` and `comments` once via `useState` without resetting when `bookingId` changes, and formats `eligibility.start_time` with `toLocaleString("en-IN", ...)` without pinning `timeZone: "Asia/Kolkata"` (falling back to the client browser's local timezone outside India).
-- **Expected Behavior:** Reset modal form state when `isOpen`/`bookingId` changes and pass `timeZone: "Asia/Kolkata"` to match backend IST ticket/email formatting.
-- **Severity:** Low
+### DEF-MUT-11: Indentation Bug Causes `UnboundLocalError` (HTTP 500) on Standard Review Edits
+- **Defect ID:** `DEF-MUT-11`
+- **Source Location:** `backend/routers/reviews.py` (lines 796–804, `update_review`)
+- **Exposing Test:** `backend/tests/test_reviews_endpoints.py::test_submit_update_delete_and_versioning_endpoints`
+- **Description:** Line 796 (`        content_changed = (`) is indented 8 spaces instead of 4 spaces, placing the `content_changed` assignment inside the `elif body.scheduled_for is not None:` block (lines 788–794). Whenever a user calls `PATCH /api/reviews/{review_id}` without setting `scheduled_for` (or when `wants_draft` / `wants_publish` executes), line 804 (`new_version = review["version"] + 1 if content_changed else review["version"]`) raises `UnboundLocalError: cannot access local variable 'content_changed'`, resulting in an unhandled HTTP 500 error on all normal review edits.
+- **Expected Behavior:** Un-indent lines 796–803 by 4 spaces so `content_changed` is evaluated unconditionally at function body scope before line 804.
+- **Severity:** High / Critical (Breaks normal `PATCH /api/reviews/{review_id}` edits)
 - **Status:** Open (Logged)

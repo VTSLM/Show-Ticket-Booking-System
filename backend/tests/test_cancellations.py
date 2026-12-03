@@ -26,6 +26,7 @@ BOOKING_ID = "11111111-2222-3333-4444-555555555555"
 SHOW_ID = "22222222-3333-4444-5555-666666666666"
 USER_ID = "270baccb-3b2a-45ae-a3ad-75aa64426d66"
 OTHER_USER_ID = "99999999-9999-9999-9999-999999999999"
+ADMIN_ID = "88888888-8888-8888-8888-888888888888"
 CURRENT_USER = {"id": USER_ID, "email": "customer@example.com", "role": "customer"}
 
 
@@ -814,3 +815,119 @@ async def test_policy_lookup_fallbacks_and_edge_boundaries(monkeypatch):
     # Webhook signature edge guards
     assert refund_service.verify_razorpay_webhook_signature(b"{}", "", "secret") is False
     assert refund_service.verify_razorpay_webhook_signature(b"{}", "sig", "") is False
+
+
+@pytest.mark.asyncio
+async def test_refund_status_webhook_admin_list_and_retry_endpoints(monkeypatch):
+    from contextlib import asynccontextmanager
+    from unittest.mock import patch
+    import json as _json
+    import uuid as _uuid
+    import routers.cancellations as cr
+
+    conn = AsyncMock()
+
+    @asynccontextmanager
+    async def _tx():
+        yield
+
+    conn.transaction = _tx
+
+    # get_booking_refund_status attaches latest refund record
+    now = datetime.now(timezone.utc)
+    booking_row = {
+        "id": BOOKING_ID, "status": "cancelled", "total_amount": Decimal("500.00"),
+        "cancellation_charge": Decimal("50.00"), "refund_amount": Decimal("450.00"),
+        "refund_status": "PENDING", "cancelled_at": now, "user_id": USER_ID,
+    }
+    conn.fetchrow.side_effect = [booking_row, {"id": "ref-1", "status": "PENDING"}]
+    conn.fetch.return_value = []
+    st = await cr.get_booking_refund_status(BOOKING_ID, current_user={"id": USER_ID}, conn=conn)
+    assert st["refund_status"] == "PENDING" and st["refund"]["id"] == "ref-1" and st["refund_amount"] == 450.0
+
+    # Webhook: unconfigured secret -> 500, bad sig -> 400, bad JSON -> 400
+    def _req(payload_bytes: bytes):
+        r = AsyncMock()
+        r.body = AsyncMock(return_value=payload_bytes)
+        return r
+
+    monkeypatch.setattr(cr, "RAZORPAY_WEBHOOK_SECRET", "")
+    with pytest.raises(HTTPException) as exc_sec:
+        await cr.razorpay_refund_webhook(_req(b"{}"), x_razorpay_signature="sig", conn=conn)
+    assert exc_sec.value.status_code == 500
+
+    monkeypatch.setattr(cr, "RAZORPAY_WEBHOOK_SECRET", "wh_sec")
+    with pytest.raises(HTTPException) as exc_sig:
+        await cr.razorpay_refund_webhook(_req(b"{}"), x_razorpay_signature="wrong", conn=conn)
+    assert exc_sig.value.status_code == 400
+
+    monkeypatch.setattr(cr, "verify_razorpay_webhook_signature", lambda *a: True)
+    with pytest.raises(HTTPException) as exc_json:
+        await cr.razorpay_refund_webhook(_req(b"not json"), x_razorpay_signature="ok", conn=conn)
+    assert exc_json.value.status_code == 400
+
+    # Ignored when no refund id, demo transfer refund, or unmapped row
+    assert (await cr.razorpay_refund_webhook(_req(b"{}"), x_razorpay_signature="ok", conn=conn))["status"] == "ignored"
+
+    demo_id = str(_uuid.uuid4())
+    demo_payload = _json.dumps({
+        "event": "refund.processed",
+        "payload": {"refund": {"entity": {
+            "id": "rfnd_1", "payment_id": "pay_1", "receipt": f"tr_{demo_id}",
+            "notes": {"ticketflow_demo_transfer_id": demo_id},
+        }}},
+    }).encode()
+    res_demo = await cr.razorpay_refund_webhook(_req(demo_payload), x_razorpay_signature="ok", conn=conn)
+    assert res_demo == {"status": "ignored", "reason": "Transfer demo refund"}
+
+    # Mapped refund.processed & refund.failed
+    def hook_body(ev):
+        return _json.dumps({
+            "event": ev,
+            "payload": {"refund": {"entity": {"id": "rfnd_1", "payment_id": "pay_1", "error_description": "Bank down"}}},
+        }).encode()
+    conn.fetchrow.side_effect = [
+        None,
+        {"id": "ref-1", "booking_id": BOOKING_ID, "user_id": USER_ID, "amount": Decimal("450.00"),
+         "status": "PENDING", "event_title": "Concert", "user_email": "u@t.com", "user_name": "Asha"},
+        {"id": "ref-1", "booking_id": BOOKING_ID, "user_id": USER_ID, "amount": Decimal("450.00"),
+         "status": "PENDING", "event_title": "Concert", "user_email": "u@t.com", "user_name": "Asha"},
+    ]
+    assert (await cr.razorpay_refund_webhook(_req(hook_body("refund.processed")), "ok", conn))["status"] == "ignored"
+
+    with patch.object(cr, "create_notification", new=AsyncMock()) as notif_m, \
+         patch.object(cr, "notify_admins", new=AsyncMock()) as adm_m, \
+         patch.object(cr, "send_refund_status_email", new=AsyncMock()) as mail_m:
+        r_proc = await cr.razorpay_refund_webhook(_req(hook_body("refund.processed")), "ok", conn)
+        r_fail = await cr.razorpay_refund_webhook(_req(hook_body("refund.failed")), "ok", conn)
+    assert r_proc == {"status": "success", "event": "refund.processed"}
+    assert r_fail == {"status": "success", "event": "refund.failed"}
+    assert notif_m.await_count == 2 and adm_m.await_count == 1 and mail_m.await_count == 2
+
+    # Admin cancellations filter & retry_failed_refund paths
+    conn.fetch.return_value = [{"booking_id": BOOKING_ID, "refund_status": "FAILED"}]
+    listed = await cr.list_admin_cancellations(search=" Asha ", refund_status="failed", current_admin={"id": ADMIN_ID}, conn=conn)
+    assert len(listed) == 1
+    assert conn.fetch.await_args.args[1:] == ("FAILED", "%Asha%")
+
+    conn.fetchrow.side_effect = [None]
+    with pytest.raises(HTTPException) as exc_r404:
+        await cr.retry_failed_refund("r1", cr.RetryRefundRequest(notes="retry"), {"id": ADMIN_ID}, conn)
+    assert exc_r404.value.status_code == 404
+
+    conn.fetchrow.side_effect = [{"id": "r1", "status": "PROCESSED", "amount": Decimal("100.00"), "razorpay_payment_id": "pay_1", "booking_id": BOOKING_ID}]
+    with pytest.raises(HTTPException) as exc_r400:
+        await cr.retry_failed_refund("r1", cr.RetryRefundRequest(), {"id": ADMIN_ID}, conn)
+    assert exc_r400.value.status_code == 400
+
+    conn.fetchrow.side_effect = [{"id": "r1", "status": "FAILED", "amount": Decimal("123.45"), "razorpay_payment_id": "pay_1", "booking_id": BOOKING_ID}]
+    with patch.object(cr, "initiate_razorpay_refund", new=AsyncMock(return_value={"id": "rfnd_retry", "status": "processed"})) as rzp_m:
+        ret = await cr.retry_failed_refund("r1", cr.RetryRefundRequest(), {"id": ADMIN_ID}, conn)
+    assert ret == {"status": "success", "refund_status": "PROCESSED", "razorpay_refund_id": "rfnd_retry"}
+    assert rzp_m.await_args.args[1] == 12345
+
+    conn.fetchrow.side_effect = [{"id": "r1", "status": "FAILED", "amount": Decimal("100.00"), "razorpay_payment_id": "pay_1", "booking_id": BOOKING_ID}]
+    with patch.object(cr, "initiate_razorpay_refund", new=AsyncMock(side_effect=RuntimeError("Gateway timeout"))):
+        with pytest.raises(HTTPException) as exc_r500:
+            await cr.retry_failed_refund("r1", cr.RetryRefundRequest(), {"id": ADMIN_ID}, conn)
+    assert exc_r500.value.status_code == 500

@@ -319,3 +319,56 @@ async def test_email_and_notification_services(monkeypatch):
         "cust@example.com", "Rishi", "bkg-123456", "Inception", "failed", 200.0, "rfnd_1", "Bank error"
     )
     assert len(sent) == 5
+
+
+@pytest.mark.asyncio
+async def test_avatar_storage_validation_upload_and_delete(monkeypatch):
+    import io
+    from unittest.mock import AsyncMock, MagicMock, patch
+    from PIL import Image
+    import services.avatar_storage as av
+
+    monkeypatch.setattr(av, "SUPABASE_URL", "https://supa.test/")
+    monkeypatch.setattr(av, "SUPABASE_SERVICE_KEY", "srv-key")
+
+    assert av._headers("image/jpeg")["Content-Type"] == "image/jpeg"
+    assert av._base() == "https://supa.test/storage/v1"
+    assert av.path_from_url(av.public_url("u1/a.jpg")) == "u1/a.jpg"
+    assert av.path_from_url("https://other.site/a.jpg") is None
+    assert av.path_from_url(None) is None
+
+    with pytest.raises(av.AvatarError):
+        av.process_image(b"x" * (av.MAX_UPLOAD_BYTES + 1))
+    with pytest.raises(av.AvatarError):
+        av.process_image(b"invalid image")
+
+    gif_buf = io.BytesIO()
+    Image.new("RGB", (10, 10)).save(gif_buf, format="GIF")
+    with pytest.raises(av.AvatarError):
+        av.process_image(gif_buf.getvalue())
+
+    png_buf = io.BytesIO()
+    Image.new("RGBA", (1024, 1024), (1, 2, 3, 200)).save(png_buf, format="PNG")
+    jpeg = av.process_image(png_buf.getvalue())
+    assert Image.open(io.BytesIO(jpeg)).size == (512, 512)
+
+    client = MagicMock()
+    client.get = AsyncMock(return_value=MagicMock(status_code=404, text="not found"))
+    client.post = AsyncMock(side_effect=[
+        MagicMock(status_code=201, text="created"),
+        MagicMock(status_code=201, text="uploaded"),
+    ])
+    client.request = AsyncMock()
+    cm = MagicMock()
+    cm.__aenter__ = AsyncMock(return_value=client)
+    cm.__aexit__ = AsyncMock(return_value=False)
+    with patch("services.avatar_storage.httpx.AsyncClient", return_value=cm):
+        url = await av.upload_avatar("u1", jpeg)
+        await av.delete_avatar(url)
+    assert url.startswith("https://supa.test/storage/v1/object/public/avatars/u1/")
+    assert client.request.await_args.args[0] == "DELETE"
+
+    # Missing config -> AvatarError
+    monkeypatch.setattr(av, "SUPABASE_URL", "")
+    with pytest.raises(av.AvatarError):
+        av._base()

@@ -213,3 +213,69 @@ def test_limiter_exact_retry_after_sweep_and_header_guards():
     ws_mw = RateLimitMiddleware(dummy_app, rules=[THINGS], enabled=True)
     asyncio.run(ws_mw({"type": "websocket"}, None, None))
     assert called is True
+
+
+def test_default_rules_env_bool_sweep_and_rate_limit_headers(monkeypatch):
+    from rate_limit import DEFAULT_RULES, EXEMPT_PATHS, MAX_WINDOW, MIN, TEN_MIN, _env_bool
+
+    assert MIN == 60 and TEN_MIN == 600 and MAX_WINDOW == 600
+    assert EXEMPT_PATHS == {"/", "/health", "/docs", "/redoc", "/openapi.json"}
+    assert [(r.name, r.method, r.limit, r.window, r.by) for r in DEFAULT_RULES] == [
+        ("register", "POST", 10, 600, "ip"),
+        ("verify-token", "POST", 30, 60, "ip"),
+        ("review-create", "POST", 10, 600, "user"),
+        ("review-edit", "PATCH", 20, 60, "user"),
+        ("review-comment", "POST", 10, 60, "user"),
+        ("review-report", "POST", 10, 600, "user"),
+        ("review-upvote", "POST", 30, 60, "user"),
+        ("booking-create", "POST", 10, 60, "user"),
+        ("booking-cancel", "POST", 5, 60, "user"),
+        ("payment-order", "POST", 10, 60, "user"),
+        ("payment-verify", "POST", 20, 60, "user"),
+        ("seat-lock", "POST", 60, 60, "user"),
+        ("support-create", "POST", 5, 600, "user"),
+        ("support-message", "POST", 20, 60, "user"),
+        ("wishlist-write", "*", 60, 60, "user"),
+        ("profile-photo", "POST", 10, 600, "user"),
+        ("verification-upload", "POST", 20, 600, "user"),
+        ("browse-search", "GET", 180, 60, "user"),
+        ("chat", "POST", 20, 60, "user"),
+        ("recommendations", "GET", 30, 60, "user"),
+        ("event-view", "POST", 60, 60, "user"),
+        ("preferences-write", "PUT", 20, 60, "user"),
+    ]
+
+    for val, expected in [("1", True), (" True ", True), ("YES", True), ("on", True), ("0", False), ("false", False), ("no", False)]:
+        monkeypatch.setenv("RL_TEST_BOOL", val)
+        assert _env_bool("RL_TEST_BOOL", not expected) is expected
+
+    # Exact response headers on rejection
+    client = TestClient(make_app([Rule("strict", "POST", re.compile(r"^/api/things$"), 1, 120, "ip")], trust_proxy=True))
+    assert client.post("/api/things", headers={"X-Forwarded-For": "  "}).status_code == 200
+    res = client.post("/api/things", headers={"X-Forwarded-For": "  "})
+    assert res.status_code == 429
+    assert res.headers["X-RateLimit-Limit"] == "1"
+    assert res.headers["X-RateLimit-Window"] == "120"
+    assert f"in {res.headers['Retry-After']} seconds." in res.json()["detail"]
+
+    # Sweep does NOT run before 60s elapsed
+    clock = FakeClock()
+    limiter = RateLimiter(clock)
+    limiter.check("old", 5, 60)
+    clock.now += 59.0
+    limiter._hits["old"].append(1000.0 - MAX_WINDOW - 5)
+    limiter._hits["old"] = limiter._hits["old"]
+    limiter.check("new", 5, 60)
+    assert "old" in limiter._hits  # 59s < 60s -> no sweep yet
+
+    # Middleware env defaults
+    monkeypatch.setenv("RATE_LIMIT_GLOBAL_PER_MIN", "12")
+    monkeypatch.setenv("RATE_LIMIT_IP_BACKSTOP_PER_MIN", "34")
+    monkeypatch.setenv("RATE_LIMIT_ENABLED", "false")
+    monkeypatch.setenv("RATE_LIMIT_TRUST_PROXY", "true")
+    mw_def = RateLimitMiddleware(lambda s, r, se: None)
+    assert mw_def.global_per_min == 12
+    assert mw_def.ip_backstop_per_min == 34
+    assert mw_def.enabled is False
+    assert mw_def.trust_proxy is True
+    assert mw_def.rules is DEFAULT_RULES

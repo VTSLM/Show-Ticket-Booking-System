@@ -612,3 +612,142 @@ async def test_suspended_organizer_payout_rejected():
     elig = await evaluate_payout_eligibility(conn=db, organizer_id=case_id)
     assert elig["eligible"] is False
     assert any("suspended" in r for r in elig["reasons"])
+
+
+@pytest.mark.asyncio
+async def test_organizer_admin_queue_directory_claim_doc_and_lifecycle_errors():
+    from contextlib import asynccontextmanager
+    from datetime import timedelta
+    from unittest.mock import AsyncMock
+    from routers.organizer_admin import (
+        check_organizer_payout_eligibility,
+        get_organizer_review_workspace,
+        get_review_queue,
+        list_organizers,
+    )
+
+    conn = AsyncMock()
+
+    @asynccontextmanager
+    async def _tx():
+        yield
+
+    conn.transaction = _tx
+    admin_id = uuid.uuid4()
+    admin = {"id": admin_id, "roles": ["admin"]}
+    org_id = uuid.uuid4()
+    now = datetime.now(timezone.utc)
+
+    # get_review_queue with and without status_filter
+    conn.fetch.return_value = [{
+        "id": org_id, "user_id": uuid.uuid4(), "legal_name": "Org A",
+        "business_type": "COMPANY", "state": "GJ", "pan_masked": "******123F",
+        "gstin_masked": None, "verification_status": "SUBMITTED", "trust_tier": "TIER_1",
+        "reviewer_id": admin_id, "claimed_at": now, "claim_expires_at": now,
+        "reviewer_comments": None, "rejection_reason": None,
+        "created_at": now, "updated_at": now, "applicant_name": "A", "applicant_email": "a@t.com",
+        "reviewer_name": "Admin",
+    }]
+    q_all = await get_review_queue(status_filter=None, current_admin=admin, conn=conn)
+    assert q_all["count"] == 1 and q_all["cases"][0]["id"] == str(org_id)
+    q_filt = await get_review_queue(status_filter="in_review", current_admin=admin, conn=conn)
+    assert q_filt["count"] == 1
+    assert conn.fetch.await_args.args[1] == "IN_REVIEW"
+
+    # list_organizers with search, status, tier, limit, offset
+    conn.fetchval.return_value = 1
+    conn.fetch.return_value = [{
+        "id": org_id, "user_id": uuid.uuid4(), "legal_name": "Org A",
+        "created_at": now, "updated_at": now,
+    }]
+    listed = await list_organizers(q="Org", status="approved", tier="tier_2", limit=10, offset=5, current_admin=admin, conn=conn)
+    assert listed["total"] == 1 and listed["limit"] == 10 and listed["offset"] == 5
+    assert listed["organizers"][0]["id"] == str(org_id)
+    assert conn.fetch.await_args.args[1:] == ("%Org%", "APPROVED", "TIER_2", 10, 5)
+
+    # get_organizer_review_workspace 404
+    conn.fetchrow.side_effect = [None]
+    with pytest.raises(HTTPException) as exc_ws:
+        await get_organizer_review_workspace(organizer_id=org_id, current_admin=admin, conn=conn)
+    assert exc_ws.value.status_code == 404
+
+    # claim_organizer_case: 404, 400 wrong state, 409 active claim by another reviewer
+    conn.fetchrow.side_effect = [None]
+    with pytest.raises(HTTPException) as exc_c404:
+        await claim_organizer_case(organizer_id=org_id, current_admin=admin, conn=conn)
+    assert exc_c404.value.status_code == 404
+
+    conn.fetchrow.side_effect = [{"id": org_id, "verification_status": "APPROVED", "reviewer_id": None, "claim_expires_at": None}]
+    with pytest.raises(HTTPException) as exc_c400:
+        await claim_organizer_case(organizer_id=org_id, current_admin=admin, conn=conn)
+    assert exc_c400.value.status_code == 400
+
+    conn.fetchrow.side_effect = [{
+        "id": org_id, "verification_status": "IN_REVIEW",
+        "reviewer_id": uuid.uuid4(), "claim_expires_at": now + timedelta(minutes=10),
+    }]
+    with pytest.raises(HTTPException) as exc_c409:
+        await claim_organizer_case(organizer_id=org_id, current_admin=admin, conn=conn)
+    assert exc_c409.value.status_code == 409
+
+    # release_organizer_case: 404 & 403 non-admin other reviewer
+    conn.fetchrow.side_effect = [None]
+    with pytest.raises(HTTPException) as exc_r404:
+        await release_organizer_case(organizer_id=org_id, current_admin=admin, conn=conn)
+    assert exc_r404.value.status_code == 404
+
+    conn.fetchrow.side_effect = [{"id": org_id, "verification_status": "IN_REVIEW", "reviewer_id": uuid.uuid4()}]
+    with pytest.raises(HTTPException) as exc_r403:
+        await release_organizer_case(organizer_id=org_id, current_admin={"id": admin_id, "roles": []}, conn=conn)
+    assert exc_r403.value.status_code == 403
+
+    # review_document: 404 & approved happy path
+    doc_id = uuid.uuid4()
+    conn.fetchrow.side_effect = [None]
+    with pytest.raises(HTTPException) as exc_d404:
+        await review_document(
+            document_id=doc_id, payload=DocumentReviewRequest(review_status=ReviewStatus.APPROVED),
+            current_admin=admin, conn=conn,
+        )
+    assert exc_d404.value.status_code == 404
+
+    conn.fetchrow.side_effect = [
+        {"id": doc_id, "case_id": org_id, "doc_type": "PAN", "version": 1, "review_status": "PENDING"},
+        {"id": doc_id, "case_id": org_id, "doc_type": "PAN", "version": 1, "review_status": "APPROVED", "reviewer_comment": "Looks clear", "reviewed_at": now},
+    ]
+    doc_ok = await review_document(
+        document_id=doc_id,
+        payload=DocumentReviewRequest(review_status=ReviewStatus.APPROVED, reviewer_comment="  Looks clear "),
+        current_admin=admin, conn=conn,
+    )
+    assert doc_ok["document"]["review_status"] == "APPROVED" and doc_ok["document"]["reviewer_comment"] == "Looks clear"
+
+    # make_verification_decision: CHANGES_REQUESTED requires comments
+    with pytest.raises(HTTPException) as exc_chg:
+        await make_verification_decision(
+            organizer_id=org_id,
+            payload=VerificationDecisionRequest(decision=VerificationStatus.CHANGES_REQUESTED, comments="  "),
+            current_admin=admin, conn=conn,
+        )
+    assert exc_chg.value.status_code == 400
+
+    # suspend & reactivate error paths
+    conn.fetchrow.side_effect = [None]
+    with pytest.raises(HTTPException) as exc_s404:
+        await suspend_organizer(organizer_id=org_id, payload=AccountActionRequest(reason="Valid audit hold reason"), current_admin=admin, conn=conn)
+    assert exc_s404.value.status_code == 404
+
+    conn.fetchrow.side_effect = [{"id": org_id, "user_id": uuid.uuid4(), "legal_name": "Org", "verification_status": "SUSPENDED"}]
+    with pytest.raises(HTTPException) as exc_s400:
+        await suspend_organizer(organizer_id=org_id, payload=AccountActionRequest(reason="Valid audit hold reason"), current_admin=admin, conn=conn)
+    assert exc_s400.value.status_code == 400
+
+    conn.fetchrow.side_effect = [{"id": org_id, "user_id": uuid.uuid4(), "legal_name": "Org", "verification_status": "APPROVED"}]
+    with pytest.raises(HTTPException) as exc_re400:
+        await reactivate_organizer(organizer_id=org_id, payload=AccountActionRequest(reason="Valid reactivation reason"), current_admin=admin, conn=conn)
+    assert exc_re400.value.status_code == 400
+
+    # check_organizer_payout_eligibility
+    conn.fetchrow.side_effect = [None]
+    res_elig = await check_organizer_payout_eligibility(organizer_id=org_id, current_admin=admin, conn=conn)
+    assert res_elig["eligible"] is False and res_elig["verification_status"] == "NOT_FOUND"

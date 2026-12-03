@@ -594,3 +594,51 @@ async def test_cancelled_transfer_stays_visible_without_qr():
     assert item["status"] == "cancelled"
     assert item["qr_data"] is None
     assert "status <> 'cancelled'" not in conn.fetch.await_args_list[0].args[0]
+
+
+@pytest.mark.asyncio
+async def test_transfer_helpers_boundaries_phone_normalization_and_errors():
+    from datetime import timedelta
+
+    assert svc.MAX_CONTACT_LENGTH == 255
+    assert svc.looks_like_email("a@b.c") is True
+    assert svc.looks_like_email("a@@b.c") is False
+    assert svc.looks_like_email("a @b.c") is False
+    assert svc.looks_like_email(".@b.c") is True
+    assert svc.looks_like_email("@b.c") is False
+    assert svc.looks_like_email("a@.b.c") is False
+    assert svc.looks_like_email("a@b.") is False
+    assert svc.looks_like_email("a@b..c") is False
+
+    # Boundary 255 chars passes, 256 raises 400
+    long_email = ("a" * (255 - len("@x.com"))) + "@x.com"
+    assert len(long_email) == 255
+    assert svc.parse_recipient(long_email) == ("email", long_email)
+    with pytest.raises(svc.TransferError) as exc_len:
+        svc.parse_recipient("a" + long_email)
+    assert exc_len.value.status_code == 400
+
+    assert svc.parse_recipient("09876543210") == ("phone", "9876543210")
+    assert svc.parse_recipient("+91 98765-43210") == ("phone", "9876543210")
+    assert svc.is_uuid("bad") is False and svc.is_uuid(BOOKING_ID) is True
+    assert svc._started(None) is False
+    naive_past = (svc._now() - timedelta(minutes=5)).replace(tzinfo=None)
+    naive_future = (svc._now() + timedelta(minutes=5)).replace(tzinfo=None)
+    assert svc._started(naive_past) is True and svc._started(naive_future) is False
+
+    assert await svc._seats_by_transfer(make_conn(), []) == {}
+
+    conn_404 = make_conn(fetch=[[]])
+    with pytest.raises(svc.TransferError) as exc_404:
+        await svc.find_recipient(conn_404, "phone", "9876543210")
+    assert exc_404.value.status_code == 404 and "phone number" in exc_404.value.detail
+
+    conn_409 = make_conn(fetch=[[{"id": "1"}, {"id": "2"}]])
+    with pytest.raises(svc.TransferError) as exc_409:
+        await svc.find_recipient(conn_409, "phone", "9876543210")
+    assert exc_409.value.status_code == 409
+
+    conn_blk = make_conn(fetch=[[{"id": "1", "status": "blocked"}]])
+    with pytest.raises(svc.TransferError) as exc_blk:
+        await svc.find_recipient(conn_blk, "email", "u@x.com")
+    assert exc_blk.value.status_code == 400
