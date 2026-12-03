@@ -157,7 +157,6 @@ async def test_create_show_allowed_when_screen_has_no_seats_but_has_zones():
         zones=[ZoneInput(name="Fan Pit", price=500, total_capacity=50)]
     )
     res = await create_show(body=body, user=_user("admin"), conn=conn)
-<<<<<<< Updated upstream
     assert res["id"] == show_id
 
 
@@ -234,7 +233,7 @@ async def test_manager_venues_coupons_screens_events_and_shows_full_paths():
         await list_screens(venue_id=vid, user=mgr, conn=conn)
     assert exc_v404.value.status_code == 404
 
-    # create_screen generates 28 rows (hitting 'AA'/'AB' wrapping + exact coordinates + premium_rows)
+    # create_screen generates 28 rows, wraps labels through AA/AB, and leaves positions unset
     conn.fetchrow.side_effect = [{"id": sid, "name": "IMAX", "capacity": 56}]
     scr = await create_screen(
         venue_id=vid,
@@ -245,9 +244,9 @@ async def test_manager_venues_coupons_screens_events_and_shows_full_paths():
     assert scr["id"] == sid
     inserted_seats = conn.executemany.await_args.args[1]
     assert len(inserted_seats) == 56
-    assert inserted_seats[0][1] == "A" and inserted_seats[0][4] == 50.0 and inserted_seats[0][5] == 60.0
-    assert inserted_seats[1][4] == 88.0  # (2-1)*38 + 50
-    assert inserted_seats[-1][1] == "AB" and inserted_seats[-1][3] == "premium" and inserted_seats[-1][5] == float(27 * 42 + 60)
+    assert inserted_seats[0] == (sid, "A", 1, "standard", "Main Seating")
+    assert inserted_seats[1] == (sid, "A", 2, "standard", "Main Seating")
+    assert inserted_seats[-1] == (sid, "AB", 2, "premium", "Main Seating")
 
     # update_seat_tier: row_label, seat_ids, missing -> 400
     assert await update_seat_tier(sid, UpdateSeatTierRequest(seat_type="premium", row_label="A"), admin, conn) == {
@@ -312,6 +311,3 @@ async def test_manager_venues_coupons_screens_events_and_shows_full_paths():
     assert (await update_show(shid, {"dynamic_pricing": True}, admin, conn))["dynamic_pricing"] is True
     assert await delete_show(shid, admin, conn) == {"message": "Show deleted"}
     assert await delete_event(eid, admin, conn) == {"message": "Event deleted"}
-=======
-    assert res["id"] == show_id
->>>>>>> Stashed changes
