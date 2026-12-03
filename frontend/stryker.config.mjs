@@ -1,0 +1,46 @@
+/** @type {import('@stryker-mutator/api/core').PartialStrykerOptions} */
+const config = {
+  packageManager: "npm",
+  reporters: ["clear-text", "json"],
+  testRunner: "vitest",
+  vitest: {
+    configFile: "vitest.config.ts",
+  },
+  coverageAnalysis: "perTest",
+  ignoreStatic: true,
+  mutate: [
+    "lib/calendar.ts",
+    "lib/geo.ts",
+    "lib/identity-validators.ts",
+    "lib/layouts.ts",
+    "lib/maps.ts",
+    "lib/errorMessages.ts",
+    "lib/faqs.ts",
+    "lib/emailVerification.ts",
+    "lib/recentlyViewed.ts",
+    "lib/api.ts",
+    "lib/analyticsApi.ts",
+    "lib/cancellationsApi.ts",
+    "lib/notificationsApi.ts",
+    "lib/profileApi.ts",
+    "lib/reviewsApi.ts",
+    "lib/supportApi.ts",
+    "lib/supportAdminApi.ts",
+    "lib/transfersApi.ts",
+    "components/arenaLayout.ts",
+    "components/useWishlist.ts",
+    "components/EventPoster.tsx",
+    "components/SessionTimeoutModal.tsx",
+    "components/TermsAndConditionsModal.tsx",
+    "components/CancelConfirmationModal.tsx",
+    "components/RefundProgressTracker.tsx",
+  ],
+  jsonReporter: {
+    fileName: "../docs/mutation-testing/frontend-mutation-summary.json",
+  },
+  tempDirName: ".stryker-tmp",
+  cleanTempDir: "always",
+  concurrency: 2,
+};
+
+export default config;

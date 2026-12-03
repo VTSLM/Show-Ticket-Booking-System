@@ -1839,3 +1839,263 @@ async def test_openai_incomplete_reply_is_flagged(
         events[-1],
         truncated=True,
     )
+
+
+def test_chatbot_config_cost_metrics_show_replies_and_tools_helpers(monkeypatch):
+    from datetime import date, datetime, timezone
+    from types import SimpleNamespace
+    from services import chatbot_tools
+
+    # Config helpers in chatbot.py
+    monkeypatch.setenv("CHAT_MAX_TOKENS", "not_int")
+    assert chatbot._max_tokens() == chatbot.CHAT_API_MAX_TOKENS
+    monkeypatch.setenv("CHAT_MAX_TOKENS", "512")
+    assert chatbot._max_tokens() == 512
+
+    monkeypatch.setenv("CHAT_PROVIDER", "UNKNOWN_PROVIDER")
+    assert chatbot._provider() == "openai"
+    monkeypatch.setenv("CHAT_PROVIDER", "gemini")
+    assert chatbot._provider() == "gemini"
+    monkeypatch.setenv("CHAT_TIMEOUT_SECONDS", "bad")
+    assert chatbot._timeout("openai") == 25.0
+    monkeypatch.setenv("CHAT_TIMEOUT_SECONDS", "12.5")
+    assert chatbot._timeout("openai") == 12.5
+
+    monkeypatch.setenv("CHAT_REASONING_EFFORT", "   ")
+    assert chatbot._reasoning_effort("openai") is None
+    monkeypatch.setenv("CHAT_REASONING_EFFORT", "low")
+    assert chatbot._reasoning_effort("openai") == "low"
+
+    monkeypatch.delenv("CHAT_MODEL", raising=False)
+    monkeypatch.setenv("CHAT_PROVIDER", "openai")
+    monkeypatch.setenv("OPENAI_CHAT_MODEL", "custom-gpt")
+    assert chatbot._model() == "custom-gpt"
+    monkeypatch.setenv("CHAT_MODEL", " override-model ")
+    assert chatbot._model() == "override-model"
+
+    # _is_rate_limited keywords
+    assert chatbot._is_rate_limited(RuntimeError("Resource Exhausted today")) is True
+    assert chatbot._is_rate_limited(RuntimeError("upstream 503")) is True
+    assert chatbot._is_rate_limited(RuntimeError("syntax error")) is False
+
+    # _estimate_cost & _record_usage & _finish_metrics
+    monkeypatch.setenv(
+        "CHAT_PRICING_JSON",
+        '{"openai": {"gpt-test": {"input_per_1m": 2.0, "output_per_1m": 4.0}}}',
+    )
+    assert chatbot._estimate_cost("openai", "gpt-test", None, 100) is None
+    assert chatbot._estimate_cost("openai", "gpt-test", 500_000, 250_000) == pytest.approx(2.0)
+    m = chatbot._new_metrics("rid-1")
+    m["provider"] = "openai"
+    m["model"] = "gpt-test"
+    m["first_text_at"] = m["started_at"] + 0.05
+    chatbot._record_usage(m, SimpleNamespace(input_tokens=1_000_000, output_tokens=0, total_tokens=1_000_000))
+    assert m["estimated_cost_usd"] == pytest.approx(2.0) and m["total_tokens"] == 1_000_000
+    chatbot._finish_metrics(m)
+    assert m["ttft_ms"] == 50 and m["total_time_ms"] >= 0
+
+    # _simple_lookup_reply & _show_result_reply branches
+    assert chatbot._simple_lookup_reply("hi", "search_shows", {}) is None
+    assert "log in" in chatbot._simple_lookup_reply("hi", "get_my_bookings", {"error": "login_required"})
+    assert "No such booking" == chatbot._simple_lookup_reply("hi", "get_my_bookings", {"error": "not_found", "message": "No such booking"})
+    assert "past bookings" in chatbot._simple_lookup_reply("hi", "get_my_bookings", {"which": "past", "bookings": []})
+    assert "any bookings yet" in chatbot._simple_lookup_reply("hi", "get_my_bookings", {"which": "all", "bookings": []})
+    assert "upcoming bookings" in chatbot._simple_lookup_reply("hi", "get_my_bookings", {"which": "upcoming", "bookings": []})
+    many = [{"event": f"E{i}", "status": "confirmed", "payment_status": "paid", "link": f"/b/{i}"} for i in range(11)]
+    rep_many = chatbot._simple_lookup_reply("hi", "get_my_bookings", {"which": "upcoming", "bookings": many})
+    assert "[View all bookings](/bookings)" in rep_many and "payment: paid" in rep_many
+
+    assert chatbot._show_result_reply("other", {}) is None
+    assert chatbot._show_result_reply("search_shows", {"error": "tool_failed"}) is None
+    assert "log in" in chatbot._show_result_reply("recommend_events", {"error": "login_required"})
+    assert chatbot._show_result_reply("recommend_events", {}) is None
+    assert "recommendations" in chatbot._show_result_reply("recommend_events", {"events": []})
+    assert "upcoming shows" in chatbot._show_result_reply("get_event_details", {"upcoming_shows": []})
+    assert "couldn't find any" in chatbot._show_result_reply("search_shows", {"total_events": 0, "events": []})
+    assert "shows I found" in chatbot._show_result_reply("search_shows", {"total_events": 1, "events": [{"id": "1"}]})
+
+    # _function_calls extractor
+    fc = SimpleNamespace(type="function_call", name="search_shows")
+    assert chatbot._function_calls(SimpleNamespace(output=[SimpleNamespace(type="message"), fc])) == [fc]
+
+    # chatbot_tools pure helpers
+    assert chatbot_tools._is_uuid("123e4567-e89b-12d3-a456-426614174000") is True
+    assert chatbot_tools._is_uuid("bad") is False
+    assert chatbot_tools._parse_date("2026-12-01T10:00:00Z") == date(2026, 12, 1)
+    assert chatbot_tools._parse_date("not-a-date") is None
+    assert chatbot_tools._parse_date(None) is None
+    assert chatbot_tools._money(123.456) == 123.46 and chatbot_tools._money(None) is None
+    assert chatbot_tools._clip("  hello   world  ", 20) == "hello world"
+    assert chatbot_tools._clip("abcdefghij", 5) == "abcd…"
+    assert chatbot_tools._genre_words("Sci-Fi / Action, 3D") == {"sci", "action"}
+    dt_utc = datetime(2026, 12, 1, 12, 30, tzinfo=timezone.utc)
+    assert "IST" in chatbot_tools._fmt_time(dt_utc) and chatbot_tools._fmt_time(None) is None
+
+    shows = [
+        {
+            "show_id": f"s{i}",
+            "event_id": "ev1",
+            "title": "Dune",
+            "event_type": "movie",
+            "genre": "Sci-Fi",
+            "language": "English",
+            "duration_minutes": 150,
+            "start_time": dt_utc,
+            "venue_name": "IMAX",
+            "city": "Mumbai",
+            "current_price": 400 - i * 50,
+            "available_seats": 10 + i,
+        }
+        for i in range(4)
+    ]
+    grouped = chatbot_tools._group_by_event(shows)
+    assert len(grouped) == 1
+    assert len(grouped[0]["shows"]) == chatbot_tools.SHOWS_PER_EVENT
+    assert grouped[0]["upcoming_show_count"] == 4
+    assert grouped[0]["price_from"] == 250.0
+
+
+@pytest.mark.asyncio
+async def test_chatbot_tools_async_handlers_and_run_tool():
+    from datetime import datetime, timedelta, timezone
+    from unittest.mock import AsyncMock, MagicMock
+    from services import chatbot_tools
+
+    future = datetime.now(timezone.utc) + timedelta(days=3)
+    past = datetime.now(timezone.utc) - timedelta(days=3)
+    eid1 = "11111111-1111-1111-1111-111111111111"
+    eid2 = "22222222-2222-2222-2222-222222222222"
+    sid = "33333333-3333-3333-3333-333333333333"
+    bid = "44444444-4444-4444-4444-444444444444"
+
+    def _raw(eid, title, lang="Hindi", genre="Action Comedy", price=300):
+        return {
+            "show_id": sid, "event_id": eid, "title": title, "event_type": "movie",
+            "language": lang, "genre": genre, "duration_minutes": 140, "poster_url": "p.jpg",
+            "venue_name": "IMAX", "city": "Mumbai", "address": "Bandra",
+            "base_price": price, "dynamic_pricing": False, "sold_seats": 10, "total_seats": 100,
+            "available_seats": 90, "start_time": future,
+        }
+
+    # search_shows: language filter, query fuzzy match, max_price, cheapest/top_rated sort, MAX_EVENTS=8
+    conn = MagicMock()
+    many_shows = [_raw(f"00000000-0000-0000-0000-0000000000{i:02d}", f"Film {i}", price=100 + i * 50) for i in range(10)]
+    many_shows.append(_raw(eid1, "Action Blast", lang="English", price=999))
+    conn.fetch = AsyncMock(side_effect=[
+        many_shows,
+        [{"event_id": eid2, "avg_rating": 9.2, "review_count": 5}],
+    ])
+    res_s = await chatbot_tools.search_shows(
+        conn, None, city="Mumbai", event_type="movie", language="Hindi", query="Film",
+        date_from="2026-01-01", date_to="2028-01-01", max_price=400, sort="cheapest",
+    )
+    assert res_s["browse_link"] == "/browse"
+    assert len(res_s["events"]) <= chatbot_tools.MAX_EVENTS
+    assert res_s["events"][0]["price_from"] == 100.0
+    sql_up, *params_up = conn.fetch.await_args_list[0].args
+    assert "lower(v.city) = lower($1)" in sql_up and params_up[0] == "Mumbai"
+    assert params_up[1] == "movie"
+
+    # search_shows invalid max_price & top_rated sort
+    conn2 = MagicMock()
+    conn2.fetch = AsyncMock(side_effect=[
+        [_raw(eid1, "Low Rated"), _raw(eid2, "High Rated")],
+        [{"event_id": eid2, "avg_rating": 9.5, "review_count": 2}, {"event_id": eid1, "avg_rating": 6.0, "review_count": 1}],
+    ])
+    res_top = await chatbot_tools.search_shows(conn2, None, max_price="notnum", sort="top_rated")
+    assert res_top["events"][0]["event_id"] == eid2
+
+    # get_event_details: UUID hit, title fuzzy miss -> NOT_FOUND
+    conn_ed = MagicMock()
+    conn_ed.fetchrow = AsyncMock(side_effect=[
+        {"id": eid1, "title": "Dune", "event_type": "movie", "genre": "Sci-Fi", "language": "English",
+         "duration_minutes": 155, "age_rating": "UA", "description": "Desert saga"},
+        {"avg_rating": 8.9, "review_count": 12},
+    ])
+    conn_ed.fetch = AsyncMock(side_effect=[[_raw(eid1, "Dune")]])
+    ed = await chatbot_tools.get_event_details(conn_ed, None, event_id=eid1)
+    assert ed["title"] == "Dune" and ed["avg_rating"] == 8.9 and ed["upcoming_show_count"] == 1
+    assert ed["reviews_link"] == f"/events/{eid1}/reviews"
+
+    conn_nf = MagicMock()
+    conn_nf.fetchrow = AsyncMock(return_value=None)
+    conn_nf.fetch = AsyncMock(return_value=[])
+    assert await chatbot_tools.get_event_details(conn_nf, None, title="NothingHere") == chatbot_tools.NOT_FOUND
+
+    # get_review_summary: title lookup + JSON cache parsing & invalid JSON fallback
+    conn_rev = MagicMock()
+    conn_rev.fetchrow = AsyncMock(side_effect=[
+        {"id": eid1, "title": "Dune"},
+        {"avg_rating": 8.4, "review_count": 9},
+        {"overall_summary": "Visual feast", "audience_liked": '["Music", "VFX", "Cast", "Extra"]', "audience_disliked": "{bad"},
+    ])
+    rev_sum = await chatbot_tools.get_review_summary(conn_rev, None, event_id=eid1)
+    assert rev_sum["people_liked"] == ["Music", "VFX", "Cast"] and rev_sum["people_disliked"] == []
+
+    # recommend_events: excludes liked/booked and uses wishlist/bookings for user
+    conn_rec = MagicMock()
+    conn_rec.fetch = AsyncMock(side_effect=[
+        [_raw(eid1, "Booked SciFi", genre="Sci-Fi"), _raw(eid2, "Fresh SciFi", genre="Sci-Fi")],
+        [{"event_id": eid2, "avg_rating": 9.0, "review_count": 4}],
+        [{"id": eid1, "genre": "Sci-Fi", "event_type": "movie"}],
+        [{"event_id": eid1}],
+    ])
+    rec = await chatbot_tools.recommend_events(conn_rec, {"id": "u1"})
+    assert [e["event_id"] for e in rec["events"]] == [eid2]
+    assert rec["based_on"] == ["your wishlist and past bookings"]
+
+    # User data tools: guest vs logged in
+    user = {"id": "u1"}
+    assert await chatbot_tools.get_my_bookings(conn, None) == chatbot_tools.LOGIN_REQUIRED
+    assert await chatbot_tools.get_booking_status(conn, None) == chatbot_tools.LOGIN_REQUIRED
+    assert await chatbot_tools.get_my_wishlist(conn, None) == chatbot_tools.LOGIN_REQUIRED
+
+    bk_row = {
+        "id": bid, "booking_number": "TF-100", "event_title": "Dune", "start_time": future,
+        "venue_name": "IMAX", "city": "Mumbai", "seats": "A1", "status": "confirmed",
+        "payment_status": "paid", "total_amount": 500,
+    }
+    conn_u = MagicMock()
+    conn_u.fetch = AsyncMock(side_effect=[[bk_row], [{**bk_row, "start_time": past}], []])
+    conn_u.fetchrow = AsyncMock(side_effect=[bk_row, None])
+    mb_up = await chatbot_tools.get_my_bookings(conn_u, user, which="upcoming")
+    assert mb_up["count"] == 1 and mb_up["bookings"][0]["can_cancel_now"] is True
+    assert "s.start_time > now()" in conn_u.fetch.await_args_list[0].args[0]
+    mb_past = await chatbot_tools.get_my_bookings(conn_u, user, which="past")
+    assert mb_past["bookings"][0]["can_cancel_now"] is False
+    assert "s.start_time <= now()" in conn_u.fetch.await_args_list[1].args[0]
+    await chatbot_tools.get_my_bookings(conn_u, user, which="all")
+
+    bs_ok = await chatbot_tools.get_booking_status(conn_u, user, booking_number=" tf-100 ")
+    assert bs_ok["booking_number"] == "TF-100"
+    bs_nf = await chatbot_tools.get_booking_status(conn_u, user, booking_id="bad-id")
+    assert bs_nf["error"] == "not_found"
+
+    conn_w = MagicMock()
+    conn_w.fetch = AsyncMock(return_value=[{"id": eid1, "title": "Dune", "event_type": "movie", "next_show": future}])
+    wl = await chatbot_tools.get_my_wishlist(conn_w, user)
+    assert wl == {"count": 1, "items": [{"title": "Dune", "type": "movie", "next_show": wl["items"][0]["next_show"], "link": f"/events/{eid1}"}], "wishlist_link": "/wishlist"}
+
+    # run_tool dispatch & validation
+    assert await chatbot_tools.run_tool("nope", "{}", conn_w, user) == {"error": "unknown_tool"}
+    assert await chatbot_tools.run_tool("get_my_wishlist", "{bad", conn_w, user) == {"error": "bad_arguments"}
+    assert await chatbot_tools.run_tool("get_my_wishlist", "[]", conn_w, user) == {"error": "bad_arguments"}
+    res_rt = await chatbot_tools.run_tool("get_my_wishlist", '{"ignored": 1}', conn_w, user)
+    assert res_rt["count"] == 1
+
+    # _simple_lookup_reply remaining branches: get_booking_status & get_my_wishlist & tool_failed
+    assert chatbot._simple_lookup_reply("x", "get_booking_status", {"error": "tool_failed"}) is None
+    st_rep = chatbot._simple_lookup_reply("x", "get_booking_status", {
+        "event": "Concert", "status": "confirmed", "payment_status": "paid", "seats": "A1",
+        "show_time": "Fri", "venue": "Dome", "can_cancel_now": True, "cancel_before": "Thu", "link": "/bookings/1",
+    })
+    assert "**Concert** — confirmed." in st_rep and "Payment: paid." in st_rep and "Seats: A1." in st_rep and "You can cancel it until Thu." in st_rep
+    st_past = chatbot._simple_lookup_reply("x", "get_booking_status", {
+        "event": "Concert", "status": "confirmed", "can_cancel_now": False, "cancel_before": "Thu",
+    })
+    assert "cancellation cutoff was Thu." in st_past
+    assert "Your wishlist is empty." in chatbot._simple_lookup_reply("x", "get_my_wishlist", {"items": []})
+    wl_rep = chatbot._simple_lookup_reply("x", "get_my_wishlist", {
+        "items": [{"title": "Dune", "next_show": "Fri", "link": "/events/1"}, {"link": "/events/2"}],
+    })
+    assert "**Dune** — next show: Fri" in wl_rep and "**Untitled event**" in wl_rep

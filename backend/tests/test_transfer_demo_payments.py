@@ -90,3 +90,87 @@ async def test_free_transfer_cannot_open_paid_checkout(monkeypatch):
     with pytest.raises(transfers.TransferError, match="sender did not request"):
         await demo.open_checkout(conn, TRANSFER, "friend")
     gateway.assert_not_awaited()
+
+
+@pytest.mark.asyncio
+async def test_demo_payment_enabled_gateway_checkout_and_reconcile_pending(monkeypatch):
+    from contextlib import asynccontextmanager
+    from unittest.mock import patch
+    import httpx
+
+    monkeypatch.setenv("TRANSFER_DEMO_PAYMENTS", "true")
+    monkeypatch.setattr(demo, "RAZORPAY_KEY_ID", "rzp_test_key")
+    monkeypatch.setattr(demo, "RAZORPAY_KEY_SECRET", "sec")
+    assert demo.enabled() is True
+    assert demo.payment_id_valid("pay_abc123") is True
+    assert demo.payment_id_valid("invalid") is False
+
+    monkeypatch.setenv("TRANSFER_DEMO_PAYMENTS", "false")
+    assert demo.enabled() is False
+    with pytest.raises(transfers.TransferError) as exc_off:
+        await demo.gateway("GET", "payments/p1")
+    assert exc_off.value.status_code == 404
+
+    monkeypatch.setenv("TRANSFER_DEMO_PAYMENTS", "true")
+    resp_ok = MagicMock(status_code=200)
+    resp_ok.raise_for_status = MagicMock()
+    resp_ok.json.return_value = {"id": "order_1"}
+    client_ok = MagicMock()
+    client_ok.request = AsyncMock(return_value=resp_ok)
+    cm_ok = MagicMock()
+    cm_ok.__aenter__ = AsyncMock(return_value=client_ok)
+    cm_ok.__aexit__ = AsyncMock(return_value=False)
+    with patch("services.transfer_demo_payments.httpx.AsyncClient", return_value=cm_ok):
+        assert await demo.gateway("GET", "orders/o1") == {"id": "order_1"}
+
+    client_err = MagicMock()
+    client_err.request = AsyncMock(side_effect=httpx.RequestError("net"))
+    cm_err = MagicMock()
+    cm_err.__aenter__ = AsyncMock(return_value=client_err)
+    cm_err.__aexit__ = AsyncMock(return_value=False)
+    with patch("services.transfer_demo_payments.httpx.AsyncClient", return_value=cm_err):
+        with pytest.raises(transfers.TransferError) as exc_502:
+            await demo.gateway("GET", "orders/o1")
+    assert exc_502.value.status_code == 502
+
+    # open_checkout happy path (new order) + existing order + amount mismatch
+    conn = MagicMock()
+
+    @asynccontextmanager
+    async def _tx():
+        yield
+
+    conn.transaction = _tx
+    conn.execute = AsyncMock()
+    monkeypatch.setattr(
+        transfers, "_load_for_update",
+        AsyncMock(return_value={
+            "to_user_id": "friend", "status": "pending", "requested_share_paise": 500,
+            "ticket_used": False, "ticket_status": "valid", "booking_status": "confirmed",
+        }),
+    )
+    conn.fetchval = AsyncMock(return_value=True)
+    conn.fetchrow = AsyncMock(return_value=None)
+    monkeypatch.setattr(
+        transfers, "quote_demo_share",
+        AsyncMock(return_value={"transaction_id": "pay_orig", "amount": 500, "captured_paise": 1000}),
+    )
+    gw = AsyncMock(side_effect=[
+        {"id": "pay_orig", "status": "captured", "currency": "INR", "amount": 1000, "amount_refunded": 0},
+        {"id": "order_new123", "amount": 500, "currency": "INR"},
+    ])
+    monkeypatch.setattr(demo, "gateway", gw)
+    co = await demo.open_checkout(conn, TRANSFER, "friend")
+    assert co == {"order_id": "order_new123", "amount": 500, "currency": "INR", "key_id": "rzp_test_key"}
+
+    # existing order shortcut
+    conn.fetchrow = AsyncMock(return_value={"razorpay_order_id": "order_cached", "amount_paise": 500})
+    co2 = await demo.open_checkout(conn, TRANSFER, "friend")
+    assert co2["order_id"] == "order_cached"
+
+    # reconcile_pending handles TransferError gracefully
+    conn.fetch = AsyncMock(return_value=[ROW])
+    monkeypatch.setattr(demo, "reconcile", AsyncMock(side_effect=transfers.TransferError(502, "retry")))
+    conn.execute.reset_mock()
+    await demo.reconcile_pending(conn)
+    assert conn.execute.await_count == 1
