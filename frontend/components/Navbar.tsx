@@ -68,6 +68,7 @@ export default function Navbar() {
   };
 
   const user = loading ? null : profile;
+  const isLoginPage = pathname === "/auth/login";
 
   const sections: MenuSection[] = [
     {
@@ -157,8 +158,11 @@ export default function Navbar() {
             </Link>
           </>
         ) : !loading ? (
-          <Link href="/auth/login" className="btn-primary hidden min-h-0 px-4 py-1.5 text-xs sm:inline-flex">
-            Login
+          <Link
+            href={isLoginPage ? "/auth/register" : "/auth/login"}
+            className="btn-primary hidden min-h-0 px-4 py-1.5 text-xs sm:inline-flex"
+          >
+            {isLoginPage ? "Register" : "Login"}
           </Link>
         ) : null}
 

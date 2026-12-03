@@ -9,11 +9,13 @@ Run from the backend directory with: pytest -q tests/test_auth.py
 """
 
 import asyncio
+from datetime import date, timedelta
 
 import pytest
 from fastapi import HTTPException
 
 from routers import auth
+from services.age_policy import AGE_RESTRICTION_DETAIL, is_underage
 
 
 class FakeConn:
@@ -47,6 +49,62 @@ async def call_verify_token(body, conn, decoded=None, firebase_error=None):
 
 def run(coro):
     return asyncio.run(coro)
+
+
+def test_age_policy_rejects_before_15th_birthday():
+    today = date(2026, 12, 3)
+
+    assert is_underage(date(2011, 12, 4), today)
+
+
+def test_age_policy_allows_on_15th_birthday():
+    today = date(2026, 12, 3)
+
+    assert not is_underage(date(2011, 12, 3), today)
+
+
+def test_register_rejects_underage_before_database_write(monkeypatch):
+    conn = FakeConn()
+    monkeypatch.setattr(
+        auth,
+        "verify_firebase_token",
+        lambda _token: {"uid": "firebase-underage"},
+    )
+    request = auth.RegisterRequest(
+        id_token="valid-token",
+        name="Underage Customer",
+        email="underage@example.com",
+        birthdate=date.today() - timedelta(days=14 * 365),
+    )
+
+    with pytest.raises(HTTPException) as exc:
+        run(auth.register(request, conn))
+
+    assert exc.value.status_code == 403
+    assert exc.value.detail == AGE_RESTRICTION_DETAIL
+    assert conn.queries == []
+
+
+def test_verify_token_rejects_underage_user():
+    conn = FakeConn({
+        "id": "underage-1",
+        "name": "Underage Customer",
+        "email": "underage@example.com",
+        "birthdate": date.today() - timedelta(days=14 * 365),
+        "status": "active",
+        "roles": ["customer"],
+    })
+
+    with pytest.raises(HTTPException) as exc:
+        run(call_verify_token(
+            {"id_token": "underage-token"},
+            conn,
+            decoded={"uid": "firebase-underage"},
+        ))
+
+    assert exc.value.status_code == 403
+    assert exc.value.detail == AGE_RESTRICTION_DETAIL
+    assert len(conn.queries) == 1
 
 
 def test_verify_token_valid_active_customer():
