@@ -594,6 +594,11 @@ export const venueDocumentsApi = {
     }
   },
 
+  remove: (caseId: string, documentId: string) =>
+    api.delete<{ message: string }>(
+      `/api/venue-verification/${caseId}/documents/${documentId}`
+    ),
+
   download: async (caseId: string, documentId: string, filename: string) => {
     let token: string | null;
     try {
@@ -626,7 +631,6 @@ export const venueDocumentsApi = {
     URL.revokeObjectURL(url);
   },
 };
-
 export interface ChatMessage {
   role: "user" | "assistant";
   content: string;

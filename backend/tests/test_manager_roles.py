@@ -69,14 +69,26 @@ async def test_manager_creates_unverified_venue_with_draft_case():
 
 
 @pytest.mark.asyncio
-async def test_admin_creates_approved_venue_without_case():
+async def test_admin_creates_unverified_venue_with_draft_case():
     conn = _conn()
-    conn.fetchrow.return_value = {"id": str(uuid.uuid4()), "verification_status": "approved"}
+    venue_id = str(uuid.uuid4())
+    conn.fetchrow.return_value = {"id": venue_id, "verification_status": "unverified"}
+    admin = _user("admin")
 
-    await create_venue(body=VenueCreate(name="Admin Arena", city="Surat"), user=_user("admin"), conn=conn)
+    res = await create_venue(
+        body=VenueCreate(name="Admin Arena", city="Surat"),
+        user=admin,
+        conn=conn,
+    )
 
-    assert conn.fetchrow.await_args.args[-1] == "approved"
-    conn.execute.assert_not_awaited()
+    assert res["id"] == venue_id
+    assert conn.fetchrow.await_args.args[-1] == "unverified"
+
+    conn.execute.assert_awaited_once()
+    sql, *params = conn.execute.await_args.args
+    assert "venue_verification_cases" in sql
+    assert "DRAFT" not in sql
+    assert params == [venue_id, admin["id"]]
 
 
 @pytest.mark.asyncio
@@ -145,6 +157,7 @@ async def test_create_show_allowed_when_screen_has_no_seats_but_has_zones():
         zones=[ZoneInput(name="Fan Pit", price=500, total_capacity=50)]
     )
     res = await create_show(body=body, user=_user("admin"), conn=conn)
+<<<<<<< Updated upstream
     assert res["id"] == show_id
 
 
@@ -299,3 +312,6 @@ async def test_manager_venues_coupons_screens_events_and_shows_full_paths():
     assert (await update_show(shid, {"dynamic_pricing": True}, admin, conn))["dynamic_pricing"] is True
     assert await delete_show(shid, admin, conn) == {"message": "Show deleted"}
     assert await delete_event(eid, admin, conn) == {"message": "Event deleted"}
+=======
+    assert res["id"] == show_id
+>>>>>>> Stashed changes

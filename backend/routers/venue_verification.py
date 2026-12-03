@@ -323,14 +323,6 @@ async def upload_case_document(
                 (case_id, uploaded_by, kind, original_filename,
                  content_type, size_bytes, storage_key)
             VALUES ($1, $2, $3, $4, $5, $6, $7)
-            ON CONFLICT (case_id, kind)
-            DO UPDATE SET
-                uploaded_by = EXCLUDED.uploaded_by,
-                original_filename = EXCLUDED.original_filename,
-                content_type = EXCLUDED.content_type,
-                size_bytes = EXCLUDED.size_bytes,
-                storage_key = EXCLUDED.storage_key,
-                created_at = now()
             """,
             case_id,
             user["id"],
@@ -369,6 +361,52 @@ async def list_case_documents(
         case_id,
     )
     return [dict(row) for row in rows]
+
+
+@router.delete("/{case_id}/documents/{document_id}")
+async def delete_case_document(
+    case_id: UUID,
+    document_id: UUID,
+    user: dict = Depends(require_role("manager")),
+    conn: asyncpg.Connection = Depends(get_conn),
+):
+    case = await conn.fetchrow(
+        """
+        SELECT id, status
+          FROM venue_verification_cases
+         WHERE id = $1 AND applicant_id = $2
+        """,
+        case_id,
+        user["id"],
+    )
+    if case is None:
+        raise HTTPException(status_code=404, detail="Application not found")
+    if case["status"] not in {"draft", "changes_requested"}:
+        raise HTTPException(
+            status_code=409,
+            detail="Documents can only be removed from a draft or changes-requested case",
+        )
+
+    document = await conn.fetchrow(
+        """
+        SELECT storage_key
+          FROM venue_case_documents
+         WHERE id = $1 AND case_id = $2
+        """,
+        document_id,
+        case_id,
+    )
+    if document is None:
+        raise HTTPException(status_code=404, detail="Document not found")
+
+    await conn.execute(
+        "DELETE FROM venue_case_documents WHERE id = $1 AND case_id = $2",
+        document_id,
+        case_id,
+    )
+    (PRIVATE_UPLOAD_DIR / document["storage_key"]).unlink(missing_ok=True)
+
+    return {"message": "Attachment removed"}
 
 
 @router.get("/{case_id}/documents/{document_id}/download")
