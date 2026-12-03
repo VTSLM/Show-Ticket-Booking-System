@@ -17,7 +17,7 @@ from routers.seats import router as seats_router
 from routers.payments import router as payments_router
 from routers.bookings import router as bookings_router
 from routers.cancellations import router as cancellations_router
-from routers.tickets import router as tickets_router
+from routers.tickets import router as tickets_router, email_paid_booking_ticket
 from routers.reviews import router as reviews_router
 from routers.support import router as support_router
 from routers.profile import router as profile_router
@@ -35,6 +35,7 @@ from routers.ticket_transfers import router as ticket_transfers_router
 from routers.recommendations import router as recommendations_router
 from routers.payment_admin import router as payment_admin_router
 from services.ticket_transfer import expire_pending_transfers
+from services.payment_recovery import run_payment_recovery
 from services.transfer_demo_payments import reconcile_pending
 from services.transfer_notifier import deliver_pending
 
@@ -50,7 +51,7 @@ async def _cleanup_expired_locks():
                 rows = await conn.fetch(
                     """UPDATE show_seats
                        SET status='available', locked_by=NULL, locked_until=NULL, locked_price=NULL
-                       WHERE status='locked' AND locked_until < NOW()
+                       WHERE status='locked' AND locked_until < NOW() AND payment_booking_id IS NULL
                        RETURNING id, show_id"""
                 )
                 if rows:

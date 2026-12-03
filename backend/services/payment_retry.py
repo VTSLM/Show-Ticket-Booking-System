@@ -33,7 +33,7 @@ MESSAGES = {
 
 OPEN_ORDER_SQL = """
     SELECT razorpay_order_id FROM payment_orders
-    WHERE booking_id = $1::uuid AND status = 'created'
+    WHERE booking_id = $1::uuid AND status IN ('created', 'verification_pending', 'authorized')
     ORDER BY created_at DESC LIMIT 1
 """
 
@@ -47,7 +47,7 @@ def classify(payments: list[dict]) -> str:
         return PENDING
     if not payments:
         return NONE
-    return FAILED
+    return FAILED if statuses == {"failed"} else UNKNOWN
 
 
 def describe(state: str, payments: list[dict], order_id: Optional[str]) -> dict:
@@ -67,6 +67,7 @@ def describe(state: str, payments: list[dict], order_id: Optional[str]) -> dict:
 async def check_attempts(
     conn: asyncpg.Connection, client, booking_id: str, user_id: Optional[str] = None,
     order_id: Optional[str] = None,
+    *, lookup=None,
 ) -> dict:
     """State of earlier attempts on the booking's open order."""
     order_id = order_id or await conn.fetchval(OPEN_ORDER_SQL, booking_id)
@@ -76,13 +77,18 @@ async def check_attempts(
                        gateway_order_id=order_id, request={"order_id": order_id})
     try:
         async with audited(event):
-            res = await run_in_threadpool(client.order.payments, order_id, timeout=STATUS_TIMEOUT_SECONDS)
-            payments = res.get("items") or []
+            if lookup is None:
+                res = await run_in_threadpool(client.order.payments, order_id, timeout=STATUS_TIMEOUT_SECONDS)
+                payments = res.get("items")
+            else:
+                payments = await lookup(order_id)
+            if not isinstance(payments, list) or any(not isinstance(p, dict) for p in payments):
+                raise ValueError("Invalid Razorpay attempt list")
             state = classify(payments)
             event.response = {"state": state, "attempts": [
                 {"id": p.get("id"), "status": p.get("status"), "method": p.get("method")} for p in payments
             ]}
-            if state in (PENDING, CAPTURED):
+            if state in (PENDING, CAPTURED, UNKNOWN):
                 event.outcome = "pending"
     except Exception:
         return describe(UNKNOWN, [], order_id)

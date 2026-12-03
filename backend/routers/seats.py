@@ -134,6 +134,7 @@ async def get_seat_map(
     released_rows = await conn.fetch(
         """UPDATE show_seats SET status='available', locked_by=NULL, locked_until=NULL, locked_price=NULL
            WHERE show_id=$1::uuid AND status='locked' AND locked_until < NOW()
+             AND payment_booking_id IS NULL
            RETURNING id""",
         show_id
     )
@@ -349,7 +350,7 @@ async def lock_seats(
     for seat_id in req.seat_ids:
         result = await conn.execute(
             """UPDATE show_seats SET status='locked', locked_by=$3::uuid, locked_until=$4
-               WHERE id=$1::uuid AND show_id=$2::uuid
+               WHERE id=$1::uuid AND show_id=$2::uuid AND payment_booking_id IS NULL
                  AND (status='available' OR (status='locked' AND locked_until < NOW()) OR (status='locked' AND locked_by=$3::uuid))""",
             seat_id, show_id, user_id, locked_until
         )
@@ -363,7 +364,7 @@ async def lock_seats(
         if locked:
             await conn.execute(
                 """UPDATE show_seats SET status='available', locked_by=NULL, locked_until=NULL
-                   WHERE id=ANY($1::uuid[]) AND locked_by=$2::uuid""",
+                   WHERE id=ANY($1::uuid[]) AND locked_by=$2::uuid AND payment_booking_id IS NULL""",
                 locked, user_id
             )
         raise HTTPException(status_code=409, detail=f"Seats unavailable: {failed}")
@@ -399,6 +400,7 @@ async def release_seats(
         released_rows = await conn.fetch(
             """UPDATE show_seats SET status='available', locked_by=NULL, locked_until=NULL, locked_price=NULL
                WHERE id=ANY($1::uuid[]) AND show_id=$2::uuid AND locked_by=$3::uuid AND status='locked'
+                 AND payment_booking_id IS NULL
                RETURNING id""",
             req.seat_ids, show_id, user_id
         )

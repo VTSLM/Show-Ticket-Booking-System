@@ -343,3 +343,99 @@ async def test_model_gets_only_the_listed_facts(monkeypatch):
     assert payload["events"][0]["title"] == "Night Chase"
     assert payload["user"]["recent_events"] == [{"title": "Dark Alley", "how": "booked"}]
     assert "user-1" not in sent["messages"][1]["content"]     # no ids or personal details
+
+
+@pytest.mark.asyncio
+async def test_recommendations_scoring_cache_ai_reasons_and_router_endpoints(monkeypatch):
+    import time as _time
+
+    # 1. Exact scoring weights, _because, tie-breakers, and zero-match short-circuit
+    taste = {
+        "genres": {"thriller": 3.0, "drama": 1.0},
+        "types": {"movie": 2.0},
+        "artists": {"asha rao": 1.5},
+        "preferred_genres": ["Thriller"],
+        "preferred_artists": ["Asha Rao"],
+        "preferred_cities": {"mumbai"},
+        "anchors": {
+            E_THRILLER: {"title": "Own", "source": "booked", "genre_words": {"thriller"}, "artists": {"asha rao"}},
+            E_BOOKED: {"title": "Dark Alley", "source": "wishlist", "genre_words": {"thriller"}, "artists": set()},
+        },
+        "booked": {E_BOOKED},
+        "sources": {"booked", "preferences"},
+    }
+    ev_match = {
+        "event_id": E_THRILLER,
+        "event_type": "movie",
+        "genre": "Thriller, Action",
+        "artists": ["Asha Rao", "Other"],
+        "cities": {"Mumbai"},
+        "avg_rating": 8.0,
+        "next_show_time": NOW + timedelta(days=1),
+    }
+    score, labels = rec.score_event(ev_match, taste)
+    # genre(3.0) + artist(2*1.5=3.0) + type(0.5*2.0=1.0) + city(2.5) + rating(0.8) = 10.3
+    assert score == pytest.approx(3.0 + 3.0 + 1.0 + rec.WEIGHT_PREFERRED_CITY + 0.8)
+    assert labels == ["Because you saved Dark Alley", "You like Thriller"]
+    assert rec.score_event({"event_id": "x", "event_type": "movie", "genre": "Sci-Fi", "artists": [], "cities": set()}, taste) == (0.0, [])
+
+    # 2. _taste_summary, cache put/evict/expiry, and ai_reasons fallbacks
+    summary = rec._taste_summary(taste)
+    assert summary["likes_genres"] == ["Thriller"] and summary["likes_artists"] == ["Asha Rao"]
+
+    rec._cache_put(("k1",), {"e": "reason1"})
+    assert rec._cache_get(("k1",)) == {"e": "reason1"}
+    old_max = rec._REASONS_CACHE_MAX
+    monkeypatch.setattr(rec, "_REASONS_CACHE_MAX", 1)
+    rec._cache_put(("k2",), {"e": "reason2"})
+    assert len(rec._reasons_cache) == 1 and ("k2",) in rec._reasons_cache
+    monkeypatch.setattr(rec, "_REASONS_CACHE_MAX", old_max)
+
+    rec._reasons_cache[("expired",)] = (_time.monotonic() - 10, {"e": "old"})
+    assert rec._cache_get(("expired",)) is None
+
+    assert await rec.ai_reasons("u1", [], taste, 5.0) == ({}, None)
+    monkeypatch.setenv("RECOMMENDATIONS_AI", "false")
+    assert await rec.ai_reasons("u1", [{"event_id": E_COMEDY}], taste, 5.0) == ({}, "ai_off")
+    monkeypatch.delenv("RECOMMENDATIONS_AI", raising=False)
+    monkeypatch.setattr(rec, "ai_enabled", lambda: True)
+    assert await rec.ai_reasons("u1", [{"event_id": E_COMEDY}], taste, 0.2) == ({}, "ai_timeout")
+
+    # Timeout and failure fallback branches in ai_reasons
+    monkeypatch.setattr(rec, "_ask_model", lambda *a: asyncio.sleep(1.0))
+    assert await rec.ai_reasons("u1", [{"event_id": E_COMEDY}], taste, 0.25) == ({}, "ai_timeout")
+
+    async def boom(*a):
+        raise RuntimeError("model down")
+
+    monkeypatch.setattr(rec, "_ask_model", boom)
+    assert await rec.ai_reasons("u1", [{"event_id": E_COMEDY}], taste, 1.0) == ({}, "ai_unavailable")
+
+    # Guest & no_history builds + trending sorting
+    assert await rec.trending(FakeConn(), []) == []
+    guest_res = await rec.build(FakeConn(bookings={E_COMEDY: 5}), None)
+    assert guest_res["personalized"] is False and guest_res["fallback"] == "guest"
+    assert guest_res["trending"][0]["recent_bookings"] == 5
+
+    no_hist_res = await rec.build(FakeConn(shows=SHOWS), USER)
+    assert no_hist_res["personalized"] is False and no_hist_res["fallback"] == "no_history"
+
+    # Endpoints: save_preferences, get_preferences, record_view, preference_options
+    class PrefConn(FakeConn):
+        async def fetch(self, query, *args):
+            if "FROM events" in query:
+                return [{"genre": "Action, Drama", "artists": '[{"name": "Asha Rao"}]', "cast_crew": "[]", "city": "Surat"}]
+            return await super().fetch(query, *args)
+
+    pconn = PrefConn(prefs={"genres": ["Action"], "artists": ["Asha Rao"], "cities": ["Surat"], "updated_at": NOW})
+    saved = await router.update_my_preferences(
+        router.PreferencesBody(genres=["Action", " action "], artists=["Asha Rao"], cities=["Surat"]),
+        current_user=USER, conn=pconn,
+    )
+    assert saved["genres"] == ["Action"] and saved["cities"] == ["Surat"]
+    got_p = await router.get_my_preferences(current_user=USER, conn=pconn)
+    assert got_p["artists"] == ["Asha Rao"]
+    rec_view = await router.record_event_view(E_THRILLER, current_user=USER, conn=pconn)
+    assert rec_view == {"recorded": True}
+    opts = await router.get_preference_options(conn=pconn)
+    assert "Action" in opts["genres"] and "Asha Rao" in opts["artists"] and "Mumbai" in opts["cities"]
