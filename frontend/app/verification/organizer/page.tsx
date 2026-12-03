@@ -11,6 +11,7 @@ import {
   validateIfsc,
 } from "@/lib/identity-validators";
 import { BusinessType, DocumentType } from "@/lib/verification-types";
+import { formatDate } from "@/lib/format";
 
 // ─── constants ────────────────────────────────────────────────────────────────
 
@@ -828,7 +829,7 @@ export default function OrganizerVerificationPage() {
                     </p>
                     <p className="text-[11px] text-slate-500">
                       {(app.documents || []).length} doc{(app.documents || []).length === 1 ? "" : "s"} attached · Updated{" "}
-                      {new Date(app.updated_at).toLocaleDateString()}
+                      {formatDate(app.updated_at)}
                     </p>
                   </div>
 

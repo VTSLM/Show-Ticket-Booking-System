@@ -12,6 +12,7 @@ import {
   type ReconReport,
   type Settlement,
 } from "@/lib/paymentFinanceApi";
+import { formatDate } from "@/lib/format";
 
 type Tab = "reconciliation" | "settlements" | "availability";
 
@@ -254,7 +255,7 @@ export default function AdminPaymentsPage() {
                     {s.source === "fixture" && <span className="ml-2 rounded bg-gray-500/20 px-1 text-[10px] text-gray-400">sample</span>}
                     <div className="text-gray-500">{s.status}</div>
                   </td>
-                  <td className="px-4 py-3">{s.settled_at ? new Date(s.settled_at).toLocaleDateString("en-IN") : "—"}</td>
+                  <td className="px-4 py-3">{s.settled_at ? formatDate(s.settled_at) : "—"}</td>
                   <td className="px-4 py-3 text-right">{rupees(s.gross_paise)}</td>
                   <td className="px-4 py-3 text-right text-red-300">−{rupees(s.fees_paise)} ({rupees(s.tax_paise)})</td>
                   <td className="px-4 py-3 text-right font-semibold text-white">{rupees(s.net_paise)}</td>

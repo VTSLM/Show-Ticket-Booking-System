@@ -485,8 +485,9 @@ export default function BookingsPage() {
 
                     {/* Content */}
                     <div style={{ flex: 1, minWidth: 0 }}>
-                      <div style={{ display: "flex", alignItems: "flex-start", justifyContent: "space-between", gap: 12, flexWrap: "wrap" }}>
-                        <div>
+                      <div style={{ display: "flex", alignItems: "flex-start", justifyContent: "space-between", gap: 12 }}>
+                        {/* minWidth 0 lets a long title wrap instead of running under the status pill (B7) */}
+                        <div style={{ flex: 1, minWidth: 0 }}>
                           <div style={{ display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap", marginBottom: 3 }}>
                             <h3
                               style={{
@@ -494,6 +495,7 @@ export default function BookingsPage() {
                                 fontWeight: 700,
                                 color: "var(--foreground, #f4f6fb)",
                                 margin: 0,
+                                overflowWrap: "anywhere",
                               }}
                               className="booking-title"
                             >

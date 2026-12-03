@@ -5,6 +5,7 @@ import { useRouter } from "next/navigation";
 import toast from "react-hot-toast";
 import { useAuth } from "@/contexts/AuthContext";
 import { venueDocumentsApi, venueVerificationApi } from "@/lib/api";
+import { formatDateTime } from "@/lib/format";
 
 type ReviewCase = {
   id: string;
@@ -404,7 +405,7 @@ export default function VenueReviewsPage() {
                           )}
                           <p className="mt-2 text-xs text-slate-500">
                             {entry.created_at
-                              ? new Date(entry.created_at).toLocaleString()
+                              ? formatDateTime(entry.created_at)
                               : ""}
                           </p>
                         </li>

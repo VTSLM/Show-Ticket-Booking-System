@@ -5,6 +5,7 @@ import { useRouter } from "next/navigation";
 import toast from "react-hot-toast";
 import { useAuth } from "@/contexts/AuthContext";
 import { adminUsersApi, AdminAuditEntry, AdminUser, AdminUserStatus } from "@/lib/api";
+import { formatDate } from "@/lib/format";
 
 const PAGE_SIZE = 25;
 
@@ -217,7 +218,38 @@ export default function AdminUsersPage() {
             No users match these filters.
           </div>
         ) : (
-          <div className="rounded-2xl border border-white/10 bg-[#0b1426] overflow-x-auto">
+          <>
+          {/* Phones get cards; the table was cut off at the right (B3) */}
+          <ul className="space-y-2 md:hidden" aria-label="Users">
+            {users.map((u) => (
+              <li key={u.id} className="rounded-2xl border border-white/10 bg-[#0b1426] p-4 text-sm text-gray-300">
+                <div className="flex items-start justify-between gap-3">
+                  <div className="min-w-0">
+                    <div className="truncate font-semibold text-white">
+                      {u.name} {isSelf(u) && <span className="ml-1 text-xs text-blue-300">(you)</span>}
+                    </div>
+                    <div className="truncate text-xs text-gray-500">{u.email}</div>
+                  </div>
+                  <span className={`shrink-0 text-xs font-semibold px-2 py-0.5 rounded ${STATUS_STYLE[u.status]}`}>
+                    {STATUS_LABEL[u.status]}
+                  </span>
+                </div>
+                <div className="mt-3 flex flex-wrap items-center gap-1">
+                  {u.roles.map((r) => (
+                    <span key={r} className="text-xs px-2 py-0.5 rounded bg-white/5 border border-white/10 capitalize">{r}</span>
+                  ))}
+                  <span className="ml-auto text-xs text-gray-500">Joined {formatDate(u.created_at)}</span>
+                </div>
+                <button
+                  onClick={() => openUser(u)}
+                  className="mt-3 w-full rounded-lg border border-blue-500/30 bg-blue-600/20 px-3 py-2 text-xs font-medium text-blue-300 hover:bg-blue-600/30"
+                >
+                  Manage
+                </button>
+              </li>
+            ))}
+          </ul>
+          <div className="hidden rounded-2xl border border-white/10 bg-[#0b1426] overflow-x-auto md:block">
             <table className="w-full text-left text-sm text-gray-300">
               <thead className="border-b border-white/10 bg-[#080f1e] text-xs uppercase tracking-wider text-gray-400">
                 <tr>
@@ -249,7 +281,7 @@ export default function AdminUsersPage() {
                         {STATUS_LABEL[u.status]}
                       </span>
                     </td>
-                    <td className="py-3 px-4 text-gray-400">{new Date(u.created_at).toLocaleDateString()}</td>
+                    <td className="py-3 px-4 text-gray-400">{formatDate(u.created_at)}</td>
                     <td className="py-3 px-4 text-right">
                       <button
                         onClick={() => openUser(u)}
@@ -263,6 +295,7 @@ export default function AdminUsersPage() {
               </tbody>
             </table>
           </div>
+          </>
         )}
 
         {pages > 1 && (

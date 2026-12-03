@@ -8,6 +8,7 @@ import toast from "react-hot-toast";
 import { reviewsApi, ReportedReview } from "@/lib/reviewsApi";
 import { LAYOUT_LABELS, layoutFits, layoutWarning } from "@/lib/layouts";
 import EventDetailsForm, { eventToFormValues } from "@/components/EventDetailsForm";
+import { formatDateTime } from "@/lib/format";
 
 type Tab = "shows" | "events" | "venues" | "reports" | "coupons";
 
@@ -115,11 +116,17 @@ function Field({ label, children }: { label: string; children: React.ReactNode }
   );
 }
 
+const SHOWS_PAGE_SIZE = 20;
+
 export default function ManagerPage() {
   const { user, isManager, loading: authLoading } = useAuth();
   const router = useRouter();
   const [tab, setTab] = useState<Tab>("shows");
   const [shows, setShows] = useState<any[]>([]);
+  // The shows list used to render every show (thousands) at once (B1).
+  const [showQuery, setShowQuery] = useState("");
+  const [showWhen, setShowWhen] = useState<"upcoming" | "past" | "all">("upcoming");
+  const [showLimit, setShowLimit] = useState(SHOWS_PAGE_SIZE);
   const [events, setEvents] = useState<any[]>([]);
   const [venues, setVenues] = useState<any[]>([]);
   const [organizations, setOrganizations] = useState<any[]>([]);
@@ -171,6 +178,20 @@ export default function ManagerPage() {
   const selectedVenue = venues.find(v => v.id === selectedVenueId);
 
   const eventMap = Object.fromEntries(events.map(ev => [ev.id, ev]));
+  const now = Date.now();
+  const q = showQuery.trim().toLowerCase();
+  const visibleShows = shows
+    .filter((s) => {
+      const t = new Date(s.start_time).getTime();
+      if (showWhen === "upcoming" && t < now) return false;
+      if (showWhen === "past" && t >= now) return false;
+      if (!q) return true;
+      return [s.event_title, s.venue_name, s.screen_name].some((v) => String(v ?? "").toLowerCase().includes(q));
+    })
+    .sort((a, b) => {
+      const d = new Date(a.start_time).getTime() - new Date(b.start_time).getTime();
+      return showWhen === "upcoming" ? d : -d;
+    });
   // Screens whose layout suits the chosen event come first; a mismatch shows a warning (#168)
   const selectedEvent = newShow.event_id ? eventMap[newShow.event_id] : null;
   const sortedScreens = [...screens].sort(
@@ -388,8 +409,8 @@ export default function ManagerPage() {
             </Link>
           </div>
 
-          {/* Tab bar */}
-          <div style={{ display: "flex", gap: 4 }}>
+          {/* Tab bar: scrolls sideways on phones instead of overflowing (B2) */}
+          <div style={{ display: "flex", gap: 4, overflowX: "auto", scrollbarWidth: "none", WebkitOverflowScrolling: "touch" }}>
             {tabs.map(({ key, label, count }) => {
               const active = tab === key;
               return (
@@ -398,6 +419,8 @@ export default function ManagerPage() {
                   onClick={() => setTab(key)}
                   style={{
                     padding: "10px 20px",
+                    flexShrink: 0,
+                    whiteSpace: "nowrap",
                     border: "none",
                     borderBottom: active ? `2px solid ${C.blue}` : "2px solid transparent",
                     background: "transparent",
@@ -594,8 +617,31 @@ export default function ManagerPage() {
 
             <SectionCard>
               <SectionTitle>All Shows ({shows.length})</SectionTitle>
+              <div style={{ display: "flex", gap: 8, flexWrap: "wrap", marginBottom: 12 }}>
+                <input
+                  type="search"
+                  value={showQuery}
+                  onChange={(e) => { setShowQuery(e.target.value); setShowLimit(SHOWS_PAGE_SIZE); }}
+                  placeholder="Search by event, venue or screen"
+                  aria-label="Search shows"
+                  style={{ flex: "1 1 220px", minWidth: 0, background: C.raised, border: `1px solid ${C.border}`, borderRadius: 10, padding: "9px 12px", color: C.fg, fontSize: 13 }}
+                />
+                <div role="group" aria-label="Show time" style={{ display: "flex", gap: 4 }}>
+                  {(["upcoming", "past", "all"] as const).map((w) => (
+                    <button
+                      key={w}
+                      type="button"
+                      aria-pressed={showWhen === w}
+                      onClick={() => { setShowWhen(w); setShowLimit(SHOWS_PAGE_SIZE); }}
+                      style={{ background: showWhen === w ? `${C.blue}22` : C.raised, border: `1px solid ${showWhen === w ? C.blue : C.border}`, color: showWhen === w ? C.blue : C.muted, borderRadius: 10, padding: "8px 12px", fontSize: 12, fontWeight: 600, cursor: "pointer", textTransform: "capitalize" }}
+                    >
+                      {w}
+                    </button>
+                  ))}
+                </div>
+              </div>
               <div style={{ display: "flex", flexDirection: "column", gap: 8 }}>
-                {shows.map(s => {
+                {visibleShows.slice(0, showLimit).map(s => {
                   const parentEvent = eventMap[s.event_id];
                   return (
                     <div key={s.id} style={{
@@ -615,7 +661,7 @@ export default function ManagerPage() {
                           {parentEvent && <HiddenHint eventStatus={parentEvent.status} />}
                         </div>
                         <p style={{ fontSize: 12, color: C.muted, margin: "0 0 1px" }}>{s.venue_name} — {s.screen_name}</p>
-                        <p style={{ fontSize: 12, color: C.muted, margin: 0 }}>{new Date(s.start_time).toLocaleString("en-IN")}</p>
+                        <p style={{ fontSize: 12, color: C.muted, margin: 0 }}>{formatDateTime(s.start_time)}</p>
                       </div>
                       <div style={{ display: "flex", alignItems: "center", gap: 12 }}>
                         <span style={{ color: C.blue, fontWeight: 800, fontSize: 15 }}>₹{s.base_price}</span>
@@ -638,6 +684,18 @@ export default function ManagerPage() {
                 })}
                 {shows.length === 0 && (
                   <p style={{ color: C.muted, fontSize: 13, textAlign: "center", padding: "24px 0" }}>No shows yet. Create one above.</p>
+                )}
+                {shows.length > 0 && visibleShows.length === 0 && (
+                  <p style={{ color: C.muted, fontSize: 13, textAlign: "center", padding: "24px 0" }}>No shows match.</p>
+                )}
+                {visibleShows.length > showLimit && (
+                  <button
+                    type="button"
+                    onClick={() => setShowLimit((n) => n + SHOWS_PAGE_SIZE)}
+                    style={{ background: C.raised, border: `1px solid ${C.border}`, color: C.fg, borderRadius: 10, padding: "10px", fontSize: 13, fontWeight: 600, cursor: "pointer" }}
+                  >
+                    Show {Math.min(SHOWS_PAGE_SIZE, visibleShows.length - showLimit)} more ({visibleShows.length - showLimit} left)
+                  </button>
                 )}
               </div>
             </SectionCard>
@@ -1096,7 +1154,7 @@ export default function ManagerPage() {
                       <p style={{ fontSize: 13, fontWeight: 600, margin: 0 }}>
                         {REASON_LABEL[rp.reason] || rp.reason}
                         <span style={{ marginLeft: 8, fontSize: 11, fontWeight: 400, color: C.muted }}>
-                          by {rp.reporter_name} · {new Date(rp.created_at).toLocaleString("en-IN")}
+                          by {rp.reporter_name} · {formatDateTime(rp.created_at)}
                           {rp.status !== "open" && ` · ${rp.status}`}
                         </span>
                       </p>

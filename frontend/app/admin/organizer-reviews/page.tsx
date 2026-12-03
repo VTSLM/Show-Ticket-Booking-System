@@ -5,6 +5,7 @@ import { useRouter } from "next/navigation";
 import toast from "react-hot-toast";
 import { useAuth } from "@/contexts/AuthContext";
 import { organizerAdminApi } from "@/lib/api";
+import { formatDate } from "@/lib/format";
 
 export default function AdminOrganizerReviewPage() {
   const { user, isAdmin, loading: authLoading } = useAuth();
@@ -519,7 +520,7 @@ export default function AdminOrganizerReviewPage() {
                             </div>
 
                             <div className="text-xs text-gray-400">
-                              Uploaded {new Date(doc.uploaded_at).toLocaleDateString()}
+                              Uploaded {formatDate(doc.uploaded_at)}
                               {doc.issued_by && ` • Issued by: ${doc.issued_by}`}
                             </div>
 
