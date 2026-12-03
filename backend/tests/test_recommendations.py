@@ -197,6 +197,9 @@ async def test_model_reasons_are_added_and_cached(monkeypatch):
         return {E_THRILLER: "Another tense crime thriller, like the one you booked."}
 
     monkeypatch.setattr(rec, "_ask_model", fake_model)
+    # This test verifies the cache behavior itself, so start from a clean cache.
+    # Earlier recommendation tests may populate the module-level cache.
+    rec._reasons_cache.clear()
     conn = FakeConn(taste=[taste_row(E_BOOKED, "Dark Alley", "Thriller", "booked")])
 
     first = await rec.build(conn, USER)
@@ -217,6 +220,7 @@ async def test_slow_model_returns_picks_without_reasons(monkeypatch):
 
     monkeypatch.setattr(rec, "_ask_model", slow_model)
     monkeypatch.setenv("RECOMMENDATIONS_TIMEOUT_SECONDS", "0.5")
+    rec._reasons_cache.clear()
     conn = FakeConn(taste=[taste_row(E_BOOKED, "Dark Alley", "Thriller", "booked")])
 
     started = asyncio.get_event_loop().time()
@@ -235,6 +239,7 @@ async def test_model_errors_do_not_break_recommendations(monkeypatch):
         raise RuntimeError("OPENAI_API_KEY is not configured")
 
     monkeypatch.setattr(rec, "_ask_model", broken)
+    rec._reasons_cache.clear()
     conn = FakeConn(taste=[taste_row(E_BOOKED, "Dark Alley", "Thriller", "booked")])
     result = await rec.build(conn, USER)
     assert result["fallback"] == "ai_unavailable"
@@ -333,6 +338,7 @@ async def test_model_gets_only_the_listed_facts(monkeypatch):
     monkeypatch.setattr(chatbot, "_get_client", lambda: client)
     monkeypatch.setenv("CHAT_PROVIDER", "openai")
     monkeypatch.setenv("CHAT_MODEL", "test-model")
+    rec._reasons_cache.clear()
 
     conn = FakeConn(taste=[taste_row(E_BOOKED, "Dark Alley", "Thriller", "booked")])
     result = await rec.build(conn, USER)
@@ -380,6 +386,9 @@ async def test_recommendations_scoring_cache_ai_reasons_and_router_endpoints(mon
     assert rec.score_event({"event_id": "x", "event_type": "movie", "genre": "Sci-Fi", "artists": [], "cities": set()}, taste) == (0.0, [])
 
     # 2. _taste_summary, cache put/evict/expiry, and ai_reasons fallbacks
+    # Clear module-level cache state left by earlier tests so the eviction assertion
+    # is deterministic when this test is imported into a coverage-completion batch.
+    rec._reasons_cache.clear()
     summary = rec._taste_summary(taste)
     assert summary["likes_genres"] == ["Thriller"] and summary["likes_artists"] == ["Asha Rao"]
 

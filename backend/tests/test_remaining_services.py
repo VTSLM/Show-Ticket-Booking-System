@@ -146,7 +146,9 @@ async def test_ai_review_summary_service(monkeypatch):
     assert "No audience reviews" in empty["audience_summary"]
 
     # Missing API key raises RuntimeError
+    monkeypatch.setenv("CHAT_PROVIDER", "openai")
     monkeypatch.delenv("OPENAI_API_KEY", raising=False)
+    monkeypatch.delenv("GROQ_API_KEY", raising=False)
     monkeypatch.setattr(ai_review_summary_service, "_client", None)
     with pytest.raises(RuntimeError, match="OPENAI_API_KEY"):
         ai_review_summary_service._client_or_raise()
