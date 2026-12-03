@@ -1,6 +1,10 @@
 "use client";
 
-import { useCallback, useEffect, useRef, useState } from "react";
+import { Children, useCallback, useEffect, useRef, useState } from "react";
+
+// Rendering 100+ cards in one row slows the page down (#222). A row shows the
+// first CAROUSEL_LIMIT cards and a "Show all" card that loads the rest.
+export const CAROUSEL_LIMIT = 12;
 
 // A row that scrolls sideways: swipe on touch screens, drag with the mouse,
 // or use the arrow buttons. Cards snap into place.
@@ -8,13 +12,19 @@ export default function ShowCarousel({
   title,
   count,
   titleAction,
+  limit = CAROUSEL_LIMIT,
   children,
 }: {
   title: string;
   count: number;
   titleAction?: React.ReactNode; // optional button shown right next to the title
+  limit?: number;
   children: React.ReactNode;
 }) {
+  const [expanded, setExpanded] = useState(false);
+  const cards = Children.toArray(children);
+  const hidden = expanded ? 0 : Math.max(0, cards.length - limit);
+  const visible = hidden > 0 ? cards.slice(0, limit) : cards;
   const trackRef = useRef<HTMLDivElement>(null);
   const [canPrev, setCanPrev] = useState(false);
   const [canNext, setCanNext] = useState(false);
@@ -31,7 +41,7 @@ export default function ShowCarousel({
     update();
     window.addEventListener("resize", update);
     return () => window.removeEventListener("resize", update);
-  }, [update, count]);
+  }, [update, count, expanded]);
 
   const scrollByPage = (dir: 1 | -1) => {
     const el = trackRef.current;
@@ -113,7 +123,19 @@ export default function ShowCarousel({
         className="-mx-4 flex snap-x snap-mandatory gap-4 overflow-x-auto scroll-smooth px-4 pb-3 sm:mx-0 sm:px-0 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
         style={{ WebkitOverflowScrolling: "touch" }}
       >
-        {children}
+        {visible}
+        {hidden > 0 && (
+          <button
+            type="button"
+            onClick={() => setExpanded(true)}
+            data-testid="carousel-show-all"
+            className="flex w-40 shrink-0 snap-start flex-col items-center justify-center gap-2 rounded-2xl border border-slate-700 bg-slate-900/60 text-sm font-semibold text-slate-200 transition hover:border-blue-500 hover:text-white"
+          >
+            <span className="text-2xl" aria-hidden>→</span>
+            Show all {cards.length}
+            <span className="text-xs font-normal text-slate-400">{hidden} more</span>
+          </button>
+        )}
       </div>
     </section>
   );
