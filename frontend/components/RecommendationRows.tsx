@@ -1,7 +1,8 @@
 "use client";
 
 import Link from "next/link";
-import { useEffect, useState } from "react";
+import { usePathname } from "next/navigation";
+import { useEffect, useState, type ReactNode } from "react";
 import EventPoster from "@/components/EventPoster";
 import { CAROUSEL_LIMIT } from "@/components/ShowCarousel";
 import { useAuth } from "@/contexts/AuthContext";
@@ -74,19 +75,24 @@ function Row({
   events,
   showReason = false,
   testId,
+  action,
 }: {
   title: string;
   subtitle?: string;
   events: RecommendedEvent[];
   showReason?: boolean;
   testId: string;
+  action?: ReactNode;
 }) {
   if (events.length === 0) return null;
   return (
     <section className="mx-auto w-full max-w-6xl px-6 py-6" data-testid={testId}>
-      <div className="mb-3">
-        <h2 className="text-xl font-bold text-white">{title}</h2>
-        {subtitle && <p className="text-sm text-slate-400">{subtitle}</p>}
+      <div className="mb-3 flex flex-wrap items-end justify-between gap-2">
+        <div>
+          <h2 className="text-xl font-bold text-white">{title}</h2>
+          {subtitle && <p className="text-sm text-slate-400">{subtitle}</p>}
+        </div>
+        {action}
       </div>
       <div className="flex snap-x gap-4 overflow-x-auto pb-3">
         {events.slice(0, CAROUSEL_LIMIT).map((e) => (
@@ -113,6 +119,7 @@ function Row({
 export default function RecommendationRows() {
   const { user, loading: authLoading } = useAuth();
   const { location, ready } = useLocation();
+  const pathname = usePathname();
   const [data, setData] = useState<RecommendationsResponse | null>(null);
   const [loading, setLoading] = useState(true);
 
@@ -160,6 +167,17 @@ export default function RecommendationRows() {
           events={data.recommended}
           showReason={data.ai_reasons}
           testId="recommended-row"
+          action={
+            pathname !== "/for-you" && (
+              <Link
+                href="/for-you"
+                data-testid="open-galaxy"
+                className="rounded-full border border-orange-500/60 px-3 py-1 text-xs font-semibold text-orange-300 transition hover:bg-orange-500 hover:text-slate-950"
+              >
+                ✨ Explore in 3D
+              </Link>
+            )
+          }
         />
       )}
       {user && data.fallback === "no_history" && (

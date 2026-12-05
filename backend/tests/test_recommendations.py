@@ -323,6 +323,17 @@ async def test_card_shows_the_preferred_city():
 
 
 @pytest.mark.asyncio
+async def test_card_carries_the_match_score_of_a_pick():
+    conn = FakeConn(shows=[show(E_COMEDY, "Laugh Riot", "Comedy", days=1)],
+                    prefs={"genres": ["Comedy"], "artists": [], "cities": [], "updated_at": NOW})
+    taste = await rec.load_taste(conn, "user-1")
+    [pick] = rec.personal_picks(await rec.load_candidates(conn), taste)
+    assert rec.card(pick)["score"] == pick["score"] > 0
+    trending_card = rec.card({k: v for k, v in pick.items() if k != "score"})
+    assert "score" not in trending_card
+
+
+@pytest.mark.asyncio
 async def test_model_gets_only_the_listed_facts(monkeypatch):
     from types import SimpleNamespace
     from services import chatbot
