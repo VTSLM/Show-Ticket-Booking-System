@@ -1,5 +1,4 @@
-import asyncio
-from unittest.mock import MagicMock, patch
+from unittest.mock import patch
 from email import message_from_string
 
 import pytest
@@ -62,9 +61,7 @@ def html_body(smtp):
         ("unknown", "#6b7280", "unknown"),
     ],
 )
-def test_reply_email_sync_covers_all_status_branches(
-    status, expected_color, expected_label
-):
+def test_reply_email_sync_covers_all_status_branches(status, expected_color, expected_label):
     svc._reply_email_sync(
         "user@example.com",
         "Vatsal",
@@ -119,9 +116,7 @@ def test_reply_email_sync_builds_message_with_normal_status_and_fields():
         ("technical", "technical"),
     ],
 )
-def test_new_ticket_email_sync_covers_all_category_branches(
-    category, expected_label
-):
+def test_new_ticket_email_sync_covers_all_category_branches(category, expected_label):
     svc._new_ticket_email_sync(
         "admin@example.com",
         "Vatsal",
@@ -140,7 +135,7 @@ def test_new_ticket_email_sync_covers_all_category_branches(
     assert smtp.sent[1] == "admin@example.com"
     message = html_body(smtp)
     assert message_from_string(smtp.sent[2])["Subject"] == "[New Ticket REQ-456] Cannot complete booking"
-    assert f"<td style=\"padding:8px;\">{expected_label}</td>" in message
+    assert f'<td style="padding:8px;">{expected_label}</td>' in message
     assert "The payment page says &amp; &lt;error&gt;." in message
     assert "Open in Admin Dashboard" in message
     assert smtp.entered and smtp.exited

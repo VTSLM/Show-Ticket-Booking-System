@@ -1,4 +1,3 @@
-import json
 from unittest.mock import AsyncMock
 
 import pytest
@@ -14,18 +13,13 @@ from routers.notifications import (
 async def test_get_my_notifications_decodes_json_payload_and_handles_invalid_json():
     conn = AsyncMock()
     conn.fetch.return_value = [
-        {"id": "1", "event_name": "booking", "payload": '{"booking_id":"b1"}',
-         "read_at": None, "created_at": "t1"},
-        {"id": "2", "event_name": "other", "payload": "{not-json",
-         "read_at": None, "created_at": "t2"},
-        {"id": "3", "event_name": "empty", "payload": {"x": 1},
-         "read_at": "t3", "created_at": "t3"},
+        {"id": "1", "event_name": "booking", "payload": '{"booking_id":"b1"}', "read_at": None, "created_at": "t1"},
+        {"id": "2", "event_name": "other", "payload": "{not-json", "read_at": None, "created_at": "t2"},
+        {"id": "3", "event_name": "empty", "payload": {"x": 1}, "read_at": "t3", "created_at": "t3"},
     ]
     conn.fetchval.return_value = 2
 
-    result = await get_my_notifications(
-        limit=10, current_user={"id": "user-1"}, conn=conn
-    )
+    result = await get_my_notifications(limit=10, current_user={"id": "user-1"}, conn=conn)
 
     assert result["unread_count"] == 2
     assert result["notifications"][0]["payload"] == {"booking_id": "b1"}
@@ -49,9 +43,7 @@ async def test_get_my_notifications_defaults_unread_count_to_zero():
 @pytest.mark.asyncio
 async def test_mark_notification_as_read_scopes_to_current_user():
     conn = AsyncMock()
-    result = await mark_notification_as_read(
-        notification_id="n1", current_user={"id": "u1"}, conn=conn
-    )
+    result = await mark_notification_as_read(notification_id="n1", current_user={"id": "u1"}, conn=conn)
     assert result == {"status": "success"}
     args = conn.execute.await_args.args
     assert args[-2:] == ("n1", "u1")
@@ -60,8 +52,6 @@ async def test_mark_notification_as_read_scopes_to_current_user():
 @pytest.mark.asyncio
 async def test_mark_all_notifications_as_read_scopes_to_current_user():
     conn = AsyncMock()
-    result = await mark_all_notifications_as_read(
-        current_user={"id": "u1"}, conn=conn
-    )
+    result = await mark_all_notifications_as_read(current_user={"id": "u1"}, conn=conn)
     assert result == {"status": "success"}
     assert conn.execute.await_args.args[-1] == "u1"

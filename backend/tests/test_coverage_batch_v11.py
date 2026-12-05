@@ -1,5 +1,3 @@
-
-import asyncio
 import hashlib
 import hmac
 import sys
@@ -8,7 +6,6 @@ from contextlib import asynccontextmanager
 from datetime import datetime, timedelta, timezone
 from unittest.mock import AsyncMock, MagicMock, Mock, patch
 
-import httpx
 import pytest
 from fastapi import HTTPException
 
@@ -22,6 +19,7 @@ from routers import notifications
 # ---------------------------------------------------------------------------
 # OTP email service
 # ---------------------------------------------------------------------------
+
 
 def test_otp_hash_and_generate_are_stable_and_six_digits():
     code = otp.generate_otp()
@@ -39,12 +37,14 @@ def test_send_otp_email_sync_rejects_missing_smtp_credentials():
 def test_send_otp_email_sync_builds_safe_message_and_sends():
     smtp = MagicMock()
     smtp.__enter__.return_value = smtp
-    with patch.object(otp, "GMAIL_USER", "sender@example.com"), \
-         patch.object(otp, "GMAIL_APP_PASSWORD", "app-password"), \
-         patch.object(otp.smtplib, "SMTP_SSL", return_value=smtp):
+    with (
+        patch.object(otp, "GMAIL_USER", "sender@example.com"),
+        patch.object(otp, "GMAIL_APP_PASSWORD", "app-password"),
+        patch.object(otp.smtplib, "SMTP_SSL", return_value=smtp),
+    ):
         otp._send_otp_email_sync(
             "user@example.com",
-            '<Alice & Co>',
+            "<Alice & Co>",
             "<123456>",
             "unknown-purpose",
             7,
@@ -79,9 +79,7 @@ async def test_send_otp_email_uses_executor():
             purpose="critic_2fa_enable",
             ttl_minutes=9,
         )
-        sync.assert_called_once_with(
-            "u@example.com", "User", "123456", "critic_2fa_enable", 9
-        )
+        sync.assert_called_once_with("u@example.com", "User", "123456", "critic_2fa_enable", 9)
 
 
 @pytest.mark.asyncio
@@ -106,14 +104,10 @@ def test_2fa_session_freshness_covers_disabled_missing_and_naive_timestamps():
     assert otp.is_2fa_session_fresh({"is_2fa_enabled": True, "twofa_verified_at": None}) is False
 
     naive_recent = datetime.now(timezone.utc).replace(tzinfo=None) - timedelta(minutes=5)
-    assert otp.is_2fa_session_fresh(
-        {"is_2fa_enabled": True, "twofa_verified_at": naive_recent}
-    ) is True
+    assert otp.is_2fa_session_fresh({"is_2fa_enabled": True, "twofa_verified_at": naive_recent}) is True
 
     stale = datetime.now(timezone.utc) - timedelta(hours=otp.CRITIC_2FA_SESSION_HOURS + 1)
-    assert otp.is_2fa_session_fresh(
-        {"is_2fa_enabled": True, "twofa_verified_at": stale}
-    ) is False
+    assert otp.is_2fa_session_fresh({"is_2fa_enabled": True, "twofa_verified_at": stale}) is False
 
 
 def test_require_critic_2fa_verified_allows_non_critic_and_blocks_stale_admin():
@@ -132,6 +126,7 @@ def test_require_critic_2fa_verified_allows_non_critic_and_blocks_stale_admin():
 # ---------------------------------------------------------------------------
 # Payment recovery
 # ---------------------------------------------------------------------------
+
 
 @pytest.mark.asyncio
 async def test_queue_webhook_rejects_invalid_entity_and_event_id():
@@ -263,22 +258,26 @@ async def test_retry_seconds_caps_backoff():
 # Refund service
 # ---------------------------------------------------------------------------
 
+
 def test_refund_client_and_test_environment_helpers():
     with patch.object(refunds, "razorpay") as rp:
         client = refunds.get_razorpay_client()
         rp.Client.assert_called_once()
         assert client == rp.Client.return_value
 
-    with patch.object(refunds, "RAZORPAY_KEY_ID", ""), \
-         patch.object(refunds, "RAZORPAY_KEY_SECRET", "secret"):
+    with patch.object(refunds, "RAZORPAY_KEY_ID", ""), patch.object(refunds, "RAZORPAY_KEY_SECRET", "secret"):
         assert refunds.is_test_environment() is True
 
-    with patch.object(refunds, "RAZORPAY_KEY_ID", "rzp_test_your_key"), \
-         patch.object(refunds, "RAZORPAY_KEY_SECRET", "secret"):
+    with (
+        patch.object(refunds, "RAZORPAY_KEY_ID", "rzp_test_your_key"),
+        patch.object(refunds, "RAZORPAY_KEY_SECRET", "secret"),
+    ):
         assert refunds.is_test_environment() is True
 
-    with patch.object(refunds, "RAZORPAY_KEY_ID", "rzp_live_real"), \
-         patch.object(refunds, "RAZORPAY_KEY_SECRET", "secret"):
+    with (
+        patch.object(refunds, "RAZORPAY_KEY_ID", "rzp_live_real"),
+        patch.object(refunds, "RAZORPAY_KEY_SECRET", "secret"),
+    ):
         assert refunds.is_test_environment() is False
 
 
@@ -288,12 +287,12 @@ async def test_initiate_refund_with_notes_and_pending_audit():
     fake_client = MagicMock()
     fake_client.payment.refund.return_value = result
 
-    with patch.object(refunds.razorpay, "Client", return_value=fake_client), \
-         patch.object(refunds, "RAZORPAY_KEY_ID", "key"), \
-         patch.object(refunds, "RAZORPAY_KEY_SECRET", "secret"):
-        refund_id = await refunds.initiate_razorpay_refund(
-            "pay-1", 9000, notes={"booking_id": "booking-1"}
-        )
+    with (
+        patch.object(refunds.razorpay, "Client", return_value=fake_client),
+        patch.object(refunds, "RAZORPAY_KEY_ID", "key"),
+        patch.object(refunds, "RAZORPAY_KEY_SECRET", "secret"),
+    ):
+        refund_id = await refunds.initiate_razorpay_refund("pay-1", 9000, notes={"booking_id": "booking-1"})
 
     assert refund_id == "rfnd_test"
     fake_client.payment.refund.assert_called_once()
@@ -304,7 +303,8 @@ async def test_initiate_refund_with_notes_and_pending_audit():
 @pytest.mark.asyncio
 async def test_refund_and_record_marks_failed_refund_and_booking():
     with patch.object(
-        refunds, "initiate_razorpay_refund",
+        refunds,
+        "initiate_razorpay_refund",
         new=AsyncMock(side_effect=RuntimeError("gateway down")),
     ):
         pool = MagicMock()
@@ -318,8 +318,7 @@ async def test_refund_and_record_marks_failed_refund_and_booking():
 
         with patch.object(refunds, "get_pool", new=AsyncMock(return_value=pool)):
             await refunds.refund_and_record(
-                "payment-1", "pay-1", 5000,
-                refund_row_id="refund-1", booking_id="booking-1"
+                "payment-1", "pay-1", 5000, refund_row_id="refund-1", booking_id="booking-1"
             )
 
         assert conn.execute.await_count == 2
@@ -329,22 +328,23 @@ async def test_refund_and_record_marks_failed_refund_and_booking():
 @pytest.mark.asyncio
 async def test_refund_and_record_ignores_db_failure_after_gateway_failure():
     with patch.object(
-        refunds, "initiate_razorpay_refund",
+        refunds,
+        "initiate_razorpay_refund",
         new=AsyncMock(side_effect=RuntimeError("gateway down")),
     ):
         pool = MagicMock()
         pool.acquire.side_effect = RuntimeError("pool down")
         with patch.object(refunds, "get_pool", new=AsyncMock(return_value=pool)):
             await refunds.refund_and_record(
-                "payment-1", "pay-1", 5000,
-                refund_row_id="refund-1", booking_id="booking-1"
+                "payment-1", "pay-1", 5000, refund_row_id="refund-1", booking_id="booking-1"
             )
 
 
 @pytest.mark.asyncio
 async def test_refund_and_record_success_and_save_failure_are_nonfatal():
     with patch.object(
-        refunds, "initiate_razorpay_refund",
+        refunds,
+        "initiate_razorpay_refund",
         new=AsyncMock(return_value="rfnd-1"),
     ):
         pool = MagicMock()
@@ -357,8 +357,7 @@ async def test_refund_and_record_success_and_save_failure_are_nonfatal():
         pool.acquire = acquire
         with patch.object(refunds, "get_pool", new=AsyncMock(return_value=pool)):
             await refunds.refund_and_record(
-                "payment-1", "pay-1", 5000,
-                refund_row_id="refund-1", booking_id="booking-1"
+                "payment-1", "pay-1", 5000, refund_row_id="refund-1", booking_id="booking-1"
             )
         assert conn.execute.await_count == 2
 
@@ -379,6 +378,7 @@ def test_refund_signature_verification_edges():
 # Notifications: malformed JSON branch
 # ---------------------------------------------------------------------------
 
+
 @pytest.mark.asyncio
 async def test_notifications_malformed_payload_and_zero_unread():
     conn = AsyncMock()
@@ -388,9 +388,7 @@ async def test_notifications_malformed_payload_and_zero_unread():
     ]
     conn.fetchval.return_value = 0
 
-    result = await notifications.get_my_notifications(
-        current_user={"id": "user-1"}, conn=conn
-    )
+    result = await notifications.get_my_notifications(current_user={"id": "user-1"}, conn=conn)
     assert result["unread_count"] == 0
     assert result["notifications"][0]["payload"] == {}
     assert result["notifications"][1]["payload"] == {"already": "decoded"}
@@ -401,13 +399,11 @@ async def test_notifications_mark_read_and_mark_all():
     conn = AsyncMock()
     user = {"id": "user-1"}
 
-    assert await notifications.mark_notification_as_read(
-        "notification-1", current_user=user, conn=conn
-    ) == {"status": "success"}
+    assert await notifications.mark_notification_as_read("notification-1", current_user=user, conn=conn) == {
+        "status": "success"
+    }
 
-    assert await notifications.mark_all_notifications_as_read(
-        current_user=user, conn=conn
-    ) == {"status": "success"}
+    assert await notifications.mark_all_notifications_as_read(current_user=user, conn=conn) == {"status": "success"}
 
     assert conn.execute.await_count == 2
 
@@ -415,6 +411,7 @@ async def test_notifications_mark_read_and_mark_all():
 # ---------------------------------------------------------------------------
 # Transfer reimbursement CLI validation path
 # ---------------------------------------------------------------------------
+
 
 def test_transfer_reimbursement_main_reports_error(monkeypatch):
     monkeypatch.setattr(

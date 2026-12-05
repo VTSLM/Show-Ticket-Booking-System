@@ -2,7 +2,7 @@ import asyncio
 import uuid
 from contextlib import asynccontextmanager
 from datetime import datetime, timedelta, timezone
-from unittest.mock import AsyncMock, MagicMock
+from unittest.mock import AsyncMock
 
 import pytest
 from fastapi import HTTPException
@@ -66,13 +66,20 @@ async def test_main_cleanup_worker_releases_seats_and_runs_services(monkeypatch)
     class Conn:
         async def fetch(self, *args):
             return [
-                {"id": uuid.UUID("11111111-1111-1111-1111-111111111111"), "show_id": uuid.UUID("aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa")},
-                {"id": uuid.UUID("22222222-2222-2222-2222-222222222222"), "show_id": uuid.UUID("aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa")},
+                {
+                    "id": uuid.UUID("11111111-1111-1111-1111-111111111111"),
+                    "show_id": uuid.UUID("aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa"),
+                },
+                {
+                    "id": uuid.UUID("22222222-2222-2222-2222-222222222222"),
+                    "show_id": uuid.UUID("aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa"),
+                },
             ]
 
     class Acquire:
         async def __aenter__(self):
             return Conn()
+
         async def __aexit__(self, *args):
             return False
 
@@ -85,8 +92,9 @@ async def test_main_cleanup_worker_releases_seats_and_runs_services(monkeypatch)
     monkeypatch.setattr(main, "reconcile_pending", AsyncMock())
     monkeypatch.setattr(main, "deliver_pending", AsyncMock())
 
-    manager = main.__dict__["routers"] if "routers" in main.__dict__ else None
+    _manager = main.__dict__["routers"] if "routers" in main.__dict__ else None
     from routers import seats
+
     broadcast = AsyncMock()
     monkeypatch.setattr(seats.manager, "broadcast", broadcast)
 
@@ -125,6 +133,7 @@ async def test_main_cleanup_worker_exception_path(monkeypatch):
 
     # First sleep must return so get_pool executes; second sleep cancels.
     calls = {"n": 0}
+
     async def sleep2(_):
         calls["n"] += 1
         if calls["n"] == 2:
@@ -146,12 +155,14 @@ async def test_main_listener_notify_and_exception_paths(monkeypatch):
     class Conn:
         async def add_listener(self, channel, callback):
             captured["callback"] = callback
+
         async def remove_listener(self, channel, callback):
             captured["removed"] = callback
 
     class Acquire:
         async def __aenter__(self):
             return Conn()
+
         async def __aexit__(self, *args):
             return False
 
@@ -166,6 +177,7 @@ async def test_main_listener_notify_and_exception_paths(monkeypatch):
     monkeypatch.setattr(main.asyncio, "create_task", lambda coro: created.append(coro))
 
     calls = {"n": 0}
+
     async def sleep(_):
         calls["n"] += 1
         if calls["n"] == 1:
@@ -187,6 +199,7 @@ async def test_main_listener_generic_exception_path(monkeypatch):
     import main
 
     calls = {"n": 0}
+
     async def bad_pool():
         raise RuntimeError("db down")
 
@@ -373,10 +386,13 @@ async def test_event_images_upload_failure_branch(monkeypatch):
     class Client:
         async def __aenter__(self):
             return self
+
         async def __aexit__(self, *args):
             return False
+
         async def get(self, *args, **kwargs):
             return Resp(200)
+
         async def post(self, *args, **kwargs):
             return Resp(500, "storage failed")
 
@@ -409,15 +425,17 @@ async def test_ticket_transfer_booking_view_missing_and_all_sent(monkeypatch):
         "ticket_status": "active",
         "ticket_used": False,
     }
-    seat_rows = [{
-        "booking_seat_id": uuid.uuid4(),
-        "row_label": "A",
-        "seat_number": 1,
-        "seat_type": "regular",
-        "unit_price": 100,
-        "transfer_id": uuid.uuid4(),
-        "transfer_status": "pending",
-    }]
+    seat_rows = [
+        {
+            "booking_seat_id": uuid.uuid4(),
+            "row_label": "A",
+            "seat_number": 1,
+            "seat_type": "regular",
+            "unit_price": 100,
+            "transfer_id": uuid.uuid4(),
+            "transfer_status": "pending",
+        }
+    ]
     transfer_rows = []
     conn = FakeConn(fetchrow_values=[booking], fetch_values=[seat_rows, transfer_rows])
     monkeypatch.setattr(tt, "_expire_for_booking", AsyncMock())
@@ -487,10 +505,13 @@ async def test_ticket_transfer_forward_email_not_registered_fallback(monkeypatch
 class _Transaction:
     def __init__(self, value):
         self.value = value
+
     async def __aenter__(self):
         return self.value
+
     async def __aexit__(self, *args):
         return False
+
 
 @pytest.mark.asyncio
 async def test_ticket_transfer_forward_recipient_error_is_reraised(monkeypatch):

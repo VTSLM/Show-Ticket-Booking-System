@@ -15,14 +15,12 @@ mocked database/services so they do not require a live database.
 from __future__ import annotations
 
 import asyncio
-import importlib
 import json
 import uuid
 from contextlib import asynccontextmanager
 from datetime import datetime, timedelta, timezone
 from unittest.mock import AsyncMock, MagicMock, patch
 
-import asyncpg
 import pytest
 from fastapi import HTTPException
 
@@ -31,7 +29,6 @@ from routers import cancellations, organizer_admin, organizer_verification, revi
 from routers.cancellations import RetryRefundRequest
 from routers.organizer_admin import (
     AccountActionRequest,
-    DocumentReviewRequest,
     VerificationDecisionRequest,
 )
 from routers.organizer_verification import ApplicationDraftRequest
@@ -44,13 +41,13 @@ from routers.reviews import (
     ReportResolve,
     UpdateReviewRequest,
 )
-from schemas.reviews import CreateReviewRequest
 
 
 def _tx():
     @asynccontextmanager
     async def transaction():
         yield
+
     return transaction
 
 
@@ -77,26 +74,29 @@ def _user(role="customer", uid=None):
 # REVIEWS
 # ============================================================================
 
+
 @pytest.mark.asyncio
 async def test_reviews_critic_analytics_scheduled_and_naive_datetime():
     conn = _conn()
     now = datetime.now(timezone.utc)
-    conn.fetch.return_value = [{
-        "id": uuid.uuid4(),
-        "event_id": uuid.uuid4(),
-        "event_title": "Future Film",
-        "headline": "Strong",
-        "rating": 8.0,
-        "rating_scale": "out_of_10",
-        "display_rating": 8.0,
-        "is_draft": False,
-        "scheduled_for": (now + timedelta(hours=2)).replace(tzinfo=None),
-        "published_at": now,
-        "views_count": 5,
-        "upvotes_count": 2,
-        "shares_count": 1,
-        "comments_count": 3,
-    }]
+    conn.fetch.return_value = [
+        {
+            "id": uuid.uuid4(),
+            "event_id": uuid.uuid4(),
+            "event_title": "Future Film",
+            "headline": "Strong",
+            "rating": 8.0,
+            "rating_scale": "out_of_10",
+            "display_rating": 8.0,
+            "is_draft": False,
+            "scheduled_for": (now + timedelta(hours=2)).replace(tzinfo=None),
+            "published_at": now,
+            "views_count": 5,
+            "upvotes_count": 2,
+            "shares_count": 1,
+            "comments_count": 3,
+        }
+    ]
     out = await reviews.get_critic_analytics(current_user=_user("critic"), conn=conn)
     assert out.scheduled_count == 1
     assert out.published_count == 0
@@ -108,21 +108,25 @@ async def test_reviews_critic_analytics_scheduled_and_naive_datetime():
 async def test_reviews_list_events_for_critic_lists_formats_rows():
     conn = _conn()
     eid = uuid.uuid4()
-    conn.fetch.return_value = [{
-        "id": eid,
-        "title": "Movie",
-        "poster_url": None,
-        "genre": "Sci-Fi",
-        "event_type": "movie",
-    }]
+    conn.fetch.return_value = [
+        {
+            "id": eid,
+            "title": "Movie",
+            "poster_url": None,
+            "genre": "Sci-Fi",
+            "event_type": "movie",
+        }
+    ]
     out = await reviews.list_events_for_critic_lists(conn=conn)
-    assert out == [{
-        "id": str(eid),
-        "title": "Movie",
-        "poster_url": None,
-        "genre": "Sci-Fi",
-        "event_type": "movie",
-    }]
+    assert out == [
+        {
+            "id": str(eid),
+            "title": "Movie",
+            "poster_url": None,
+            "genre": "Sci-Fi",
+            "event_type": "movie",
+        }
+    ]
 
 
 @pytest.mark.asyncio
@@ -206,10 +210,16 @@ async def test_reviews_create_critic_list_short_title_and_happy_path():
         "author_publication": critic["publication"],
     }
     conn.fetch.return_value = []
-    with patch.object(reviews, "_fetch_critic_list_out", AsyncMock(return_value={
-        "id": str(lid),
-        "title": "Top Films",
-    })):
+    with patch.object(
+        reviews,
+        "_fetch_critic_list_out",
+        AsyncMock(
+            return_value={
+                "id": str(lid),
+                "title": "Top Films",
+            }
+        ),
+    ):
         out = await reviews.create_critic_list(
             body=CriticListCreate(title="Top Films"),
             current_user=critic,
@@ -553,25 +563,27 @@ async def test_reviews_critic_profile_invalid_sections_json():
         "bio": "Bio",
         "roles": ["critic"],
     }
-    conn.fetch.return_value = [{
-        "id": rid,
-        "event_id": uuid.uuid4(),
-        "rating": 8.0,
-        "rating_scale": "out_of_10",
-        "display_rating": 8.0,
-        "headline": "Good",
-        "content": "Review body",
-        "sections_json": "{bad-json",
-        "media_url": None,
-        "is_spoiler": False,
-        "version": 1,
-        "published_at": now,
-        "updated_at": now,
-        "event_title": "Film",
-        "event_poster": None,
-        "event_genre": "Drama",
-        "upvotes_count": 2,
-    }]
+    conn.fetch.return_value = [
+        {
+            "id": rid,
+            "event_id": uuid.uuid4(),
+            "rating": 8.0,
+            "rating_scale": "out_of_10",
+            "display_rating": 8.0,
+            "headline": "Good",
+            "content": "Review body",
+            "sections_json": "{bad-json",
+            "media_url": None,
+            "is_spoiler": False,
+            "version": 1,
+            "published_at": now,
+            "updated_at": now,
+            "event_title": "Film",
+            "event_poster": None,
+            "event_genre": "Drama",
+            "upvotes_count": 2,
+        }
+    ]
     out = await reviews.get_critic_profile(critic_id=cid, conn=conn)
     assert out.total_reviews == 1
     assert out.reviews[0]["sections"] is None
@@ -580,6 +592,7 @@ async def test_reviews_critic_profile_invalid_sections_json():
 # ============================================================================
 # ORGANIZER ADMIN
 # ============================================================================
+
 
 @pytest.mark.asyncio
 async def test_organizer_admin_workspace_not_found():
@@ -640,22 +653,27 @@ async def test_organizer_admin_workspace_full_branch():
     conn.fetchrow.side_effect = [profile, bank]
     conn.fetch.return_value = [doc]
 
-    with patch.object(
-        organizer_admin,
-        "verify_mock_bank_account",
-        return_value={"verified": True, "status": "VERIFIED"},
-    ), patch.object(
-        organizer_admin,
-        "get_view_url",
-        new=AsyncMock(return_value={"signed_url": "https://signed.example/doc", "expires_at": "tomorrow"}),
-    ), patch.object(
-        organizer_admin,
-        "check_duplicate_collisions",
-        new=AsyncMock(return_value=[]),
-    ), patch.object(
-        organizer_admin,
-        "assess_organizer_risk",
-        return_value={"score": 0, "risk_level": "LOW"},
+    with (
+        patch.object(
+            organizer_admin,
+            "verify_mock_bank_account",
+            return_value={"verified": True, "status": "VERIFIED"},
+        ),
+        patch.object(
+            organizer_admin,
+            "get_view_url",
+            new=AsyncMock(return_value={"signed_url": "https://signed.example/doc", "expires_at": "tomorrow"}),
+        ),
+        patch.object(
+            organizer_admin,
+            "check_duplicate_collisions",
+            new=AsyncMock(return_value=[]),
+        ),
+        patch.object(
+            organizer_admin,
+            "assess_organizer_risk",
+            return_value={"score": 0, "risk_level": "LOW"},
+        ),
     ):
         out = await organizer_admin.get_organizer_review_workspace(
             organizer_id=oid,
@@ -773,15 +791,17 @@ async def test_organizer_admin_list_suspend_reactivate():
     now = datetime.now(timezone.utc)
 
     conn.fetchval.side_effect = [1]
-    conn.fetch.return_value = [{
-        "id": oid,
-        "user_id": uid,
-        "legal_name": "Acme",
-        "business_type": "COMPANY",
-        "state": "Gujarat",
-        "created_at": now,
-        "updated_at": now,
-    }]
+    conn.fetch.return_value = [
+        {
+            "id": oid,
+            "user_id": uid,
+            "legal_name": "Acme",
+            "business_type": "COMPANY",
+            "state": "Gujarat",
+            "created_at": now,
+            "updated_at": now,
+        }
+    ]
     out = await organizer_admin.list_organizers(
         q="Acme",
         status="submitted",
@@ -794,18 +814,21 @@ async def test_organizer_admin_list_suspend_reactivate():
     assert out["total"] == 1
     assert out["organizers"][0]["id"] == str(oid)
 
-    conn.fetchrow.side_effect = [{
-        "id": oid,
-        "user_id": uid,
-        "legal_name": "Acme",
-        "verification_status": "APPROVED",
-    }, {
-        "id": oid,
-        "legal_name": "Acme",
-        "verification_status": "SUSPENDED",
-        "suspension_reason": "Policy breach",
-        "updated_at": now,
-    }]
+    conn.fetchrow.side_effect = [
+        {
+            "id": oid,
+            "user_id": uid,
+            "legal_name": "Acme",
+            "verification_status": "APPROVED",
+        },
+        {
+            "id": oid,
+            "legal_name": "Acme",
+            "verification_status": "SUSPENDED",
+            "suspension_reason": "Policy breach",
+            "updated_at": now,
+        },
+    ]
     suspended = await organizer_admin.suspend_organizer(
         organizer_id=oid,
         payload=AccountActionRequest(reason="Policy breach"),
@@ -814,17 +837,20 @@ async def test_organizer_admin_list_suspend_reactivate():
     )
     assert suspended["status"] == "SUSPENDED"
 
-    conn.fetchrow.side_effect = [{
-        "id": oid,
-        "user_id": uid,
-        "legal_name": "Acme",
-        "verification_status": "SUSPENDED",
-    }, {
-        "id": oid,
-        "legal_name": "Acme",
-        "verification_status": "APPROVED",
-        "updated_at": now,
-    }]
+    conn.fetchrow.side_effect = [
+        {
+            "id": oid,
+            "user_id": uid,
+            "legal_name": "Acme",
+            "verification_status": "SUSPENDED",
+        },
+        {
+            "id": oid,
+            "legal_name": "Acme",
+            "verification_status": "APPROVED",
+            "updated_at": now,
+        },
+    ]
     reactivated = await organizer_admin.reactivate_organizer(
         organizer_id=oid,
         payload=AccountActionRequest(reason="Issue resolved"),
@@ -885,6 +911,7 @@ async def test_organizer_admin_suspend_reactivate_errors():
 # ORGANIZER VERIFICATION
 # ============================================================================
 
+
 @pytest.mark.asyncio
 async def test_organizer_verification_get_applications_formats_bank_and_docs():
     conn = _conn()
@@ -892,33 +919,8 @@ async def test_organizer_verification_get_applications_formats_bank_and_docs():
     uid = uuid.uuid4()
     now = datetime.now(timezone.utc)
 
-    conn.fetch.return_value = [{
-        "id": oid,
-        "user_id": uid,
-        "legal_name": "Acme",
-        "business_type": "COMPANY",
-        "state": "Gujarat",
-        "pan_masked": "ABCDE1234F",
-        "gstin_masked": "24ABCDE1234F1Z5",
-        "verification_status": "DRAFT",
-        "trust_tier": "TIER_1",
-        "created_at": now,
-        "updated_at": now,
-    }]
-    conn.fetchrow.side_effect = [{
-        "id": uuid.uuid4(),
-        "holder_name": "Acme",
-        "ifsc": "HDFC0001234",
-        "account_masked": "******9012",
-        "verified": True,
-        "created_at": now,
-    }]
-    conn.fetch.side_effect = [
-        conn.fetch.return_value,
-    ]
-    # Rebuild side effects explicitly: profiles fetch, then document fetch.
-    conn.fetch.side_effect = [
-        [{
+    conn.fetch.return_value = [
+        {
             "id": oid,
             "user_id": uid,
             "legal_name": "Acme",
@@ -930,20 +932,53 @@ async def test_organizer_verification_get_applications_formats_bank_and_docs():
             "trust_tier": "TIER_1",
             "created_at": now,
             "updated_at": now,
-        }],
-        [{
+        }
+    ]
+    conn.fetchrow.side_effect = [
+        {
             "id": uuid.uuid4(),
-            "case_id": oid,
-            "case_type": "ORGANIZER",
-            "doc_type": "PAN",
-            "version": 1,
-            "doc_number_masked": "ABCDE****F",
-            "issued_by": "Gov",
-            "valid_to": None,
-            "review_status": "PENDING",
-            "reviewer_comment": None,
-            "uploaded_at": now,
-        }],
+            "holder_name": "Acme",
+            "ifsc": "HDFC0001234",
+            "account_masked": "******9012",
+            "verified": True,
+            "created_at": now,
+        }
+    ]
+    conn.fetch.side_effect = [
+        conn.fetch.return_value,
+    ]
+    # Rebuild side effects explicitly: profiles fetch, then document fetch.
+    conn.fetch.side_effect = [
+        [
+            {
+                "id": oid,
+                "user_id": uid,
+                "legal_name": "Acme",
+                "business_type": "COMPANY",
+                "state": "Gujarat",
+                "pan_masked": "ABCDE1234F",
+                "gstin_masked": "24ABCDE1234F1Z5",
+                "verification_status": "DRAFT",
+                "trust_tier": "TIER_1",
+                "created_at": now,
+                "updated_at": now,
+            }
+        ],
+        [
+            {
+                "id": uuid.uuid4(),
+                "case_id": oid,
+                "case_type": "ORGANIZER",
+                "doc_type": "PAN",
+                "version": 1,
+                "doc_number_masked": "ABCDE****F",
+                "issued_by": "Gov",
+                "valid_to": None,
+                "review_status": "PENDING",
+                "reviewer_comment": None,
+                "uploaded_at": now,
+            }
+        ],
     ]
     out = await organizer_verification.get_my_applications(
         current_user={"id": uid},
@@ -965,13 +1000,11 @@ async def test_organizer_verification_save_draft_validation_errors():
         state="Gujarat",
         gstin="BAD",
     )
-    with patch.object(organizer_verification, "validate_gstin", return_value=MagicMock(
-        is_valid=False, error_message="bad GST"
-    )):
+    with patch.object(
+        organizer_verification, "validate_gstin", return_value=MagicMock(is_valid=False, error_message="bad GST")
+    ):
         with pytest.raises(HTTPException) as exc:
-            await organizer_verification.save_application_draft(
-                payload=bad_gstin, current_user=user, conn=conn
-            )
+            await organizer_verification.save_application_draft(payload=bad_gstin, current_user=user, conn=conn)
     assert exc.value.status_code == 400
 
     bad_ifsc = ApplicationDraftRequest(
@@ -980,13 +1013,11 @@ async def test_organizer_verification_save_draft_validation_errors():
         state="Gujarat",
         ifsc="BADIFSC",
     )
-    with patch.object(organizer_verification, "validate_ifsc", return_value=MagicMock(
-        is_valid=False, error_message="bad IFSC"
-    )):
+    with patch.object(
+        organizer_verification, "validate_ifsc", return_value=MagicMock(is_valid=False, error_message="bad IFSC")
+    ):
         with pytest.raises(HTTPException) as exc2:
-            await organizer_verification.save_application_draft(
-                payload=bad_ifsc, current_user=user, conn=conn
-            )
+            await organizer_verification.save_application_draft(payload=bad_ifsc, current_user=user, conn=conn)
     assert exc2.value.status_code == 400
 
 
@@ -1005,9 +1036,7 @@ async def test_organizer_verification_save_existing_status_and_create_paths():
 
     conn.fetchrow.return_value = {"id": oid, "verification_status": "APPROVED"}
     with pytest.raises(HTTPException) as exc:
-        await organizer_verification.save_application_draft(
-            payload=payload, current_user=user, conn=conn
-        )
+        await organizer_verification.save_application_draft(payload=payload, current_user=user, conn=conn)
     assert exc.value.status_code == 400
 
     profile = {
@@ -1027,9 +1056,7 @@ async def test_organizer_verification_save_existing_status_and_create_paths():
         None,
         profile,
     ]
-    out = await organizer_verification.save_application_draft(
-        payload=payload, current_user=user, conn=conn
-    )
+    out = await organizer_verification.save_application_draft(payload=payload, current_user=user, conn=conn)
     assert out["id"] == str(oid)
     assert out["verification_status"] == "DRAFT"
 
@@ -1088,8 +1115,10 @@ async def test_organizer_verification_submit_validation_and_success():
     }
     conn.fetchrow.side_effect = [complete, bank, updated]
     conn.fetch.return_value = [{"doc_type": DocumentType.PAN.value}, {"doc_type": DocumentType.BANK_PROOF.value}]
-    with patch.object(organizer_verification, "register_case_fingerprints", new=AsyncMock()), \
-         patch.object(organizer_verification, "verify_mock_bank_account", return_value={"verified": True}):
+    with (
+        patch.object(organizer_verification, "register_case_fingerprints", new=AsyncMock()),
+        patch.object(organizer_verification, "verify_mock_bank_account", return_value={"verified": True}),
+    ):
         out = await organizer_verification.submit_application(
             application_id=oid,
             current_user={"id": uid},
@@ -1120,6 +1149,7 @@ async def test_organizer_verification_payout_missing_profile_and_success():
 # CANCELLATIONS
 # ============================================================================
 
+
 @pytest.mark.asyncio
 async def test_cancellations_fetch_booking_missing_and_auxiliary_data():
     conn = _conn()
@@ -1136,7 +1166,9 @@ async def test_cancellations_fetch_booking_missing_and_auxiliary_data():
         "start_time": datetime.now(timezone.utc) + timedelta(days=1),
     }
     conn.fetchrow.return_value = booking
-    conn.fetch.return_value = [{"id": uuid.uuid4(), "row_label": "A", "seat_number": 1, "seat_type": "regular", "price": 50}]
+    conn.fetch.return_value = [
+        {"id": uuid.uuid4(), "row_label": "A", "seat_number": 1, "seat_type": "regular", "price": 50}
+    ]
     conn.fetchval.return_value = 2
     out = await cancellations._fetch_booking_for_cancellation("b1", "u1", conn)
     assert len(out["seats_info"]) == 1
@@ -1156,29 +1188,32 @@ async def test_cancellations_refund_status_and_webhook_ignored_branches():
         "refund_status": "PENDING",
         "cancelled_at": datetime.now(timezone.utc),
     }
-    conn.fetchrow.side_effect = [booking, {
-        "id": uuid.uuid4(),
-        "amount": 90,
-        "cancellation_charge": 10,
-        "status": "PENDING",
-        "razorpay_payment_id": "pay1",
-        "razorpay_refund_id": None,
-        "failure_reason": None,
-        "retry_count": 0,
-        "last_retried_at": None,
-        "created_at": datetime.now(timezone.utc),
-        "updated_at": datetime.now(timezone.utc),
-        "completed_at": None,
-    }]
-    out = await cancellations.get_booking_refund_status(
-        booking_id="b1", current_user={"id": "u1"}, conn=conn
-    )
+    conn.fetchrow.side_effect = [
+        booking,
+        {
+            "id": uuid.uuid4(),
+            "amount": 90,
+            "cancellation_charge": 10,
+            "status": "PENDING",
+            "razorpay_payment_id": "pay1",
+            "razorpay_refund_id": None,
+            "failure_reason": None,
+            "retry_count": 0,
+            "last_retried_at": None,
+            "created_at": datetime.now(timezone.utc),
+            "updated_at": datetime.now(timezone.utc),
+            "completed_at": None,
+        },
+    ]
+    out = await cancellations.get_booking_refund_status(booking_id="b1", current_user={"id": "u1"}, conn=conn)
     assert out["refund_status"] == "pending"
     assert out["refund"] is not None
 
     audit = cancellations.AuditEvent("test", source="test", actor_user_id=None)
-    with patch.object(cancellations, "RAZORPAY_WEBHOOK_SECRET", "secret"), \
-         patch.object(cancellations, "verify_razorpay_webhook_signature", return_value=True):
+    with (
+        patch.object(cancellations, "RAZORPAY_WEBHOOK_SECRET", "secret"),
+        patch.object(cancellations, "verify_razorpay_webhook_signature", return_value=True),
+    ):
         no_refund = await cancellations._process_refund_webhook(
             b'{"event":"refund.processed","payload":{"refund":{"entity":{}}}}',
             "sig",
@@ -1200,9 +1235,7 @@ async def test_cancellations_refund_status_and_webhook_ignored_branches():
                 }
             },
         }
-        demo_out = await cancellations._process_refund_webhook(
-            json.dumps(demo).encode(), "sig", conn, audit
-        )
+        demo_out = await cancellations._process_refund_webhook(json.dumps(demo).encode(), "sig", conn, audit)
         assert demo_out["status"] == "ignored"
 
         # Reset fetchrow after the earlier side_effect list was consumed.
@@ -1237,39 +1270,39 @@ async def test_cancellations_webhook_processed_failed_and_duplicate():
     }
     audit = cancellations.AuditEvent("test", source="test", actor_user_id=None)
 
-    with patch.object(cancellations, "RAZORPAY_WEBHOOK_SECRET", "secret"), \
-         patch.object(cancellations, "verify_razorpay_webhook_signature", return_value=True), \
-         patch.object(cancellations, "create_notification", new=AsyncMock()), \
-         patch.object(cancellations, "send_refund_status_email", new=AsyncMock()), \
-         patch.object(cancellations, "notify_admins", new=AsyncMock()):
+    with (
+        patch.object(cancellations, "RAZORPAY_WEBHOOK_SECRET", "secret"),
+        patch.object(cancellations, "verify_razorpay_webhook_signature", return_value=True),
+        patch.object(cancellations, "create_notification", new=AsyncMock()),
+        patch.object(cancellations, "send_refund_status_email", new=AsyncMock()),
+        patch.object(cancellations, "notify_admins", new=AsyncMock()),
+    ):
         conn.fetchrow.return_value = base
         processed = {
             "event": "refund.processed",
             "payload": {"refund": {"entity": {"id": "rf1", "payment_id": "pay1", "amount": 10000, "currency": "INR"}}},
         }
-        out = await cancellations._process_refund_webhook(
-            json.dumps(processed).encode(), "sig", conn, audit
-        )
+        out = await cancellations._process_refund_webhook(json.dumps(processed).encode(), "sig", conn, audit)
         assert out == {"status": "success", "event": "refund.processed"}
 
         conn.fetchrow.return_value = {**base, "status": "REFUNDED"}
-        dup = await cancellations._process_refund_webhook(
-            json.dumps(processed).encode(), "sig", conn, audit
-        )
+        dup = await cancellations._process_refund_webhook(json.dumps(processed).encode(), "sig", conn, audit)
         assert dup["status"] == "duplicate"
 
         conn.fetchrow.return_value = {**base, "status": "PENDING"}
         failed = {
             "event": "refund.failed",
-            "payload": {"refund": {"entity": {
-                "id": "rf2",
-                "payment_id": "pay2",
-                "error_description": "Gateway rejected",
-            }}},
+            "payload": {
+                "refund": {
+                    "entity": {
+                        "id": "rf2",
+                        "payment_id": "pay2",
+                        "error_description": "Gateway rejected",
+                    }
+                }
+            },
         }
-        out2 = await cancellations._process_refund_webhook(
-            json.dumps(failed).encode(), "sig", conn, audit
-        )
+        out2 = await cancellations._process_refund_webhook(json.dumps(failed).encode(), "sig", conn, audit)
         assert out2 == {"status": "success", "event": "refund.failed"}
 
 
@@ -1278,26 +1311,28 @@ async def test_cancellations_admin_listing_and_retry():
     conn = _conn()
     admin = {"id": uuid.uuid4(), "roles": ["admin"]}
     now = datetime.now(timezone.utc)
-    conn.fetch.return_value = [{
-        "booking_id": uuid.uuid4(),
-        "total_amount": 100.0,
-        "cancellation_charge": 10.0,
-        "refund_amount": 90.0,
-        "refund_status": "REFUNDED",
-        "cancellation_reason": "Changed plans",
-        "cancellation_notes": None,
-        "cancelled_at": now,
-        "user_id": uuid.uuid4(),
-        "customer_name": "User",
-        "customer_email": "u@example.com",
-        "event_title": "Movie",
-        "start_time": now,
-        "refund_id": uuid.uuid4(),
-        "detailed_refund_status": "PROCESSED",
-        "razorpay_refund_id": "rf1",
-        "failure_reason": None,
-        "retry_count": 1,
-    }]
+    conn.fetch.return_value = [
+        {
+            "booking_id": uuid.uuid4(),
+            "total_amount": 100.0,
+            "cancellation_charge": 10.0,
+            "refund_amount": 90.0,
+            "refund_status": "REFUNDED",
+            "cancellation_reason": "Changed plans",
+            "cancellation_notes": None,
+            "cancelled_at": now,
+            "user_id": uuid.uuid4(),
+            "customer_name": "User",
+            "customer_email": "u@example.com",
+            "event_title": "Movie",
+            "start_time": now,
+            "refund_id": uuid.uuid4(),
+            "detailed_refund_status": "PROCESSED",
+            "razorpay_refund_id": "rf1",
+            "failure_reason": None,
+            "retry_count": 1,
+        }
+    ]
     out = await cancellations.list_admin_cancellations(
         search="User",
         refund_status="refunded",
@@ -1387,8 +1422,10 @@ async def test_cancellations_retry_failure_and_missing():
 # MAIN
 # ============================================================================
 
+
 def test_main_root_and_health():
     import main
+
     assert main.root() == {"status": "ok", "service": "TicketFlow API"}
     assert main.health() == {"status": "healthy"}
 

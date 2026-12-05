@@ -1,5 +1,4 @@
 import io
-import sys
 from types import SimpleNamespace
 from unittest.mock import AsyncMock, MagicMock, patch
 
@@ -58,8 +57,9 @@ def test_base_requires_storage_configuration():
 
 
 def test_base_strips_trailing_slash():
-    with patch.object(av, "SUPABASE_URL", "https://supabase.example///"), patch.object(
-        av, "SUPABASE_SERVICE_KEY", "secret"
+    with (
+        patch.object(av, "SUPABASE_URL", "https://supabase.example///"),
+        patch.object(av, "SUPABASE_SERVICE_KEY", "secret"),
     ):
         assert av._base() == "https://supabase.example/storage/v1"
 
@@ -129,8 +129,9 @@ def test_process_image_webp_is_accepted():
 
 
 def test_public_url_and_path_from_url():
-    with patch.object(av, "SUPABASE_URL", "https://supabase.example"), patch.object(
-        av, "SUPABASE_SERVICE_KEY", "secret"
+    with (
+        patch.object(av, "SUPABASE_URL", "https://supabase.example"),
+        patch.object(av, "SUPABASE_SERVICE_KEY", "secret"),
     ):
         url = av.public_url("user-1/photo.jpg")
         assert url == "https://supabase.example/storage/v1/object/public/avatars/user-1/photo.jpg"
@@ -144,10 +145,12 @@ def test_ensure_public_bucket_returns_when_bucket_exists():
     client = MagicMock()
     client.get = AsyncMock(return_value=FakeResponse(200))
 
-    with patch.object(av, "SUPABASE_URL", "https://supabase.example"), patch.object(
-        av, "SUPABASE_SERVICE_KEY", "secret"
+    with (
+        patch.object(av, "SUPABASE_URL", "https://supabase.example"),
+        patch.object(av, "SUPABASE_SERVICE_KEY", "secret"),
     ):
         import asyncio
+
         asyncio.run(av._ensure_public_bucket(client))
 
     client.get.assert_awaited_once()
@@ -160,8 +163,9 @@ async def test_ensure_public_bucket_creates_bucket_on_missing_bucket():
     client.get = AsyncMock(return_value=FakeResponse(404))
     client.post = AsyncMock(return_value=FakeResponse(201))
 
-    with patch.object(av, "SUPABASE_URL", "https://supabase.example"), patch.object(
-        av, "SUPABASE_SERVICE_KEY", "secret"
+    with (
+        patch.object(av, "SUPABASE_URL", "https://supabase.example"),
+        patch.object(av, "SUPABASE_SERVICE_KEY", "secret"),
     ):
         await av._ensure_public_bucket(client)
 
@@ -180,8 +184,9 @@ async def test_ensure_public_bucket_accepts_already_exists_response():
     client.get = AsyncMock(return_value=FakeResponse(404))
     client.post = AsyncMock(return_value=FakeResponse(400, "Bucket already exists"))
 
-    with patch.object(av, "SUPABASE_URL", "https://supabase.example"), patch.object(
-        av, "SUPABASE_SERVICE_KEY", "secret"
+    with (
+        patch.object(av, "SUPABASE_URL", "https://supabase.example"),
+        patch.object(av, "SUPABASE_SERVICE_KEY", "secret"),
     ):
         await av._ensure_public_bucket(client)
 
@@ -192,8 +197,9 @@ async def test_ensure_public_bucket_raises_on_unrecoverable_create_error():
     client.get = AsyncMock(return_value=FakeResponse(404))
     client.post = AsyncMock(return_value=FakeResponse(500, "server error"))
 
-    with patch.object(av, "SUPABASE_URL", "https://supabase.example"), patch.object(
-        av, "SUPABASE_SERVICE_KEY", "secret"
+    with (
+        patch.object(av, "SUPABASE_URL", "https://supabase.example"),
+        patch.object(av, "SUPABASE_SERVICE_KEY", "secret"),
     ):
         with pytest.raises(av.AvatarError, match="Could not prepare photo storage"):
             await av._ensure_public_bucket(client)
@@ -231,10 +237,11 @@ async def test_upload_avatar_success_creates_unique_jpg_path_and_returns_public_
         FakeResponse(200),
         [FakeResponse(201)],
     )
-    with patch.object(av.httpx, "AsyncClient", return_value=client), patch.object(
-        av, "SUPABASE_URL", "https://supabase.example"
-    ), patch.object(av, "SUPABASE_SERVICE_KEY", "secret"), patch.object(
-        av.uuid, "uuid4", return_value=SimpleNamespace(hex="abc123")
+    with (
+        patch.object(av.httpx, "AsyncClient", return_value=client),
+        patch.object(av, "SUPABASE_URL", "https://supabase.example"),
+        patch.object(av, "SUPABASE_SERVICE_KEY", "secret"),
+        patch.object(av.uuid, "uuid4", return_value=SimpleNamespace(hex="abc123")),
     ):
         result = await av.upload_avatar("user-1", b"jpeg-data")
 
@@ -252,10 +259,11 @@ async def test_upload_avatar_raises_when_storage_upload_fails():
         FakeResponse(200),
         [FakeResponse(400, "bad upload")],
     )
-    with patch.object(av.httpx, "AsyncClient", return_value=client), patch.object(
-        av, "SUPABASE_URL", "https://supabase.example"
-    ), patch.object(av, "SUPABASE_SERVICE_KEY", "secret"), patch.object(
-        av.uuid, "uuid4", return_value=SimpleNamespace(hex="abc123")
+    with (
+        patch.object(av.httpx, "AsyncClient", return_value=client),
+        patch.object(av, "SUPABASE_URL", "https://supabase.example"),
+        patch.object(av, "SUPABASE_SERVICE_KEY", "secret"),
+        patch.object(av.uuid, "uuid4", return_value=SimpleNamespace(hex="abc123")),
     ):
         with pytest.raises(av.AvatarError, match="Could not save the photo"):
             await av.upload_avatar("user-1", b"jpeg-data")
@@ -263,7 +271,11 @@ async def test_upload_avatar_raises_when_storage_upload_fails():
 
 @pytest.mark.asyncio
 async def test_delete_avatar_ignores_missing_or_external_urls():
-    with patch.object(av.httpx, "AsyncClient") as client_cls:
+    with (
+        patch.object(av.httpx, "AsyncClient") as client_cls,
+        patch.object(av, "SUPABASE_URL", "https://supabase.example"),
+        patch.object(av, "SUPABASE_SERVICE_KEY", "secret"),
+    ):
         await av.delete_avatar(None)
         await av.delete_avatar("")
         await av.delete_avatar("https://other.example/avatar.jpg")
@@ -273,9 +285,11 @@ async def test_delete_avatar_ignores_missing_or_external_urls():
 @pytest.mark.asyncio
 async def test_delete_avatar_sends_delete_request_for_managed_url():
     client = FakeAsyncClient(FakeResponse(200), request_response=FakeResponse(200))
-    with patch.object(av.httpx, "AsyncClient", return_value=client), patch.object(
-        av, "SUPABASE_URL", "https://supabase.example"
-    ), patch.object(av, "SUPABASE_SERVICE_KEY", "secret"):
+    with (
+        patch.object(av.httpx, "AsyncClient", return_value=client),
+        patch.object(av, "SUPABASE_URL", "https://supabase.example"),
+        patch.object(av, "SUPABASE_SERVICE_KEY", "secret"),
+    ):
         await av.delete_avatar("https://supabase.example/storage/v1/object/public/avatars/u1/old.jpg")
 
     assert len(client.requests) == 1
@@ -293,9 +307,11 @@ async def test_delete_avatar_swallows_http_error():
             raise httpx.HTTPError("network failure")
 
     client = ErrorClient(FakeResponse(200))
-    with patch.object(av.httpx, "AsyncClient", return_value=client), patch.object(
-        av, "SUPABASE_URL", "https://supabase.example"
-    ), patch.object(av, "SUPABASE_SERVICE_KEY", "secret"):
+    with (
+        patch.object(av.httpx, "AsyncClient", return_value=client),
+        patch.object(av, "SUPABASE_URL", "https://supabase.example"),
+        patch.object(av, "SUPABASE_SERVICE_KEY", "secret"),
+    ):
         await av.delete_avatar("https://supabase.example/storage/v1/object/public/avatars/u1/old.jpg")
 
 

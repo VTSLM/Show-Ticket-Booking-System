@@ -22,6 +22,7 @@ import pytest
 from fastapi import HTTPException, UploadFile
 
 from routers import manager as m
+from services import show_schedule
 
 
 def _id():
@@ -30,6 +31,12 @@ def _id():
 
 def _user(*roles):
     return {"id": _id(), "roles": list(roles)}
+
+
+@pytest.fixture(autouse=True)
+def _no_slot_check(monkeypatch):
+    """The overlap check (#278) has its own tests in test_show_schedule.py."""
+    monkeypatch.setattr(show_schedule, "assert_slot_free", AsyncMock())
 
 
 def _conn():
@@ -50,6 +57,7 @@ def _conn():
 # ---------------------------------------------------------------------------
 # Ownership helpers
 # ---------------------------------------------------------------------------
+
 
 @pytest.mark.asyncio
 async def test_ownership_helpers_admin_short_circuit():
@@ -103,6 +111,7 @@ async def test_ownership_helpers_reject_unowned_rows():
 # Coupon models
 # ---------------------------------------------------------------------------
 
+
 def test_coupon_code_normalization():
     body = m.CouponCreate(code="  abc_12  ", percent_off=Decimal("15.50"))
     assert body.code == "ABC_12"
@@ -117,6 +126,7 @@ def test_coupon_code_validator_rejects_invalid_code():
 # ---------------------------------------------------------------------------
 # Venues
 # ---------------------------------------------------------------------------
+
 
 @pytest.mark.asyncio
 async def test_list_venues_admin_path():
@@ -147,10 +157,10 @@ async def test_list_venues_manager_path():
 
 
 @pytest.mark.asyncio
-async def test_create_venue_admin_is_approved_and_returns_row():
+async def test_create_venue_admin_starts_unverified_and_returns_row():
     conn = _conn()
     venue_id = _id()
-    row = {"id": venue_id, "name": "Admin Venue", "verification_status": "approved"}
+    row = {"id": venue_id, "name": "Admin Venue", "verification_status": "unverified"}
     conn.fetchrow.return_value = row
 
     body = m.VenueCreate(
@@ -177,9 +187,11 @@ async def test_create_venue_admin_is_approved_and_returns_row():
         body.city,
         body.state,
         body.pincode,
-        "approved",
+        "unverified",
     )
-    conn.execute.assert_not_awaited()
+    # an admin's venue also gets a verification case
+    conn.execute.assert_awaited_once()
+    assert "INSERT INTO venue_verification_cases" in conn.execute.await_args.args[0]
     conn.transaction.assert_called_once()
 
 
@@ -315,6 +327,7 @@ async def test_update_coupon_status_missing_returns_404():
 # Screens
 # ---------------------------------------------------------------------------
 
+
 @pytest.mark.asyncio
 async def test_list_screens_admin_path():
     conn = _conn()
@@ -421,6 +434,7 @@ async def test_create_screen_generates_standard_and_premium_seats():
 # Seat tiers
 # ---------------------------------------------------------------------------
 
+
 @pytest.mark.asyncio
 async def test_update_seat_tier_by_row():
     conn = _conn()
@@ -474,6 +488,7 @@ async def test_update_seat_tier_requires_selector():
 # ---------------------------------------------------------------------------
 # Events
 # ---------------------------------------------------------------------------
+
 
 @pytest.mark.asyncio
 async def test_list_events_admin_and_manager_paths():
@@ -602,6 +617,7 @@ async def test_create_event_admin_bypasses_organizer_checks():
 # Event update
 # ---------------------------------------------------------------------------
 
+
 @pytest.mark.asyncio
 async def test_update_event_rejects_no_valid_fields():
     conn = _conn()
@@ -712,6 +728,7 @@ async def test_update_event_update_result_missing_returns_404():
 # ---------------------------------------------------------------------------
 # Show listing / creation
 # ---------------------------------------------------------------------------
+
 
 @pytest.mark.asyncio
 async def test_list_shows_admin_path():
@@ -985,6 +1002,7 @@ async def test_create_show_success_creates_admission_zones():
 # Zones
 # ---------------------------------------------------------------------------
 
+
 @pytest.mark.asyncio
 async def test_list_show_zones_returns_rows():
     conn = _conn()
@@ -1088,6 +1106,7 @@ async def test_delete_show_zone_invalid_uuid():
 # Show retrieval / deletion / update
 # ---------------------------------------------------------------------------
 
+
 @pytest.mark.asyncio
 async def test_get_show_missing_returns_404():
     conn = _conn()
@@ -1189,7 +1208,14 @@ async def test_update_show_missing_row_returns_404():
 async def test_update_show_success():
     conn = _conn()
     row = {"id": _id(), "status": "published"}
-    conn.fetchrow.return_value = row
+    current = {
+        "screen_id": _id(),
+        "start_time": "2026-12-10T18:00:00+05:30",
+        "end_time": "2026-12-10T21:00:00+05:30",
+        "status": "scheduled",
+    }
+    # first the current show (for the overlap check), then the update
+    conn.fetchrow.side_effect = [current, row]
 
     with patch.object(m, "_assert_owns_show", new=AsyncMock()):
         result = await m.update_show(
@@ -1204,7 +1230,7 @@ async def test_update_show_success():
         )
 
     assert result == row
-    assert conn.fetchrow.await_count == 1
+    assert conn.fetchrow.await_count == 2
 
 
 @pytest.mark.asyncio
@@ -1221,6 +1247,7 @@ async def test_delete_event_success():
 # ---------------------------------------------------------------------------
 # Event image endpoint
 # ---------------------------------------------------------------------------
+
 
 @pytest.mark.asyncio
 async def test_upload_event_image_success():

@@ -1,4 +1,3 @@
-import asyncio
 from datetime import datetime, timedelta, timezone
 from decimal import Decimal
 from unittest.mock import AsyncMock, MagicMock, patch
@@ -51,6 +50,7 @@ def booking(**overrides):
 # ---------------------------------------------------------------------------
 # Small helpers
 # ---------------------------------------------------------------------------
+
 
 def test_started_none_and_naive_datetime(monkeypatch):
     fixed_now = datetime(2026, 12, 3, 20, 0, tzinfo=timezone.utc)
@@ -120,6 +120,7 @@ async def test_expire_pending_transfers_delegates_to_expirer():
 # Booking transfer view
 # ---------------------------------------------------------------------------
 
+
 @pytest.mark.asyncio
 async def test_booking_transfer_view_rejects_invalid_uuid():
     with pytest.raises(svc.TransferError) as exc:
@@ -160,9 +161,11 @@ async def test_booking_transfer_view_all_seats_sent_sets_block_reason():
         [],
     ]
 
-    with patch.object(svc, "_expire_for_booking", new=AsyncMock()), \
-         patch.object(svc, "_seats_by_transfer", new=AsyncMock(return_value={})), \
-         patch.object(svc, "available_zone_quantities", new=AsyncMock(return_value=[])):
+    with (
+        patch.object(svc, "_expire_for_booking", new=AsyncMock()),
+        patch.object(svc, "_seats_by_transfer", new=AsyncMock(return_value={})),
+        patch.object(svc, "available_zone_quantities", new=AsyncMock(return_value=[])),
+    ):
         result = await svc.booking_transfer_view(c, USER_ID, BOOKING_ID)
 
     assert result["can_transfer"] is False
@@ -173,6 +176,7 @@ async def test_booking_transfer_view_all_seats_sent_sets_block_reason():
 # ---------------------------------------------------------------------------
 # Listing helpers
 # ---------------------------------------------------------------------------
+
 
 @pytest.mark.asyncio
 async def test_list_sent_formats_forward_and_normal_transfers():
@@ -194,57 +198,66 @@ async def test_list_sent_formats_forward_and_normal_transfers():
         }
     ]
 
-    with patch.object(svc, "_expire_for_user", new=AsyncMock()), \
-         patch.object(svc, "_seats_by_transfer", new=AsyncMock(return_value={TRANSFER_ID: ["A1"]})):
+    with (
+        patch.object(svc, "_expire_for_user", new=AsyncMock()),
+        patch.object(svc, "_seats_by_transfer", new=AsyncMock(return_value={TRANSFER_ID: ["A1"]})),
+    ):
         result = await svc.list_sent(c, USER_ID)
 
-    assert result == [{
-        "id": TRANSFER_ID,
-        "booking_id": BOOKING_ID,
-        "status": "pending",
-        "used": False,
-        "is_forward": True,
-        "recipient_name": "9876543210",
-        "event_title": "Event",
-        "start_time": "2026-02-03T00:00:00+00:00",
-        "venue_name": "Venue",
-        "city": "Ahmedabad",
-        "seats": ["A1"],
-        "created_at": "2026-01-02T00:00:00+00:00",
-    }]
+    assert result == [
+        {
+            "id": TRANSFER_ID,
+            "booking_id": BOOKING_ID,
+            "status": "pending",
+            "used": False,
+            "is_forward": True,
+            "recipient_name": "9876543210",
+            "event_title": "Event",
+            "start_time": "2026-02-03T00:00:00+00:00",
+            "venue_name": "Venue",
+            "city": "Ahmedabad",
+            "seats": ["A1"],
+            "created_at": "2026-01-02T00:00:00+00:00",
+        }
+    ]
 
 
 @pytest.mark.asyncio
 async def test_list_available_formats_rows_and_pending_count():
     c = conn()
-    c.fetch.return_value = [{
-        "booking_id": BOOKING_ID,
-        "event_title": "Event",
-        "poster_url": "/poster.jpg",
-        "start_time": datetime(2026, 3, 4, 18, 30, tzinfo=timezone.utc),
-        "venue_name": "Venue",
-        "city": "Surat",
-        "seats": ["A1", "A2"],
-        "pending_count": 1,
-    }]
+    c.fetch.return_value = [
+        {
+            "booking_id": BOOKING_ID,
+            "event_title": "Event",
+            "poster_url": "/poster.jpg",
+            "start_time": datetime(2026, 3, 4, 18, 30, tzinfo=timezone.utc),
+            "venue_name": "Venue",
+            "city": "Surat",
+            "seats": ["A1", "A2"],
+            "pending_count": 1,
+        }
+    ]
 
     result = await svc.list_available(c, USER_ID)
 
-    assert result == [{
-        "booking_id": BOOKING_ID,
-        "event_title": "Event",
-        "poster_url": "/poster.jpg",
-        "start_time": "2026-03-04T18:30:00+00:00",
-        "venue_name": "Venue",
-        "city": "Surat",
-        "seats": ["A1", "A2"],
-        "pending_count": 1,
-    }]
+    assert result == [
+        {
+            "booking_id": BOOKING_ID,
+            "event_title": "Event",
+            "poster_url": "/poster.jpg",
+            "start_time": "2026-03-04T18:30:00+00:00",
+            "venue_name": "Venue",
+            "city": "Surat",
+            "seats": ["A1", "A2"],
+            "pending_count": 1,
+        }
+    ]
 
 
 # ---------------------------------------------------------------------------
 # Forward-transfer validation branches
 # ---------------------------------------------------------------------------
+
 
 @pytest.mark.asyncio
 async def test_forward_transfer_rejects_invalid_parent():
@@ -353,6 +366,7 @@ async def test_forward_transfer_rejects_used_parent():
 # QR scanning branches
 # ---------------------------------------------------------------------------
 
+
 @pytest.mark.asyncio
 async def test_scan_transfer_qr_rejects_empty_token():
     with pytest.raises(svc.TransferError) as exc:
@@ -454,6 +468,7 @@ async def test_scan_transfer_qr_rejects_race_after_update():
 # Remaining service helpers
 # ---------------------------------------------------------------------------
 
+
 @pytest.mark.asyncio
 async def test_has_accepted_transfers_returns_boolean():
     c = conn()
@@ -552,17 +567,21 @@ async def test_received_ticket_data_success_with_seat_and_zone():
         "qr_token": "abc",
     }
     c.fetch.side_effect = [
-        [{
-            "row_label": "A",
-            "seat_number": 1,
-            "seat_type": "standard",
-            "price": Decimal("500"),
-        }],
-        [{
-            "name": "VIP",
-            "quantity": 2,
-            "unit_price": Decimal("300"),
-        }],
+        [
+            {
+                "row_label": "A",
+                "seat_number": 1,
+                "seat_type": "standard",
+                "price": Decimal("500"),
+            }
+        ],
+        [
+            {
+                "name": "VIP",
+                "quantity": 2,
+                "unit_price": Decimal("300"),
+            }
+        ],
     ]
 
     result = await svc.received_ticket_data(c, USER_ID, TRANSFER_ID)
@@ -596,9 +615,7 @@ async def test_available_zone_quantities_and_zones_left():
         {"booking_zone_id": "z1", "name": "VIP", "quantity": 5, "available": 3},
         {"booking_zone_id": "z2", "name": "Regular", "quantity": 10, "available": 10},
     ]
-    assert left == [
-        {"booking_zone_id": "z1", "name": "VIP", "quantity": 3, "unit_price": Decimal("100")}
-    ]
+    assert left == [{"booking_zone_id": "z1", "name": "VIP", "quantity": 3, "unit_price": Decimal("100")}]
 
 
 @pytest.mark.asyncio

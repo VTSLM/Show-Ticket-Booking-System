@@ -1,5 +1,5 @@
 import uuid
-from datetime import datetime, timezone, timedelta
+from datetime import datetime, timezone
 from unittest.mock import AsyncMock, MagicMock
 
 import pytest
@@ -32,6 +32,7 @@ def admin():
 # ---------------------------------------------------------------------------
 # get_review_queue
 # ---------------------------------------------------------------------------
+
 
 @pytest.mark.asyncio
 async def test_get_review_queue_returns_serialized_rows():
@@ -155,6 +156,7 @@ async def test_get_review_queue_handles_nullable_fields():
 # ---------------------------------------------------------------------------
 # get_organizer_review_workspace
 # ---------------------------------------------------------------------------
+
 
 @pytest.mark.asyncio
 async def test_get_organizer_review_workspace_not_found():
@@ -282,9 +284,12 @@ async def test_get_organizer_review_workspace_success(monkeypatch):
 
     assert result["duplicate_collisions"] == []
     assert result["risk_assessment"] == {"risk_level": "LOW"}
+
+
 # ---------------------------------------------------------------------------
 # claim_organizer_case
 # ---------------------------------------------------------------------------
+
 
 @pytest.mark.asyncio
 async def test_claim_organizer_case_not_found():
@@ -346,10 +351,9 @@ async def test_claim_organizer_case_already_claimed_by_other_admin():
     }
 
     # Make the expiry definitely in the future.
-    conn.fetchrow.return_value["claim_expires_at"] = (
-        datetime.now(timezone.utc).replace(microsecond=0)
-        + __import__("datetime").timedelta(minutes=30)
-    )
+    conn.fetchrow.return_value["claim_expires_at"] = datetime.now(timezone.utc).replace(microsecond=0) + __import__(
+        "datetime"
+    ).timedelta(minutes=30)
 
     with pytest.raises(HTTPException) as exc:
         await oa.claim_organizer_case(
@@ -359,10 +363,7 @@ async def test_claim_organizer_case_already_claimed_by_other_admin():
         )
 
     assert exc.value.status_code == 409
-    assert exc.value.detail == (
-        "Case is already claimed by another reviewer. "
-        "Please choose another case."
-    )
+    assert exc.value.detail == ("Case is already claimed by another reviewer. Please choose another case.")
 
 
 @pytest.mark.asyncio
@@ -378,9 +379,7 @@ async def test_claim_organizer_case_success():
     }
 
     claimed_at = datetime(2026, 1, 1, 10, 0, tzinfo=timezone.utc)
-    claim_expires_at = datetime(
-        2026, 1, 1, 10, 30, tzinfo=timezone.utc
-    )
+    claim_expires_at = datetime(2026, 1, 1, 10, 30, tzinfo=timezone.utc)
 
     conn.fetchrow.side_effect = [
         {
@@ -427,15 +426,10 @@ async def test_claim_organizer_case_allows_expired_claim():
         "roles": ["admin"],
     }
 
-    expired_at = (
-        datetime.now(timezone.utc)
-        - __import__("datetime").timedelta(minutes=30)
-    )
+    expired_at = datetime.now(timezone.utc) - __import__("datetime").timedelta(minutes=30)
 
     claimed_at = datetime(2026, 1, 1, 10, 0, tzinfo=timezone.utc)
-    new_expiry = datetime(
-        2026, 1, 1, 10, 30, tzinfo=timezone.utc
-    )
+    new_expiry = datetime(2026, 1, 1, 10, 30, tzinfo=timezone.utc)
 
     conn.fetchrow.side_effect = [
         {
@@ -466,9 +460,11 @@ async def test_claim_organizer_case_allows_expired_claim():
 
     assert conn.fetchrow.await_count == 2
 
+
 # ---------------------------------------------------------------------------
 # release_organizer_case
 # ---------------------------------------------------------------------------
+
 
 @pytest.mark.asyncio
 async def test_release_organizer_case_not_found():
@@ -515,9 +511,7 @@ async def test_release_organizer_case_forbidden_for_other_reviewer():
         )
 
     assert exc.value.status_code == 403
-    assert exc.value.detail == (
-        "You can only release cases claimed by yourself"
-    )
+    assert exc.value.detail == ("You can only release cases claimed by yourself")
 
 
 @pytest.mark.asyncio
@@ -598,6 +592,7 @@ async def test_release_organizer_case_admin_can_release_other_reviewer():
 # review_document
 # ---------------------------------------------------------------------------
 
+
 @pytest.mark.asyncio
 async def test_review_document_rejected_without_comment():
     conn = make_conn()
@@ -618,10 +613,7 @@ async def test_review_document_rejected_without_comment():
         )
 
     assert exc.value.status_code == 400
-    assert exc.value.detail == (
-        "A reviewer comment is mandatory when rejecting or "
-        "requesting changes on a document."
-    )
+    assert exc.value.detail == ("A reviewer comment is mandatory when rejecting or requesting changes on a document.")
 
     conn.fetchrow.assert_not_awaited()
 
@@ -646,10 +638,7 @@ async def test_review_document_changes_requested_without_comment():
         )
 
     assert exc.value.status_code == 400
-    assert exc.value.detail == (
-        "A reviewer comment is mandatory when rejecting or "
-        "requesting changes on a document."
-    )
+    assert exc.value.detail == ("A reviewer comment is mandatory when rejecting or requesting changes on a document.")
 
     conn.fetchrow.assert_not_awaited()
 
@@ -686,9 +675,7 @@ async def test_review_document_approved_success():
     case_id = uuid.uuid4()
     admin_id = uuid.uuid4()
 
-    reviewed_at = datetime(
-        2026, 1, 3, 12, 0, tzinfo=timezone.utc
-    )
+    reviewed_at = datetime(2026, 1, 3, 12, 0, tzinfo=timezone.utc)
 
     payload = oa.DocumentReviewRequest(
         review_status=oa.ReviewStatus.APPROVED,
@@ -746,9 +733,7 @@ async def test_review_document_rejected_with_comment():
     case_id = uuid.uuid4()
     admin_id = uuid.uuid4()
 
-    reviewed_at = datetime(
-        2026, 1, 3, 12, 0, tzinfo=timezone.utc
-    )
+    reviewed_at = datetime(2026, 1, 3, 12, 0, tzinfo=timezone.utc)
 
     payload = oa.DocumentReviewRequest(
         review_status=oa.ReviewStatus.REJECTED,
@@ -792,9 +777,11 @@ async def test_review_document_rejected_with_comment():
     assert document["reviewer_comment"] == "Invalid PAN document"
     assert document["reviewed_at"] == reviewed_at.isoformat()
 
+
 # ---------------------------------------------------------------------------
 # make_verification_decision
 # ---------------------------------------------------------------------------
+
 
 @pytest.mark.asyncio
 async def test_make_verification_decision_invalid_decision():
@@ -819,9 +806,7 @@ async def test_make_verification_decision_invalid_decision():
         )
 
     assert exc.value.status_code == 400
-    assert exc.value.detail == (
-        "Decision must be APPROVED, REJECTED, or CHANGES_REQUESTED"
-    )
+    assert exc.value.detail == ("Decision must be APPROVED, REJECTED, or CHANGES_REQUESTED")
 
 
 @pytest.mark.asyncio
@@ -844,9 +829,7 @@ async def test_make_verification_decision_rejected_without_reason():
         )
 
     assert exc.value.status_code == 400
-    assert exc.value.detail == (
-        "Rejection reason is mandatory when rejecting an application"
-    )
+    assert exc.value.detail == ("Rejection reason is mandatory when rejecting an application")
 
 
 @pytest.mark.asyncio
@@ -869,9 +852,7 @@ async def test_make_verification_decision_changes_requested_without_comments():
         )
 
     assert exc.value.status_code == 400
-    assert exc.value.detail == (
-        "Instructions/comments are mandatory when requesting changes"
-    )
+    assert exc.value.detail == ("Instructions/comments are mandatory when requesting changes")
 
 
 @pytest.mark.asyncio
@@ -926,9 +907,7 @@ async def test_make_verification_decision_invalid_current_status():
         )
 
     assert exc.value.status_code == 400
-    assert exc.value.detail == (
-        "Cannot make decision on application currently in 'REJECTED' state."
-    )
+    assert exc.value.detail == ("Cannot make decision on application currently in 'REJECTED' state.")
 
 
 @pytest.mark.asyncio
@@ -984,9 +963,7 @@ async def test_make_verification_decision_approved_success(monkeypatch):
 
     oa.register_case_fingerprints.assert_awaited_once()
 
-    fingerprint_kwargs = (
-        oa.register_case_fingerprints.await_args.kwargs
-    )
+    fingerprint_kwargs = oa.register_case_fingerprints.await_args.kwargs
 
     assert fingerprint_kwargs["conn"] is conn
     assert fingerprint_kwargs["case_id"] == organizer_id
@@ -995,6 +972,7 @@ async def test_make_verification_decision_approved_success(monkeypatch):
     assert fingerprint_kwargs["bank_account"] == "XXXX1234"
 
     assert conn.fetchval.await_count == 3
+
 
 @pytest.mark.asyncio
 async def test_make_verification_decision_approved_uses_default_tier(
@@ -1110,9 +1088,12 @@ async def test_make_verification_decision_changes_requested_success():
 
     # Profile update + notification.
     assert conn.execute.await_count == 2
+
+
 # ---------------------------------------------------------------------------
 # get_organizer_review_workspace - edge cases
 # ---------------------------------------------------------------------------
+
 
 @pytest.mark.asyncio
 async def test_get_organizer_review_workspace_without_bank_account(monkeypatch):
@@ -1301,7 +1282,7 @@ async def test_get_organizer_review_workspace_bank_nullable_timestamps(
 
     conn.fetchrow.side_effect = [profile_row, bank_row]
     conn.fetch.return_value = []
-    
+
     monkeypatch.setattr(
         oa,
         "verify_mock_bank_account",

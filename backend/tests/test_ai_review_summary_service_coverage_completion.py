@@ -1,5 +1,4 @@
 import json
-import os
 import pytest
 from unittest.mock import AsyncMock, MagicMock
 
@@ -27,7 +26,9 @@ def test_client_or_raise_creates_and_reuses_client(monkeypatch):
     fake_client = object()
     calls = []
 
-    monkeypatch.setattr(svc, "AsyncOpenAI", lambda api_key, base_url=None: calls.append((api_key, base_url)) or fake_client)
+    monkeypatch.setattr(
+        svc, "AsyncOpenAI", lambda api_key, base_url=None: calls.append((api_key, base_url)) or fake_client
+    )
 
     assert svc._client_or_raise() is fake_client
     assert svc._client_or_raise() is fake_client
@@ -129,14 +130,16 @@ async def test_summarize_chunk_propagates_call_error(monkeypatch):
     )
 
     with pytest.raises(RuntimeError, match="AI unavailable"):
-        await svc.summarize_chunk([
-            {
-                "review_type": "audience",
-                "rating": 7,
-                "headline": "Okay",
-                "content": "review",
-            }
-        ])
+        await svc.summarize_chunk(
+            [
+                {
+                    "review_type": "audience",
+                    "rating": 7,
+                    "headline": "Okay",
+                    "content": "review",
+                }
+            ]
+        )
 
 
 @pytest.mark.asyncio

@@ -8,7 +8,7 @@ from fastapi import HTTPException
 from services import verification as v
 
 
-from unittest.mock import AsyncMock, MagicMock
+from unittest.mock import MagicMock
 
 
 class FakeTransaction:
@@ -32,6 +32,7 @@ def make_conn():
 # ============================================================
 # log_action
 # ============================================================
+
 
 @pytest.mark.asyncio
 async def test_log_action_inserts_audit_event():
@@ -65,6 +66,7 @@ async def test_log_action_inserts_audit_event():
 # ============================================================
 # transition_case — validation
 # ============================================================
+
 
 @pytest.mark.asyncio
 async def test_transition_case_rejects_unsupported_action():
@@ -105,6 +107,7 @@ async def test_transition_case_requires_reason():
 # ============================================================
 # transition_case — database/state failures
 # ============================================================
+
 
 @pytest.mark.asyncio
 async def test_transition_case_not_found():
@@ -280,6 +283,7 @@ async def test_transition_case_rejects_disallowed_transition():
 # transition_case — successful transitions
 # ============================================================
 
+
 @pytest.mark.asyncio
 async def test_transition_case_approve_organizer():
     conn = make_conn()
@@ -384,6 +388,7 @@ async def test_transition_case_approve_venue_updates_venue_status():
 # claim_case — validation
 # ============================================================
 
+
 @pytest.mark.asyncio
 async def test_claim_case_rejects_invalid_duration():
     conn = make_conn()
@@ -475,6 +480,7 @@ async def test_claim_case_rejects_active_existing_claim():
 # claim_case — successful paths
 # ============================================================
 
+
 @pytest.mark.asyncio
 async def test_claim_case_success_for_organizer():
     conn = make_conn()
@@ -558,6 +564,7 @@ async def test_claim_case_success_for_venue_updates_venue():
 
     venue_update = conn.execute.await_args_list[0].args[0]
     assert "UPDATE public.venues" in venue_update
+
 
 @pytest.mark.asyncio
 async def test_claim_case_allows_expired_existing_claim():

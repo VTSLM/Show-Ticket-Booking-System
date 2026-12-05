@@ -1,9 +1,7 @@
 import asyncio
 import json
 import uuid
-from contextlib import asynccontextmanager
 from datetime import datetime, timezone
-from types import SimpleNamespace
 from unittest.mock import AsyncMock, MagicMock
 
 import pytest
@@ -21,6 +19,7 @@ BOOKING_ID = str(uuid.uuid4())
 # ---------------------------------------------------------------------------
 # bookings.py additive coverage
 # ---------------------------------------------------------------------------
+
 
 @pytest.mark.asyncio
 async def test_booking_accept_terms_not_found_and_hash_mismatch():
@@ -52,10 +51,12 @@ async def test_booking_accept_terms_not_found_and_hash_mismatch():
 @pytest.mark.asyncio
 async def test_booking_accept_terms_happy_path(monkeypatch):
     conn = MagicMock()
-    conn.fetchrow = AsyncMock(side_effect=[
-        {"id": BOOKING_ID, "show_id": SHOW_ID, "user_id": USER_ID},
-        {"show_terms": "Terms", "event_terms": None},
-    ])
+    conn.fetchrow = AsyncMock(
+        side_effect=[
+            {"id": BOOKING_ID, "show_id": SHOW_ID, "user_id": USER_ID},
+            {"show_terms": "Terms", "event_terms": None},
+        ]
+    )
     acceptance = {
         "id": uuid.uuid4(),
         "accepted_at": datetime(2026, 12, 3, 10, 0, tzinfo=timezone.utc),
@@ -118,7 +119,13 @@ async def test_create_booking_seat_errors_and_terms_acceptance(monkeypatch):
     conn.execute = AsyncMock(return_value="OK")
     record = AsyncMock()
     monkeypatch.setattr(bookings, "record_terms_acceptance", record)
-    monkeypatch.setattr(bookings, "_price_with_coupon", AsyncMock(return_value=(None, None, bookings.Decimal("250.00"), bookings.Decimal("0"), bookings.Decimal("250.00"))))
+    monkeypatch.setattr(
+        bookings,
+        "_price_with_coupon",
+        AsyncMock(
+            return_value=(None, None, bookings.Decimal("250.00"), bookings.Decimal("0"), bookings.Decimal("250.00"))
+        ),
+    )
     req = bookings.CreateBookingRequest(
         show_id=SHOW_ID,
         seat_ids=[str(seat_id)],
@@ -156,6 +163,7 @@ async def test_get_booking_not_found_and_json_seats_and_list_bookings():
 # tickets.py additive coverage
 # ---------------------------------------------------------------------------
 
+
 @pytest.mark.asyncio
 async def test_ticket_confirm_generation_not_found_and_unpaid():
     conn = MagicMock()
@@ -173,27 +181,45 @@ async def test_ticket_confirm_generation_not_found_and_unpaid():
 @pytest.mark.asyncio
 async def test_ticket_confirm_existing_and_new_ticket_with_nonfatal_email(monkeypatch):
     conn = MagicMock()
-    conn.fetchrow = AsyncMock(side_effect=[
-        {
-            "id": BOOKING_ID, "status": "confirmed", "show_id": SHOW_ID,
-            "event_title": "Movie", "venue_name": "Venue", "city": "Ahmedabad",
-            "screen_name": "Audi 1", "start_time": datetime(2026, 12, 3, 18, 0),
-            "total_amount": 500, "user_name": "User", "user_email": "u@example.com",
-        },
-        {"id": uuid.uuid4()},
-    ])
+    conn.fetchrow = AsyncMock(
+        side_effect=[
+            {
+                "id": BOOKING_ID,
+                "status": "confirmed",
+                "show_id": SHOW_ID,
+                "event_title": "Movie",
+                "venue_name": "Venue",
+                "city": "Ahmedabad",
+                "screen_name": "Audi 1",
+                "start_time": datetime(2026, 12, 3, 18, 0),
+                "total_amount": 500,
+                "user_name": "User",
+                "user_email": "u@example.com",
+            },
+            {"id": uuid.uuid4()},
+        ]
+    )
     result = await tickets.confirm_and_generate_ticket(BOOKING_ID, current_user={"id": USER_ID}, conn=conn)
     assert result["message"] == "Ticket already generated"
 
-    conn.fetchrow = AsyncMock(side_effect=[
-        {
-            "id": BOOKING_ID, "status": "confirmed", "show_id": SHOW_ID,
-            "event_title": "Movie", "venue_name": "Venue", "city": "Ahmedabad",
-            "screen_name": "Audi 1", "start_time": datetime(2026, 12, 3, 18, 0),
-            "total_amount": 500, "user_name": "User", "user_email": "u@example.com",
-        },
-        None,
-    ])
+    conn.fetchrow = AsyncMock(
+        side_effect=[
+            {
+                "id": BOOKING_ID,
+                "status": "confirmed",
+                "show_id": SHOW_ID,
+                "event_title": "Movie",
+                "venue_name": "Venue",
+                "city": "Ahmedabad",
+                "screen_name": "Audi 1",
+                "start_time": datetime(2026, 12, 3, 18, 0),
+                "total_amount": 500,
+                "user_name": "User",
+                "user_email": "u@example.com",
+            },
+            None,
+        ]
+    )
     conn.fetchval = AsyncMock(return_value=uuid.uuid4())
     conn.fetch = AsyncMock(return_value=[{"row_label": "A", "seat_number": 1, "seat_type": "regular", "price": 250}])
     monkeypatch.setattr(tickets.transfers, "zones_left_on_booking", AsyncMock(return_value=[]))
@@ -217,9 +243,14 @@ async def test_ticket_pdf_not_found_unpaid_and_success(monkeypatch):
     assert exc.value.status_code == 403
 
     conn.fetchrow.return_value = {
-        "id": BOOKING_ID, "status": "confirmed", "event_title": "Movie", "venue_name": "Venue",
-        "screen_name": "Audi", "start_time": datetime(2026, 12, 3, 18, 0),
-        "total_amount": 500, "user_name": "User",
+        "id": BOOKING_ID,
+        "status": "confirmed",
+        "event_title": "Movie",
+        "venue_name": "Venue",
+        "screen_name": "Audi",
+        "start_time": datetime(2026, 12, 3, 18, 0),
+        "total_amount": 500,
+        "user_name": "User",
     }
     conn.fetch = AsyncMock(return_value=[{"row_label": "A", "seat_number": 1, "seat_type": "regular", "price": 250}])
     monkeypatch.setattr(tickets.transfers, "zones_left_on_booking", AsyncMock(return_value=[]))
@@ -233,7 +264,10 @@ async def test_ticket_pdf_not_found_unpaid_and_success(monkeypatch):
 @pytest.mark.asyncio
 async def test_ticket_verify_invalid_missing_used_cancelled_and_valid():
     conn = MagicMock()
-    assert await tickets.verify_ticket("not-a-uuid", conn=conn) == {"valid": False, "message": "Invalid ticket ID format"}
+    assert await tickets.verify_ticket("not-a-uuid", conn=conn) == {
+        "valid": False,
+        "message": "Invalid ticket ID format",
+    }
 
     conn.fetchrow = AsyncMock(return_value=None)
     assert await tickets.verify_ticket(BOOKING_ID, conn=conn) == {"valid": False, "message": "Ticket not found"}
@@ -254,6 +288,7 @@ async def test_ticket_verify_invalid_missing_used_cancelled_and_valid():
 # ---------------------------------------------------------------------------
 # profile.py additive 2FA coverage
 # ---------------------------------------------------------------------------
+
 
 @pytest.mark.asyncio
 async def test_profile_request_otp_not_found_and_state_guards(monkeypatch):
@@ -305,7 +340,8 @@ async def test_profile_verify_otp_invalid_and_all_three_success_paths(monkeypatc
     with pytest.raises(HTTPException) as exc:
         await profile.verify_2fa_otp(
             profile.TwoFAVerifyOtpBody(code="123456", purpose="critic_2fa_enable"),
-            current_user=user, conn=conn,
+            current_user=user,
+            conn=conn,
         )
     assert exc.value.status_code == 400
 
@@ -319,7 +355,8 @@ async def test_profile_verify_otp_invalid_and_all_three_success_paths(monkeypatc
         conn.fetchrow = AsyncMock(return_value={"is_2fa_enabled": enabled, "twofa_verified_at": verified_at})
         result = await profile.verify_2fa_otp(
             profile.TwoFAVerifyOtpBody(code="123456", purpose=purpose),
-            current_user=user, conn=conn,
+            current_user=user,
+            conn=conn,
         )
         assert result["verified"] is True
         assert result["is_2fa_enabled"] is enabled
@@ -329,6 +366,7 @@ async def test_profile_verify_otp_invalid_and_all_three_success_paths(monkeypatc
 # ---------------------------------------------------------------------------
 # recommendations.py additive coverage
 # ---------------------------------------------------------------------------
+
 
 @pytest.mark.asyncio
 async def test_recommendations_location_validation_and_public_helpers(monkeypatch):
@@ -341,9 +379,7 @@ async def test_recommendations_location_validation_and_public_helpers(monkeypatc
     conn = MagicMock()
     monkeypatch.setattr(recommendations.rec, "build", AsyncMock(return_value={"ok": True}))
     monkeypatch.setattr(recommendations, "get_optional_user", AsyncMock(return_value=None))
-    result = await recommendations.get_recommendations(
-        lat=10.0, lng=20.0, radius_km=15.0, auth=None, conn=conn
-    )
+    result = await recommendations.get_recommendations(lat=10.0, lng=20.0, radius_km=15.0, auth=None, conn=conn)
     assert result == {"ok": True}
 
     monkeypatch.setattr(recommendations.rec, "load_candidates", AsyncMock(return_value=[{"event_id": "x"}]))
@@ -366,7 +402,9 @@ async def test_recommendations_view_preferences_and_options(monkeypatch):
     assert exc.value.status_code == 404
 
     monkeypatch.setattr(recommendations.rec, "record_view", AsyncMock(return_value=True))
-    assert await recommendations.record_event_view(str(uuid.uuid4()), current_user={"id": USER_ID}, conn=conn) == {"recorded": True}
+    assert await recommendations.record_event_view(str(uuid.uuid4()), current_user={"id": USER_ID}, conn=conn) == {
+        "recorded": True
+    }
 
     monkeypatch.setattr(recommendations.rec, "get_preferences", AsyncMock(return_value={"genres": ["Drama"]}))
     assert await recommendations.get_my_preferences(current_user={"id": USER_ID}, conn=conn) == {"genres": ["Drama"]}
@@ -385,6 +423,7 @@ async def test_recommendations_view_preferences_and_options(monkeypatch):
 # payment_audit.py additive coverage
 # ---------------------------------------------------------------------------
 
+
 @pytest.mark.asyncio
 async def test_payment_audit_get_writer_pool_and_insert(monkeypatch):
     payment_audit._writer_pool = None
@@ -392,8 +431,11 @@ async def test_payment_audit_get_writer_pool_and_insert(monkeypatch):
     fake_create_pool = AsyncMock(return_value=fake_pool)
 
     import asyncpg
+
     monkeypatch.setattr(asyncpg, "create_pool", fake_create_pool)
-    monkeypatch.setattr("database._parse_database_url", lambda: {"host": "db", "user": "u", "password": "p", "database": "d"})
+    monkeypatch.setattr(
+        "database._parse_database_url", lambda: {"host": "db", "user": "u", "password": "p", "database": "d"}
+    )
     monkeypatch.setattr("database._get_ssl_context", lambda: "SSL")
 
     pool = await payment_audit._get_writer_pool()
@@ -439,9 +481,7 @@ async def test_payment_audit_queue_full_and_close_warning(monkeypatch, caplog):
 
     await pa._write(pa.AuditEvent(operation="dropped"))
 
-    error.assert_called_once_with(
-        "Payment audit queue full; dropping %s", "dropped"
-    )
+    error.assert_called_once_with("Payment audit queue full; dropping %s", "dropped")
 
     class Pool:
         def __init__(self):
@@ -469,10 +509,10 @@ async def test_payment_audit_queue_full_and_close_warning(monkeypatch, caplog):
     assert write_globals["_queue"] is None
 
 
-
 # ---------------------------------------------------------------------------
 # payment_recovery.py additive coverage
 # ---------------------------------------------------------------------------
+
 
 @pytest.mark.asyncio
 async def test_payment_recovery_run_payment_recovery_starts_all_workers(monkeypatch):
@@ -493,13 +533,11 @@ async def test_payment_recovery_run_payment_recovery_starts_all_workers(monkeypa
     monkeypatch.setattr(payment_recovery.asyncio, "sleep", stop_sleep)
 
     pool = MagicMock()
-    with pytest.raises(ExceptionGroup) as exc: 
+    with pytest.raises(ExceptionGroup) as exc:
         await payment_recovery.run_payment_recovery(pool, AsyncMock())
 
-    assert any(isinstance(e, RuntimeError) and str(e) == "stop worker"
-               for e in exc.value.exceptions)
+    assert any(isinstance(e, RuntimeError) and str(e) == "stop worker" for e in exc.value.exceptions)
     assert len(calls) >= 4
-
 
 
 @pytest.mark.asyncio
