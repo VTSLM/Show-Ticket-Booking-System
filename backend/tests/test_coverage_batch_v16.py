@@ -1,7 +1,3 @@
-
-import asyncio
-import io
-import json
 import runpy
 import sys
 from datetime import date, datetime, timedelta, timezone
@@ -10,7 +6,6 @@ from unittest.mock import AsyncMock, MagicMock
 
 import pytest
 from fastapi import HTTPException
-from PIL import Image
 
 from services import verification_security as vs
 from services import trust_tier_service as tts
@@ -33,10 +28,12 @@ from services import session_service as sess
 # verification_security.py
 # ---------------------------------------------------------------------------
 
+
 def test_verification_security_import_without_dotenv(monkeypatch):
     # Exercise the optional-dependency fallback without disturbing the
     # already-imported module for the rest of the batch.
     import builtins
+
     real_import = builtins.__import__
 
     def blocked(name, *args, **kwargs):
@@ -77,16 +74,19 @@ def test_mask_gstin_nonstandard_lengths(value, expected):
 # trust_tier_service.py
 # ---------------------------------------------------------------------------
 
+
 @pytest.mark.asyncio
 async def test_trust_tier_rules_invalid_json_falls_back_to_empty_rules():
     conn = MagicMock()
-    conn.fetchrow = AsyncMock(return_value={
-        "tier": "TIER_X",
-        "max_live_shows": 4,
-        "payout_hold_days": 7,
-        "rules": "{not-json",
-        "description": "x",
-    })
+    conn.fetchrow = AsyncMock(
+        return_value={
+            "tier": "TIER_X",
+            "max_live_shows": 4,
+            "payout_hold_days": 7,
+            "rules": "{not-json",
+            "description": "x",
+        }
+    )
     out = await tts.get_trust_tier_rules(conn, "TIER_X")
     assert out["rules"] == {}
 
@@ -94,6 +94,7 @@ async def test_trust_tier_rules_invalid_json_falls_back_to_empty_rules():
 # ---------------------------------------------------------------------------
 # refund_status.py
 # ---------------------------------------------------------------------------
+
 
 def test_refund_from_gateway_defaults_and_normalizes():
     assert rs.from_gateway(None) == rs.PENDING
@@ -103,6 +104,7 @@ def test_refund_from_gateway_defaults_and_normalizes():
 # ---------------------------------------------------------------------------
 # supabase_storage.py
 # ---------------------------------------------------------------------------
+
 
 class _FakeHTTPResponse:
     def __init__(self, status_code=200, text="", payload=None):
@@ -172,20 +174,24 @@ async def test_supabase_signed_url_absolute_and_relative(monkeypatch):
 # transfer_reimbursement.py
 # ---------------------------------------------------------------------------
 
+
 def test_transfer_reimbursement_main_success(monkeypatch, capsys):
     reference = "11111111-1111-1111-1111-111111111111"
 
     class FakeParser:
         def __init__(self, *args, **kwargs):
             pass
+
         def add_argument(self, *args, **kwargs):
             return None
+
         def parse_args(self):
             return SimpleNamespace(
                 reference=__import__("uuid").UUID(reference),
                 amount_paise=100,
                 payout_id=None,
             )
+
         def exit(self, code=0, message=None):
             raise AssertionError(f"unexpected parser.exit: {code} {message}")
 
@@ -198,6 +204,7 @@ def test_transfer_reimbursement_main_success(monkeypatch, capsys):
     class FakeResponse:
         def raise_for_status(self):
             return None
+
         def json(self):
             return {
                 "fund_account_id": "fa_123",
@@ -211,10 +218,13 @@ def test_transfer_reimbursement_main_success(monkeypatch, capsys):
     class FakeClient:
         def __init__(self, *args, **kwargs):
             pass
+
         def __enter__(self):
             return self
+
         def __exit__(self, *args):
             return False
+
         def post(self, *args, **kwargs):
             return FakeResponse()
 
@@ -231,6 +241,7 @@ def test_transfer_reimbursement_main_success(monkeypatch, capsys):
 # ---------------------------------------------------------------------------
 # admin_users.py
 # ---------------------------------------------------------------------------
+
 
 @pytest.mark.asyncio
 async def test_admin_change_role_rejects_invalid_role():
@@ -251,6 +262,7 @@ async def test_admin_change_status_rejects_invalid_status():
 # ---------------------------------------------------------------------------
 # avatar_storage.py
 # ---------------------------------------------------------------------------
+
 
 @pytest.mark.asyncio
 async def test_avatar_ensure_bucket_existing_returns(monkeypatch):
@@ -291,8 +303,10 @@ async def test_avatar_delete_ignores_http_error(monkeypatch):
     class FailingClient:
         async def __aenter__(self):
             return self
+
         async def __aexit__(self, *args):
             return False
+
         async def request(self, *args, **kwargs):
             raise av.httpx.HTTPError("network")
 
@@ -305,28 +319,34 @@ async def test_avatar_delete_ignores_http_error(monkeypatch):
 # email_service.py
 # ---------------------------------------------------------------------------
 
+
 def test_email_service_pdf_failure_is_nonfatal(monkeypatch):
     monkeypatch.setattr(es, "GMAIL_USER", "sender@example.com")
     monkeypatch.setattr(es, "GMAIL_APP_PASSWORD", "secret")
     monkeypatch.setattr(es, "build_ticket_pdf", lambda data: (_ for _ in ()).throw(RuntimeError("pdf boom")))
 
     smtp = MagicMock()
+
     class SMTPFactory:
         def __init__(self, *args, **kwargs):
             pass
+
         def __enter__(self):
             return smtp
+
         def __exit__(self, *args):
             return False
 
     monkeypatch.setattr(es.smtplib, "SMTP_SSL", SMTPFactory)
-    es._send_email_sync({
-        "user_email": "u@example.com",
-        "user_name": "User",
-        "event_title": "Event",
-        "start_time": "",
-        "booking_id": "12345678",
-    })
+    es._send_email_sync(
+        {
+            "user_email": "u@example.com",
+            "user_name": "User",
+            "event_title": "Event",
+            "start_time": "",
+            "booking_id": "12345678",
+        }
+    )
     smtp.login.assert_called_once_with("sender@example.com", "secret")
     smtp.sendmail.assert_called_once()
 
@@ -334,6 +354,7 @@ def test_email_service_pdf_failure_is_nonfatal(monkeypatch):
 # ---------------------------------------------------------------------------
 # event_images.py
 # ---------------------------------------------------------------------------
+
 
 @pytest.mark.asyncio
 async def test_event_image_ensure_bucket_existing_returns(monkeypatch):
@@ -370,15 +391,26 @@ async def test_event_image_bucket_and_upload_failures(monkeypatch):
 # duplicate_detection.py
 # ---------------------------------------------------------------------------
 
+
 @pytest.mark.asyncio
 async def test_duplicate_detection_gstin_and_bank_paths():
     conn = MagicMock()
-    conn.fetchrow = AsyncMock(side_effect=[
-        {"kind": "gstin", "case_id": "22222222-2222-2222-2222-222222222222",
-         "case_type": "organizer", "created_at": None},
-        {"kind": "bank_account", "case_id": "33333333-3333-3333-3333-333333333333",
-         "case_type": "organizer", "created_at": None},
-    ])
+    conn.fetchrow = AsyncMock(
+        side_effect=[
+            {
+                "kind": "gstin",
+                "case_id": "22222222-2222-2222-2222-222222222222",
+                "case_type": "organizer",
+                "created_at": None,
+            },
+            {
+                "kind": "bank_account",
+                "case_id": "33333333-3333-3333-3333-333333333333",
+                "case_type": "organizer",
+                "created_at": None,
+            },
+        ]
+    )
     out = await dd.check_duplicate_collisions(
         conn,
         __import__("uuid").UUID("11111111-1111-1111-1111-111111111111"),
@@ -392,15 +424,15 @@ async def test_duplicate_detection_gstin_and_bank_paths():
 @pytest.mark.asyncio
 async def test_duplicate_detection_updates_existing_fingerprint():
     conn = MagicMock()
-    conn.fetchrow = AsyncMock(side_effect=[
-        {"id": "fp-pan"},
-        None,
-    ])
+    conn.fetchrow = AsyncMock(
+        side_effect=[
+            {"id": "fp-pan"},
+            None,
+        ]
+    )
     conn.execute = AsyncMock()
     case_id = __import__("uuid").UUID("11111111-1111-1111-1111-111111111111")
-    count = await dd.register_case_fingerprints(
-        conn, case_id, pan="ABCDE1234F", gstin="24ABCDE1234F1Z5"
-    )
+    count = await dd.register_case_fingerprints(conn, case_id, pan="ABCDE1234F", gstin="24ABCDE1234F1Z5")
     assert count == 2
     assert conn.execute.await_count == 2
 
@@ -408,6 +440,7 @@ async def test_duplicate_detection_updates_existing_fingerprint():
 # ---------------------------------------------------------------------------
 # identity_validators.py
 # ---------------------------------------------------------------------------
+
 
 def _valid_gstin_with_pan(pan="ABCDE1234F"):
     prefix = "24" + pan + "1Z"
@@ -417,10 +450,12 @@ def _valid_gstin_with_pan(pan="ABCDE1234F"):
 def test_identity_gstin_invalid_embedded_pan(monkeypatch):
     prefix = _valid_gstin_with_pan()
     original_validate_pan = iv.validate_pan
+
     def fake_validate_pan(pan, business_type=None):
         if pan == prefix[2:12]:
             return iv.ValidationResult(is_valid=False, error_message="bad embedded PAN")
         return original_validate_pan(pan, business_type)
+
     monkeypatch.setattr(iv, "validate_pan", fake_validate_pan)
     out = iv.validate_gstin(prefix)
     assert not out.is_valid
@@ -435,11 +470,10 @@ def test_identity_gstin_checksum_computation_error(monkeypatch):
     assert out.error_code == "CHECKSUM_COMPUTATION_ERROR"
 
 
-
-
 def test_identity_checksum_rejects_invalid_character():
     with pytest.raises(ValueError, match="Invalid character"):
         iv.calculate_gstin_checksum("24ABCDE1234F1?")
+
 
 def test_identity_gstin_bad_checksum():
     gstin = _valid_gstin_with_pan()
@@ -453,45 +487,50 @@ def test_identity_gstin_bad_checksum():
 # manager_analytics.py
 # ---------------------------------------------------------------------------
 
+
 @pytest.mark.asyncio
 async def test_manager_analytics_alerts_more_hot_and_slow_shows(monkeypatch):
     now = datetime.now(timezone.utc)
     hot = []
     slow = []
     for i in range(4):
-        hot.append({
-            "id": f"h{i}",
-            "start_time": now + timedelta(hours=10 + i),
-            "status": "scheduled",
-            "dynamic_pricing": False,
-            "base_price": 100,
-            "event_id": "event-hot",
-            "title": f"Hot {i}",
-            "event_type": "movie",
-            "venue": "V",
-            "screen": "S",
-            "capacity": 100,
-            "sold": 90,
-            "revenue": 9000,
-            "tickets": 90,
-        })
+        hot.append(
+            {
+                "id": f"h{i}",
+                "start_time": now + timedelta(hours=10 + i),
+                "status": "scheduled",
+                "dynamic_pricing": False,
+                "base_price": 100,
+                "event_id": "event-hot",
+                "title": f"Hot {i}",
+                "event_type": "movie",
+                "venue": "V",
+                "screen": "S",
+                "capacity": 100,
+                "sold": 90,
+                "revenue": 9000,
+                "tickets": 90,
+            }
+        )
     for i in range(4):
-        slow.append({
-            "id": f"s{i}",
-            "start_time": now + timedelta(hours=2 + i),
-            "status": "scheduled",
-            "dynamic_pricing": False,
-            "base_price": 100,
-            "event_id": "event-slow",
-            "title": f"Slow {i}",
-            "event_type": "movie",
-            "venue": "V",
-            "screen": "S",
-            "capacity": 100,
-            "sold": 10,
-            "revenue": 1000,
-            "tickets": 10,
-        })
+        slow.append(
+            {
+                "id": f"s{i}",
+                "start_time": now + timedelta(hours=2 + i),
+                "status": "scheduled",
+                "dynamic_pricing": False,
+                "base_price": 100,
+                "event_id": "event-slow",
+                "title": f"Slow {i}",
+                "event_type": "movie",
+                "venue": "V",
+                "screen": "S",
+                "capacity": 100,
+                "sold": 10,
+                "revenue": 1000,
+                "tickets": 10,
+            }
+        )
 
     class Conn:
         async def fetch(self, query, *args):
@@ -509,9 +548,7 @@ async def test_manager_analytics_alerts_more_hot_and_slow_shows(monkeypatch):
         async def fetchval(self, query, *args):
             return 0
 
-    result = await ma.build_overview(
-        Conn(), "owner", None, date.today(), date.today(), has_org=True
-    )
+    result = await ma.build_overview(Conn(), "owner", None, date.today(), date.today(), has_org=True)
     texts = [a["text"] for a in result["alerts"]]
     assert any("more upcoming show(s) are over 80% sold" in x for x in texts)
     assert any("more show(s) in the next 3 days are under 25% sold" in x for x in texts)
@@ -521,17 +558,28 @@ async def test_manager_analytics_alerts_more_hot_and_slow_shows(monkeypatch):
 # reconciliation.py
 # ---------------------------------------------------------------------------
 
+
 def test_reconciliation_compare_more_settled_refunds():
     local = {
-        "payment_id": "pay_1", "amount_paise": 1000, "currency": "INR",
-        "order_id": "ord_1", "refunded_paise": 100, "booking_status": "confirmed",
+        "payment_id": "pay_1",
+        "amount_paise": 1000,
+        "currency": "INR",
+        "order_id": "ord_1",
+        "refunded_paise": 100,
+        "booking_status": "confirmed",
     }
     gateway = {
-        "payment_id": "pay_1", "amount_paise": 1000, "currency": "INR",
-        "order_id": "ord_1", "refunded_paise": 100, "status": "captured",
+        "payment_id": "pay_1",
+        "amount_paise": 1000,
+        "currency": "INR",
+        "order_id": "ord_1",
+        "refunded_paise": 100,
+        "status": "captured",
     }
     settlement = {
-        "status": "settled", "amount_paise": 1000, "refunds_settled_paise": 200,
+        "status": "settled",
+        "amount_paise": 1000,
+        "refunds_settled_paise": 200,
     }
     diffs = rec.compare(local, gateway, settlement)
     assert any(d["field"] == "settled_refunds" for d in diffs)
@@ -557,6 +605,7 @@ def test_reconciliation_fetch_gateway_deduplicates_and_ignores_fetch_error():
 # settlements.py
 # ---------------------------------------------------------------------------
 
+
 def test_settlements_ts_and_int_fallbacks():
     dt = datetime(2026, 1, 1, tzinfo=timezone.utc)
     assert st._ts(dt) is dt
@@ -581,17 +630,20 @@ async def test_settlements_import_fixture_path(monkeypatch):
     conn.transaction.return_value = tx
     conn.fetchval = AsyncMock(side_effect=[True, False, True])
 
-    monkeypatch.setattr(st, "load_fixture", lambda: (
-        [{"id": "set_1", "amount": 1000, "fees": 100, "tax": 10}],
-        [
-            {"settlement_id": "set_1", "entity_id": "pay_1", "type": "payment", "amount": 900},
-            {"settlement_id": "set_1", "entity_id": "pay_1", "type": "payment", "amount": 900},
-            {"settlement_id": None, "entity_id": "pay_2"},
-        ],
-    ))
+    monkeypatch.setattr(
+        st,
+        "load_fixture",
+        lambda: (
+            [{"id": "set_1", "amount": 1000, "fees": 100, "tax": 10}],
+            [
+                {"settlement_id": "set_1", "entity_id": "pay_1", "type": "payment", "amount": 900},
+                {"settlement_id": "set_1", "entity_id": "pay_1", "type": "payment", "amount": 900},
+                {"settlement_id": None, "entity_id": "pay_2"},
+            ],
+        ),
+    )
     out = await st.import_settlements(
-        conn, MagicMock(), date(2026, 1, 1), date(2026, 1, 1),
-        actor_user_id="u1", use_fixture=True
+        conn, MagicMock(), date(2026, 1, 1), date(2026, 1, 1), actor_user_id="u1", use_fixture=True
     )
     assert out["source"] == "fixture"
     assert out["fetched_settlements"] == 1
@@ -601,6 +653,7 @@ async def test_settlements_import_fixture_path(monkeypatch):
 # ---------------------------------------------------------------------------
 # session_service.py
 # ---------------------------------------------------------------------------
+
 
 @pytest.mark.asyncio
 async def test_session_revoke_all_returns_zero_for_unexpected_db_response():

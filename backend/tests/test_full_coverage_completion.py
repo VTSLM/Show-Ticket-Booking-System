@@ -1,9 +1,5 @@
-import asyncio
-import json
-import uuid
 from datetime import datetime, timedelta, timezone
 from decimal import Decimal
-from types import SimpleNamespace
 from unittest.mock import AsyncMock, MagicMock
 
 import pytest
@@ -100,13 +96,21 @@ async def test_full_venue_review_claim_success_missing_and_conflict():
         def __init__(self, row=None, exists=False):
             self.row = row
             self.exists = exists
+
         async def fetchrow(self, *args):
             return self.row
+
         async def fetchval(self, *args):
             return self.exists
 
-    row = {"id": UUID1, "venue_id": UUID2, "status": "in_review", "reviewer_id": UUID3,
-           "claim_expires_at": None, "version": 2}
+    row = {
+        "id": UUID1,
+        "venue_id": UUID2,
+        "status": "in_review",
+        "reviewer_id": UUID3,
+        "claim_expires_at": None,
+        "version": 2,
+    }
     result = await vr.claim_case(Conn(row=row), UUID1, UUID3, lease_minutes=15)
     assert result["status"] == "in_review"
 
@@ -148,13 +152,17 @@ def test_full_transfer_email_sync_configured_and_pdf_attachment(monkeypatch):
     class SMTP:
         def __init__(self, *args, **kwargs):
             self.sent = False
+
         def __enter__(self):
             return self
+
         def __exit__(self, *exc):
             return False
+
         def login(self, user, password):
             assert user == "sender@example.com"
             assert password == "secret"
+
         def sendmail(self, sender, recipient, message):
             self.sent = True
             assert sender == "sender@example.com"
@@ -191,6 +199,7 @@ async def test_full_transfer_email_received_and_response_senders(monkeypatch):
 async def test_full_transfer_email_send_error_and_ticket_pdf_failure(monkeypatch, capsys):
     def boom(*args, **kwargs):
         raise RuntimeError("SMTP down")
+
     monkeypatch.setattr(te, "_send_sync", boom)
     await te._send("ravi@example.com", "Subject", "body")
     assert "Transfer email failed" in capsys.readouterr().out
@@ -199,10 +208,15 @@ async def test_full_transfer_email_send_error_and_ticket_pdf_failure(monkeypatch
     send = AsyncMock()
     monkeypatch.setattr(te, "_send", send)
     ticket = {
-        "event_title": "Movie Night", "recipient_name": "Ravi", "sender_name": "Asha",
-        "seats": [{"row_label": "A", "seat_number": 1}], "venue_name": "PVR",
-        "venue_city": "Ahmedabad", "start_time": datetime.now(timezone.utc),
-        "user_email": "ravi@example.com", "qr_data": "qr",
+        "event_title": "Movie Night",
+        "recipient_name": "Ravi",
+        "sender_name": "Asha",
+        "seats": [{"row_label": "A", "seat_number": 1}],
+        "venue_name": "PVR",
+        "venue_city": "Ahmedabad",
+        "start_time": datetime.now(timezone.utc),
+        "user_email": "ravi@example.com",
+        "qr_data": "qr",
     }
     await te.send_ticket_ready_email(ticket)
     send.assert_awaited_once()
@@ -222,19 +236,40 @@ async def test_full_ticket_transfer_helpers_and_booking_view(monkeypatch):
     class Conn:
         def __init__(self):
             self.fetch_calls = 0
+
         async def fetchrow(self, query, *args):
             if "FROM bookings" in query:
-                return {"user_id": UUID1, "event_title": "Movie", "start_time": datetime.now(timezone.utc) + timedelta(days=1),
-                        "status": "confirmed", "ticket_status": "active", "ticket_used": False,
-                        "venue_name": "PVR", "city": "Ahmedabad", "screen_name": "1", "owner_name": "Asha", "owner_email": "a@example.com"}
+                return {
+                    "user_id": UUID1,
+                    "event_title": "Movie",
+                    "start_time": datetime.now(timezone.utc) + timedelta(days=1),
+                    "status": "confirmed",
+                    "ticket_status": "active",
+                    "ticket_used": False,
+                    "venue_name": "PVR",
+                    "city": "Ahmedabad",
+                    "screen_name": "1",
+                    "owner_name": "Asha",
+                    "owner_email": "a@example.com",
+                }
             return None
+
         async def fetch(self, query, *args):
             self.fetch_calls += 1
             if "FROM booking_seats" in query:
-                return [{"booking_seat_id": UUID2, "row_label": "A", "seat_number": 1,
-                         "seat_type": "regular", "unit_price": 200, "transfer_id": None,
-                         "transfer_status": None}]
+                return [
+                    {
+                        "booking_seat_id": UUID2,
+                        "row_label": "A",
+                        "seat_number": 1,
+                        "seat_type": "regular",
+                        "unit_price": 200,
+                        "transfer_id": None,
+                        "transfer_status": None,
+                    }
+                ]
             return []
+
         async def execute(self, *args):
             return "UPDATE 0"
 
@@ -253,16 +288,21 @@ async def test_full_ticket_transfer_helpers_and_booking_view(monkeypatch):
 @pytest.mark.asyncio
 async def test_full_ticket_transfer_quote_demo_share_paths():
     class Conn:
-        def __init__(self, row): self.row = row
-        async def fetchrow(self, *args): return self.row
+        def __init__(self, row):
+            self.row = row
+
+        async def fetchrow(self, *args):
+            return self.row
 
     good = {"transaction_id": "pay_ABC123", "captured_paise": 1000, "amount": 500}
     assert await tt.quote_demo_share(Conn(good), UUID1) == good
-    for bad in [None,
-                {"transaction_id": "bad", "captured_paise": 1000, "amount": 500},
-                {"transaction_id": "pay_OK", "captured_paise": 1000, "amount": None},
-                {"transaction_id": "pay_OK", "captured_paise": 1000, "amount": 50},
-                {"transaction_id": "pay_OK", "captured_paise": 100, "amount": 200}]:
+    for bad in [
+        None,
+        {"transaction_id": "bad", "captured_paise": 1000, "amount": 500},
+        {"transaction_id": "pay_OK", "captured_paise": 1000, "amount": None},
+        {"transaction_id": "pay_OK", "captured_paise": 1000, "amount": 50},
+        {"transaction_id": "pay_OK", "captured_paise": 100, "amount": 200},
+    ]:
         with pytest.raises(tt.TransferError) as exc:
             await tt.quote_demo_share(Conn(bad), UUID1)
         assert exc.value.status_code == 409
@@ -271,13 +311,22 @@ async def test_full_ticket_transfer_quote_demo_share_paths():
 @pytest.mark.asyncio
 async def test_full_ticket_transfer_load_for_update_and_expire(monkeypatch):
     class Conn:
-        def __init__(self, vals, row=None): self.vals = iter(vals); self.row = row
-        async def fetchval(self, *args): return next(self.vals)
-        async def fetchrow(self, *args): return self.row
+        def __init__(self, vals, row=None):
+            self.vals = iter(vals)
+            self.row = row
+
+        async def fetchval(self, *args):
+            return next(self.vals)
+
+        async def fetchrow(self, *args):
+            return self.row
 
     assert await tt._load_for_update(Conn([]), "bad") is None
     assert await tt._load_for_update(Conn([None]), UUID1) is None
-    assert await tt._load_for_update(Conn([UUID2, UUID3, UUID1], row={"id": UUID1, "status": "pending"}), UUID1) == {"id": UUID1, "status": "pending"}
+    assert await tt._load_for_update(Conn([UUID2, UUID3, UUID1], row={"id": UUID1, "status": "pending"}), UUID1) == {
+        "id": UUID1,
+        "status": "pending",
+    }
     assert await tt._load_for_update(Conn([UUID2, UUID3, None], row=None), UUID1) is None
 
     monkeypatch.setattr(tt, "_expire_transfers", AsyncMock())
@@ -289,12 +338,30 @@ async def test_full_ticket_transfer_load_for_update_and_expire(monkeypatch):
 @pytest.mark.asyncio
 async def test_full_ticket_transfer_list_sent_available_and_accepted(monkeypatch):
     now = datetime.now(timezone.utc)
-    row = {"id": UUID1, "booking_id": UUID2, "status": "pending", "is_used": False,
-           "parent_transfer_id": None, "recipient_contact": "ravi@example.com", "recipient_name": None,
-           "event_title": "Movie", "start_time": now, "venue_name": "PVR", "city": "Ahmedabad",
-           "created_at": now}
-    available = {"booking_id": UUID3, "event_title": "Show", "poster_url": None, "start_time": now,
-                 "venue_name": "PVR", "city": "Ahmedabad", "seats": ["A1"], "pending_count": 1}
+    row = {
+        "id": UUID1,
+        "booking_id": UUID2,
+        "status": "pending",
+        "is_used": False,
+        "parent_transfer_id": None,
+        "recipient_contact": "ravi@example.com",
+        "recipient_name": None,
+        "event_title": "Movie",
+        "start_time": now,
+        "venue_name": "PVR",
+        "city": "Ahmedabad",
+        "created_at": now,
+    }
+    available = {
+        "booking_id": UUID3,
+        "event_title": "Show",
+        "poster_url": None,
+        "start_time": now,
+        "venue_name": "PVR",
+        "city": "Ahmedabad",
+        "seats": ["A1"],
+        "pending_count": 1,
+    }
 
     class Conn:
         async def fetch(self, query, *args):
@@ -318,21 +385,41 @@ async def test_full_ticket_transfer_create_demo_payment_and_recipient_error(monk
     sender = {"id": UUID1, "name": "Asha"}
 
     class Conn:
-        def transaction(self): return _AsyncCtx(self)
+        def transaction(self):
+            return _AsyncCtx(self)
+
         async def fetchrow(self, query, *args):
             if "FOR UPDATE" in query:
                 return {"id": UUID2}
-            return {"user_id": UUID1, "event_title": "Movie", "start_time": datetime.now(timezone.utc) + timedelta(days=1),
-                    "status": "confirmed", "ticket_status": "active", "ticket_used": False,
-                    "venue_name": "PVR", "city": "Ahmedabad", "screen_name": "1",
-                    "owner_name": "Asha", "owner_email": "a@example.com"}
+            return {
+                "user_id": UUID1,
+                "event_title": "Movie",
+                "start_time": datetime.now(timezone.utc) + timedelta(days=1),
+                "status": "confirmed",
+                "ticket_status": "active",
+                "ticket_used": False,
+                "venue_name": "PVR",
+                "city": "Ahmedabad",
+                "screen_name": "1",
+                "owner_name": "Asha",
+                "owner_email": "a@example.com",
+            }
+
         async def fetch(self, *args):
             return [{"id": UUID3, "row_label": "A", "seat_number": 1}]
-        async def fetchval(self, *args): return UUID4
-        async def execute(self, *args): return "INSERT 0 1"
+
+        async def fetchval(self, *args):
+            return UUID4
+
+        async def execute(self, *args):
+            return "INSERT 0 1"
 
     monkeypatch.setattr(tt, "_expire_for_booking", AsyncMock())
-    monkeypatch.setattr(tt, "find_recipient", AsyncMock(return_value={"id": UUID2, "name": "Ravi", "email": "ravi@example.com", "status": "active"}))
+    monkeypatch.setattr(
+        tt,
+        "find_recipient",
+        AsyncMock(return_value={"id": UUID2, "name": "Ravi", "email": "ravi@example.com", "status": "active"}),
+    )
     monkeypatch.setattr(tt, "quote_demo_share", AsyncMock(return_value={"amount": 250}))
     notify = AsyncMock()
     monkeypatch.setattr(tt, "_notify_transfer", notify)
@@ -357,18 +444,40 @@ async def test_full_ticket_transfer_forward_block_and_email_fallback(monkeypatch
     monkeypatch.setattr(tt, "_load_for_update", AsyncMock(return_value=parent))
     monkeypatch.setattr(tt, "_expire_for_booking", AsyncMock())
     monkeypatch.setattr(tt, "find_recipient", AsyncMock(side_effect=tt.TransferError(404, "not found")))
-    conn.fetchrow = AsyncMock(return_value={"user_id": UUID1, "event_title": "Movie", "start_time": datetime.now(timezone.utc) + timedelta(days=1),
-                                             "status": "cancelled", "ticket_status": "active", "ticket_used": False,
-                                             "venue_name": "PVR", "city": "Ahmedabad", "screen_name": "1",
-                                             "owner_name": "Asha", "owner_email": "a@example.com"})
+    conn.fetchrow = AsyncMock(
+        return_value={
+            "user_id": UUID1,
+            "event_title": "Movie",
+            "start_time": datetime.now(timezone.utc) + timedelta(days=1),
+            "status": "cancelled",
+            "ticket_status": "active",
+            "ticket_used": False,
+            "venue_name": "PVR",
+            "city": "Ahmedabad",
+            "screen_name": "1",
+            "owner_name": "Asha",
+            "owner_email": "a@example.com",
+        }
+    )
     with pytest.raises(tt.TransferError) as exc:
         await tt.forward_transfer(conn, sender, UUID2, [UUID3], "ravi@example.com")
     assert exc.value.status_code == 400
 
-    conn.fetchrow = AsyncMock(return_value={"user_id": UUID1, "event_title": "Movie", "start_time": datetime.now(timezone.utc) + timedelta(days=1),
-                                             "status": "confirmed", "ticket_status": "active", "ticket_used": False,
-                                             "venue_name": "PVR", "city": "Ahmedabad", "screen_name": "1",
-                                             "owner_name": "Asha", "owner_email": "a@example.com"})
+    conn.fetchrow = AsyncMock(
+        return_value={
+            "user_id": UUID1,
+            "event_title": "Movie",
+            "start_time": datetime.now(timezone.utc) + timedelta(days=1),
+            "status": "confirmed",
+            "ticket_status": "active",
+            "ticket_used": False,
+            "venue_name": "PVR",
+            "city": "Ahmedabad",
+            "screen_name": "1",
+            "owner_name": "Asha",
+            "owner_email": "a@example.com",
+        }
+    )
     conn.fetch = AsyncMock(return_value=[{"booking_seat_id": UUID3, "row_label": "A", "seat_number": 1}])
     conn.fetchval = AsyncMock(return_value=UUID4)
     conn.execute = AsyncMock(return_value="INSERT 0 1")
@@ -376,7 +485,6 @@ async def test_full_ticket_transfer_forward_block_and_email_fallback(monkeypatch
     result = await tt.forward_transfer(conn, sender, UUID2, [UUID3], "ravi@example.com")
     assert result["invited"] is True
     assert result["recipient_email"] == "ravi@example.com"
-
 
 
 @pytest.mark.asyncio
@@ -401,9 +509,19 @@ async def test_full_ticket_transfer_forward_validation_and_email_fallback(monkey
         monkeypatch.setattr(tt, "_load_for_update", AsyncMock(return_value=parent))
         monkeypatch.setattr(tt, "find_recipient", AsyncMock(side_effect=tt.TransferError(404, "not found")))
         monkeypatch.setattr(tt, "_expire_for_booking", AsyncMock())
-        booking = {"user_id": UUID1, "event_title": "Movie", "start_time": datetime.now(timezone.utc) + timedelta(days=1),
-                   "status": "confirmed", "ticket_status": "active", "ticket_used": False,
-                   "venue_name": "PVR", "city": "Ahmedabad", "screen_name": "1", "owner_name": "Asha", "owner_email": "a@example.com"}
+        booking = {
+            "user_id": UUID1,
+            "event_title": "Movie",
+            "start_time": datetime.now(timezone.utc) + timedelta(days=1),
+            "status": "confirmed",
+            "ticket_status": "active",
+            "ticket_used": False,
+            "venue_name": "PVR",
+            "city": "Ahmedabad",
+            "screen_name": "1",
+            "owner_name": "Asha",
+            "owner_email": "a@example.com",
+        }
         conn.fetchrow = AsyncMock(return_value=booking)
         conn.fetch = AsyncMock(return_value=[])
         with pytest.raises(tt.TransferError) as exc:
@@ -414,18 +532,30 @@ async def test_full_ticket_transfer_forward_validation_and_email_fallback(monkey
 
 
 class _AsyncCtx:
-    def __init__(self, value): self.value = value
-    async def __aenter__(self): return self.value
-    async def __aexit__(self, *args): return False
+    def __init__(self, value):
+        self.value = value
+
+    async def __aenter__(self):
+        return self.value
+
+    async def __aexit__(self, *args):
+        return False
 
 
 @pytest.mark.asyncio
 async def test_full_ticket_transfer_scan_and_received_data_edge_paths(monkeypatch):
     class Conn:
         def __init__(self, row=None, updated=None, fetch_rows=None):
-            self.row = row; self.updated = updated; self.fetch_rows = list(fetch_rows or [])
-        async def fetchrow(self, *args): return self.row
-        async def fetchval(self, *args): return self.updated
+            self.row = row
+            self.updated = updated
+            self.fetch_rows = list(fetch_rows or [])
+
+        async def fetchrow(self, *args):
+            return self.row
+
+        async def fetchval(self, *args):
+            return self.updated
+
         async def fetch(self, *args):
             if self.fetch_rows:
                 return self.fetch_rows.pop(0)
@@ -435,11 +565,24 @@ async def test_full_ticket_transfer_scan_and_received_data_edge_paths(monkeypatc
         await tt.scan_transfer_qr(Conn(), {"id": UUID1}, "")
     assert exc.value.status_code == 400
 
-    row = {"id": UUID2, "booking_id": UUID3, "to_user_id": UUID1, "status": "accepted",
-           "qr_token": "q", "booking_status": "confirmed", "ticket_status": "active",
-           "event_title": "Movie", "start_time": datetime.now(timezone.utc), "venue_name": "PVR",
-           "city": "Ahmedabad", "screen_name": "1", "user_name": "Ravi", "user_email": "ravi@example.com",
-           "is_owner": True, "is_used": False}
+    row = {
+        "id": UUID2,
+        "booking_id": UUID3,
+        "to_user_id": UUID1,
+        "status": "accepted",
+        "qr_token": "q",
+        "booking_status": "confirmed",
+        "ticket_status": "active",
+        "event_title": "Movie",
+        "start_time": datetime.now(timezone.utc),
+        "venue_name": "PVR",
+        "city": "Ahmedabad",
+        "screen_name": "1",
+        "user_name": "Ravi",
+        "user_email": "ravi@example.com",
+        "is_owner": True,
+        "is_used": False,
+    }
     monkeypatch.setattr(tt, "_seats_by_transfer", AsyncMock(return_value={str(UUID2): ["A1"]}))
     with pytest.raises(tt.TransferError) as exc:
         await tt.scan_transfer_qr(Conn(row=row, updated=None), {"id": UUID1, "roles": []}, "q")
@@ -449,10 +592,23 @@ async def test_full_ticket_transfer_scan_and_received_data_edge_paths(monkeypatc
         await tt.received_ticket_data(Conn(), UUID1, "bad")
     assert exc.value.status_code == 404
 
-    data_row = {"id": UUID2, "to_user_id": UUID1, "status": "accepted", "qr_token": "q", "booking_id": UUID3,
-                "booking_status": "confirmed", "ticket_status": "active", "event_title": "Movie",
-                "start_time": datetime.now(timezone.utc), "venue_name": "PVR", "city": "Ahmedabad",
-                "screen_name": "1", "user_name": "Ravi", "user_email": "ravi@example.com", "sender_name": "Asha"}
+    data_row = {
+        "id": UUID2,
+        "to_user_id": UUID1,
+        "status": "accepted",
+        "qr_token": "q",
+        "booking_id": UUID3,
+        "booking_status": "confirmed",
+        "ticket_status": "active",
+        "event_title": "Movie",
+        "start_time": datetime.now(timezone.utc),
+        "venue_name": "PVR",
+        "city": "Ahmedabad",
+        "screen_name": "1",
+        "user_name": "Ravi",
+        "user_email": "ravi@example.com",
+        "sender_name": "Asha",
+    }
     with pytest.raises(tt.TransferError) as exc:
         await tt.received_ticket_data(Conn(row=data_row, fetch_rows=[[], []]), UUID1, UUID2)
     assert exc.value.status_code == 400
@@ -461,31 +617,40 @@ async def test_full_ticket_transfer_scan_and_received_data_edge_paths(monkeypatc
 @pytest.mark.asyncio
 async def test_full_ticket_transfer_seats_by_transfer_zone_rows_and_available_zones():
     class Conn:
-        def __init__(self): self.calls = 0
+        def __init__(self):
+            self.calls = 0
+
         async def fetch(self, query, *args):
             self.calls += 1
             if self.calls == 1:
                 return [{"transfer_id": UUID1, "row_label": "A", "seat_number": 1, "seat_type": "regular"}]
             return [{"transfer_id": UUID1, "name": "Gold", "quantity": 2}]
+
     result = await tt._seats_by_transfer(Conn(), [UUID1], active_only=True)
     assert result[str(UUID1)] == ["A1", "Gold × 2"]
 
     class ZoneConn:
         async def fetch(self, *args):
             return [{"id": UUID2, "name": "Gold", "quantity": 5, "allocated": 2}]
+
     zones = await tt.available_zone_quantities(ZoneConn(), UUID1)
     assert zones == [{"booking_zone_id": UUID2, "name": "Gold", "quantity": 5, "available": 3}]
-
 
 
 @pytest.mark.asyncio
 async def test_full_ticket_transfer_misc_small_helpers(monkeypatch):
     class Conn:
-        async def fetchval(self, *args): return True
-        async def execute(self, *args): return "UPDATE 1"
+        async def fetchval(self, *args):
+            return True
+
+        async def execute(self, *args):
+            return "UPDATE 1"
+
         async def fetch(self, *args):
-            return [{"row_label": "A", "seat_number": 1, "transferred": False},
-                    {"row_label": "B", "seat_number": 2, "transferred": True}]
+            return [
+                {"row_label": "A", "seat_number": 1, "transferred": False},
+                {"row_label": "B", "seat_number": 2, "transferred": True},
+            ]
 
     assert await tt.has_accepted_transfers(Conn(), UUID1) is True
     assert await tt.seats_left_on_booking(Conn(), UUID1) == (2, ["A1"])

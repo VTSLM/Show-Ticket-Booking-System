@@ -12,7 +12,6 @@ import base64
 import hashlib
 import hmac
 import json
-import os
 import uuid
 from datetime import date, datetime, timedelta, timezone
 from types import SimpleNamespace
@@ -32,7 +31,7 @@ from tests.test_admin_users import *  # noqa: F401,F403
 from tests.test_cancellations import *  # noqa: F401,F403
 from tests.test_organizer_review_and_management import *  # noqa: F401,F403
 
-from models.verification import BusinessType, CaseType, DocumentType, FingerprintKind
+from models.verification import BusinessType, CaseType, DocumentType
 from services import admin_users as au
 from services import cancellation_policy_service as cps
 from services import document_vault as dv
@@ -81,6 +80,7 @@ def _row(**kwargs):
 # transfer_notifier
 # ---------------------------------------------------------------------------
 
+
 @pytest.mark.asyncio
 async def test_phase3_notifier_finish_truncates_errors_and_retries():
     conn = Conn()
@@ -95,31 +95,49 @@ async def test_phase3_notifier_finish_truncates_errors_and_retries():
 
 @pytest.mark.asyncio
 async def test_phase3_notifier_missing_notification_and_string_payload():
-    d = {"id": "d1", "notification_id": "n1", "event_name": "transfer.cancelled",
-         "channel": "email", "attempts": 1}
+    d = {"id": "d1", "notification_id": "n1", "event_name": "transfer.cancelled", "channel": "email", "attempts": 1}
     conn = Conn(fetchrow=None, fetch=[d])
     assert await notifier.deliver_pending(conn) == 0
 
-    info = {"name": "Asha", "email": "a@example.com", "phone": None,
-            "payload": '{"event_title":"Show","sender_name":"Ravi"}'}
+    info = {
+        "name": "Asha",
+        "email": "a@example.com",
+        "phone": None,
+        "payload": '{"event_title":"Show","sender_name":"Ravi"}',
+    }
     conn = Conn(fetch=[d], fetchrow=info)
-    with patch.object(notifier, "GMAIL_USER", "u"), patch.object(notifier, "GMAIL_APP_PASSWORD", "p"), \
-         patch.object(notifier, "_send_email", AsyncMock()):
+    with (
+        patch.object(notifier, "GMAIL_USER", "u"),
+        patch.object(notifier, "GMAIL_APP_PASSWORD", "p"),
+        patch.object(notifier, "_send_email", AsyncMock()),
+    ):
         assert await notifier.deliver_pending(conn) == 1
 
 
 @pytest.mark.asyncio
 async def test_phase3_notifier_rich_email_no_address_and_whatsapp_invalid_phone():
-    rich = {"id": "rich", "notification_id": "n1", "event_name": "transfer.accepted",
-            "channel": "email", "attempts": 1}
-    no_email = {"id": "email", "notification_id": "n1", "event_name": "transfer.cancelled",
-                "channel": "email", "attempts": 1}
-    bad_wa = {"id": "wa", "notification_id": "n1", "event_name": "transfer.cancelled",
-              "channel": "whatsapp", "attempts": 1}
+    rich = {"id": "rich", "notification_id": "n1", "event_name": "transfer.accepted", "channel": "email", "attempts": 1}
+    no_email = {
+        "id": "email",
+        "notification_id": "n1",
+        "event_name": "transfer.cancelled",
+        "channel": "email",
+        "attempts": 1,
+    }
+    bad_wa = {
+        "id": "wa",
+        "notification_id": "n1",
+        "event_name": "transfer.cancelled",
+        "channel": "whatsapp",
+        "attempts": 1,
+    }
     info = {"name": "Asha", "email": None, "phone": "12345", "payload": {"event_title": "Show"}}
     conn = Conn(fetch=[rich, no_email, bad_wa], fetchrow=info)
-    with patch.object(notifier, "GMAIL_USER", "u"), patch.object(notifier, "GMAIL_APP_PASSWORD", "p"), \
-         patch.object(notifier, "whatsapp_configured", return_value=True):
+    with (
+        patch.object(notifier, "GMAIL_USER", "u"),
+        patch.object(notifier, "GMAIL_APP_PASSWORD", "p"),
+        patch.object(notifier, "whatsapp_configured", return_value=True),
+    ):
         assert await notifier.deliver_pending(conn) == 0
 
 
@@ -134,6 +152,7 @@ async def test_phase3_notifier_provider_and_background_paths(monkeypatch):
     class CM:
         async def __aenter__(self):
             return client
+
         async def __aexit__(self, *args):
             return False
 
@@ -154,19 +173,30 @@ async def test_phase3_notifier_provider_and_background_paths(monkeypatch):
 # recommendations
 # ---------------------------------------------------------------------------
 
+
 @pytest.mark.asyncio
 async def test_phase3_recommendations_preferences_and_options():
     now = datetime.now(timezone.utc)
-    conn = Conn(fetchrow=None, fetch=[
-        {"genre": "Crime, Thriller/Comedy", "artists": '[{"name":" Asha Rao "}]',
-         "cast_crew": '[{"name":"Zakir"}]'},
-        {"genre": "Comedy", "artists": '[]', "cast_crew": '[]'},
-    ])
+    conn = Conn(
+        fetchrow=None,
+        fetch=[
+            {
+                "genre": "Crime, Thriller/Comedy",
+                "artists": '[{"name":" Asha Rao "}]',
+                "cast_crew": '[{"name":"Zakir"}]',
+            },
+            {"genre": "Comedy", "artists": "[]", "cast_crew": "[]"},
+        ],
+    )
     # preference_options calls fetch twice; override side effect for the two queries.
     conn.fetch.side_effect = [
         [
-            {"genre": "Crime, Thriller/Comedy", "artists": '[{"name":" Asha Rao "}]', "cast_crew": '[{"name":"Zakir"}]'},
-            {"genre": "Comedy", "artists": '[]', "cast_crew": '[]'},
+            {
+                "genre": "Crime, Thriller/Comedy",
+                "artists": '[{"name":" Asha Rao "}]',
+                "cast_crew": '[{"name":"Zakir"}]',
+            },
+            {"genre": "Comedy", "artists": "[]", "cast_crew": "[]"},
         ],
         [{"city": "Ahmedabad"}, {"city": "Mumbai"}],
     ]
@@ -189,24 +219,56 @@ async def test_phase3_recommendations_preferences_and_options():
 
 @pytest.mark.asyncio
 async def test_phase3_recommendations_nearby_group_and_empty_trending(monkeypatch):
-    conn = Conn(fetch=[
-        {"id": uuid.uuid4(), "city": "Ahmedabad", "latitude": 23.03, "longitude": 72.58},
-        {"id": uuid.uuid4(), "city": "Mumbai", "latitude": 19.07, "longitude": 72.87},
-    ])
+    conn = Conn(
+        fetch=[
+            {"id": uuid.uuid4(), "city": "Ahmedabad", "latitude": 23.03, "longitude": 72.58},
+            {"id": uuid.uuid4(), "city": "Mumbai", "latitude": 19.07, "longitude": 72.87},
+        ]
+    )
     ids = await rec.nearby_venue_ids(conn, 23.03, 72.58, 1)
     assert len(ids) == 1
 
     t = datetime.now(timezone.utc)
     shows = [
-        {"event_id": "e1", "title": "A", "event_type": "movie", "genre": "Drama", "language": "Hindi",
-         "poster_url": None, "artists": "[]", "cast_crew": "[]", "start_time": t,
-         "city": "A", "current_price": 250},
-        {"event_id": "e1", "title": "A", "event_type": "movie", "genre": "Drama", "language": "Hindi",
-         "poster_url": None, "artists": "[]", "cast_crew": "[]", "start_time": t + timedelta(hours=1),
-         "city": "B", "current_price": 100},
-        {"event_id": "e2", "title": "B", "event_type": "concert", "genre": "Rock", "language": None,
-         "poster_url": None, "artists": "[]", "cast_crew": "[]", "start_time": t,
-         "city": None, "current_price": None},
+        {
+            "event_id": "e1",
+            "title": "A",
+            "event_type": "movie",
+            "genre": "Drama",
+            "language": "Hindi",
+            "poster_url": None,
+            "artists": "[]",
+            "cast_crew": "[]",
+            "start_time": t,
+            "city": "A",
+            "current_price": 250,
+        },
+        {
+            "event_id": "e1",
+            "title": "A",
+            "event_type": "movie",
+            "genre": "Drama",
+            "language": "Hindi",
+            "poster_url": None,
+            "artists": "[]",
+            "cast_crew": "[]",
+            "start_time": t + timedelta(hours=1),
+            "city": "B",
+            "current_price": 100,
+        },
+        {
+            "event_id": "e2",
+            "title": "B",
+            "event_type": "concert",
+            "genre": "Rock",
+            "language": None,
+            "poster_url": None,
+            "artists": "[]",
+            "cast_crew": "[]",
+            "start_time": t,
+            "city": None,
+            "current_price": None,
+        },
     ]
     grouped = rec._group(shows)
     e1 = next(x for x in grouped if x["event_id"] == "e1")
@@ -219,20 +281,50 @@ async def test_phase3_recommendations_load_taste_source_weights_and_because():
     event1 = str(uuid.uuid4())
     event2 = str(uuid.uuid4())
     rows = [
-        {"id": uuid.UUID(event1), "title": "Booked", "genre": "Crime Thriller", "event_type": "movie",
-         "artists": '[{"name":"Asha"}]', "cast_crew": '[]', "source": "booked", "times": 1},
-        {"id": uuid.UUID(event2), "title": "Viewed", "genre": "Thriller", "event_type": "movie",
-         "artists": '[{"name":"Asha"}]', "cast_crew": '[]', "source": "viewed", "times": 3},
-        {"id": uuid.UUID(event2), "title": "Viewed", "genre": "Thriller", "event_type": "movie",
-         "artists": '[]', "cast_crew": '[]', "source": "wishlist", "times": 1},
+        {
+            "id": uuid.UUID(event1),
+            "title": "Booked",
+            "genre": "Crime Thriller",
+            "event_type": "movie",
+            "artists": '[{"name":"Asha"}]',
+            "cast_crew": "[]",
+            "source": "booked",
+            "times": 1,
+        },
+        {
+            "id": uuid.UUID(event2),
+            "title": "Viewed",
+            "genre": "Thriller",
+            "event_type": "movie",
+            "artists": '[{"name":"Asha"}]',
+            "cast_crew": "[]",
+            "source": "viewed",
+            "times": 3,
+        },
+        {
+            "id": uuid.UUID(event2),
+            "title": "Viewed",
+            "genre": "Thriller",
+            "event_type": "movie",
+            "artists": "[]",
+            "cast_crew": "[]",
+            "source": "wishlist",
+            "times": 1,
+        },
     ]
     prefs = {"genres": ["Thriller"], "artists": ["Asha"], "cities": ["Pune"], "updated_at": None}
     conn = Conn(fetchrow=prefs, fetch=rows)
     taste = await rec.load_taste(conn, "u")
     assert "booked" in taste["sources"] and "viewed" in taste["sources"] and "wishlist" in taste["sources"]
     assert "preferences" in taste["sources"]
-    event = {"event_id": "new", "genre": "Crime Thriller", "artists": ["Asha"],
-             "event_type": "movie", "cities": {"Pune"}, "avg_rating": 8}
+    event = {
+        "event_id": "new",
+        "genre": "Crime Thriller",
+        "artists": ["Asha"],
+        "event_type": "movie",
+        "cities": {"Pune"},
+        "avg_rating": 8,
+    }
     score, labels = rec.score_event(event, taste)
     assert score > 0 and labels
     assert rec._because(event, taste)
@@ -248,8 +340,13 @@ async def test_phase3_recommendations_ai_helpers_and_cache_edges(monkeypatch):
     monkeypatch.setenv("RECOMMENDATIONS_AI", "yes")
     assert rec.ai_enabled() is True
 
-    taste = {"preferred_genres": [], "preferred_artists": [], "genres": {"thriller": 3},
-             "artists": {"asha": 2}, "anchors": {"x": {"title": "X", "source": "booked"}}}
+    taste = {
+        "preferred_genres": [],
+        "preferred_artists": [],
+        "genres": {"thriller": 3},
+        "artists": {"asha": 2},
+        "anchors": {"x": {"title": "X", "source": "booked"}},
+    }
     assert rec._taste_summary(taste)["recent_events"] == [{"title": "X", "how": "booked"}]
 
     key = ("u", ("e",))
@@ -266,6 +363,7 @@ async def test_phase3_recommendations_ai_helpers_and_cache_edges(monkeypatch):
 
     async def empty_model(*args):
         return {}
+
     monkeypatch.setattr(rec, "_ask_model", empty_model)
     assert await rec.ai_reasons("u", [{"event_id": "e"}], taste, 1) == ({}, "ai_unavailable")
 
@@ -274,19 +372,30 @@ async def test_phase3_recommendations_ai_helpers_and_cache_edges(monkeypatch):
 async def test_phase3_recommendations_model_exception_and_parse_variants(monkeypatch):
     assert rec._parse_reasons('{"a":"hello"}', {"a"}) == {"a": "hello"}
     assert rec._parse_reasons('{"reasons": {"a":"hello"}}', {"a"}) == {"a": "hello"}
-    assert rec._parse_reasons('{bad', {"a"}) == {}
+    assert rec._parse_reasons("{bad", {"a"}) == {}
 
     async def bad_model(*args):
         raise RuntimeError("offline")
+
     monkeypatch.setattr(rec, "_ask_model", bad_model)
-    taste = {"genres": {"thriller": 1}, "artists": {}, "types": {}, "preferred_cities": set(),
-             "preferred_genres": [], "preferred_artists": [], "anchors": {}, "booked": set(), "sources": set()}
+    taste = {
+        "genres": {"thriller": 1},
+        "artists": {},
+        "types": {},
+        "preferred_cities": set(),
+        "preferred_genres": [],
+        "preferred_artists": [],
+        "anchors": {},
+        "booked": set(),
+        "sources": set(),
+    }
     assert await rec.ai_reasons("u", [{"event_id": "e"}], taste, 1) == ({}, "ai_unavailable")
 
 
 # ---------------------------------------------------------------------------
 # session_service
 # ---------------------------------------------------------------------------
+
 
 @pytest.mark.asyncio
 async def test_phase3_sessions_invalid_uuid_and_create_roles():
@@ -298,11 +407,19 @@ async def test_phase3_sessions_invalid_uuid_and_create_roles():
     assert await ss.revoke_session(conn, "bad") is False
 
     sid, uid = uuid.uuid4(), uuid.uuid4()
-    conn.fetchrow.return_value = {"id": sid, "user_id": uid, "role": "admin", "timeout_seconds": 100,
-                                  "last_activity_at": datetime.now(timezone.utc), "created_at": datetime.now(timezone.utc),
-                                  "revoked_at": None}
-    with patch.object(ss, "get_role_inactivity_timeout_seconds", return_value=900), \
-         patch.object(ss, "INACTIVITY_WARNING_LEAD_SECONDS", 60):
+    conn.fetchrow.return_value = {
+        "id": sid,
+        "user_id": uid,
+        "role": "admin",
+        "timeout_seconds": 100,
+        "last_activity_at": datetime.now(timezone.utc),
+        "created_at": datetime.now(timezone.utc),
+        "revoked_at": None,
+    }
+    with (
+        patch.object(ss, "get_role_inactivity_timeout_seconds", return_value=900),
+        patch.object(ss, "INACTIVITY_WARNING_LEAD_SECONDS", 60),
+    ):
         created = await ss.create_session(conn, str(uid), ["ADMIN"], "1.2.3.4", "UA")
     assert created["role"] == "admin" and created["warning_lead_seconds"] == 60
 
@@ -313,8 +430,15 @@ async def test_phase3_sessions_validate_all_states():
     conn = Conn(fetchrow=None)
     assert await ss.validate_session(conn, str(sid), str(uid)) == (False, "Session not found", None)
 
-    base = {"id": sid, "user_id": uid, "role": "customer", "timeout_seconds": 100,
-            "last_activity_at": datetime.now(timezone.utc), "created_at": datetime.now(timezone.utc), "revoked_at": None}
+    base = {
+        "id": sid,
+        "user_id": uid,
+        "role": "customer",
+        "timeout_seconds": 100,
+        "last_activity_at": datetime.now(timezone.utc),
+        "created_at": datetime.now(timezone.utc),
+        "revoked_at": None,
+    }
     conn.fetchrow.return_value = {**base, "user_id": uuid.uuid4()}
     ok, reason, sess = await ss.validate_session(conn, str(sid), str(uid))
     assert not ok and "does not match" in reason
@@ -365,14 +489,18 @@ async def test_phase3_sessions_touch_heartbeat_revoke_and_count():
 # transfer_reimbursement
 # ---------------------------------------------------------------------------
 
-@pytest.mark.parametrize("key,secret,account,beneficiary,amount,payout_id,msg", [
-    ("", "s", "123", "fa_1", 100, None, "credentials"),
-    ("rzp_test_x", "", "123", "fa_1", 100, None, "credentials"),
-    ("rzp_test_x", "s", "bad", "fa_1", 100, None, "account"),
-    ("rzp_test_x", "s", "123", "bad", 100, None, "account"),
-    ("rzp_test_x", "s", "123", "fa_1", 99, None, "100 paise"),
-    ("rzp_test_x", "s", "123", "fa_1", 100, "bad", "payout ID"),
-])
+
+@pytest.mark.parametrize(
+    "key,secret,account,beneficiary,amount,payout_id,msg",
+    [
+        ("", "s", "123", "fa_1", 100, None, "credentials"),
+        ("rzp_test_x", "", "123", "fa_1", 100, None, "credentials"),
+        ("rzp_test_x", "s", "bad", "fa_1", 100, None, "account"),
+        ("rzp_test_x", "s", "123", "bad", 100, None, "account"),
+        ("rzp_test_x", "s", "123", "fa_1", 99, None, "100 paise"),
+        ("rzp_test_x", "s", "123", "fa_1", 100, "bad", "payout ID"),
+    ],
+)
 def test_phase3_reimbursement_input_validation(monkeypatch, key, secret, account, beneficiary, amount, payout_id, msg):
     monkeypatch.setenv("RAZORPAYX_TEST_KEY_ID", key)
     monkeypatch.setenv("RAZORPAYX_TEST_KEY_SECRET", secret)
@@ -390,9 +518,12 @@ def test_phase3_reimbursement_http_and_response_errors(monkeypatch):
 
     class Resp:
         status_code = 400
+
         def raise_for_status(self):
             import httpx
+
             raise httpx.HTTPStatusError("bad", request=MagicMock(), response=self)
+
         def json(self):
             return {}
 
@@ -406,9 +537,16 @@ def test_phase3_reimbursement_http_and_response_errors(monkeypatch):
     class GoodResp:
         def raise_for_status(self):
             return None
+
         def json(self):
-            return {"fund_account_id": "fa_123", "amount": 100, "currency": "INR",
-                    "reference_id": "wrong", "id": "pout_1", "status": "processed"}
+            return {
+                "fund_account_id": "fa_123",
+                "amount": 100,
+                "currency": "INR",
+                "reference_id": "wrong",
+                "id": "pout_1",
+                "status": "processed",
+            }
 
     client.get.return_value = GoodResp()
     with patch.object(reimbursement.httpx, "Client") as C:
@@ -423,8 +561,14 @@ def test_phase3_reimbursement_request_and_invalid_result(monkeypatch):
     monkeypatch.setenv("RAZORPAYX_TEST_KEY_SECRET", "secret")
     monkeypatch.setenv("RAZORPAYX_TEST_ACCOUNT_NUMBER", "123456")
     monkeypatch.setenv("RAZORPAYX_TEST_FUND_ACCOUNT_ID", "fa_123")
-    response = {"fund_account_id": "fa_123", "amount": 100, "currency": "INR",
-                "reference_id": str(reference), "id": "pout_1", "status": "processed"}
+    response = {
+        "fund_account_id": "fa_123",
+        "amount": 100,
+        "currency": "INR",
+        "reference_id": str(reference),
+        "id": "pout_1",
+        "status": "processed",
+    }
     client = MagicMock()
     client.post.return_value = MagicMock(raise_for_status=lambda: None, json=lambda: response)
     with patch.object(reimbursement.httpx, "Client") as C:
@@ -436,6 +580,7 @@ def test_phase3_reimbursement_request_and_invalid_result(monkeypatch):
 # ---------------------------------------------------------------------------
 # risk_assessment
 # ---------------------------------------------------------------------------
+
 
 def test_phase3_risk_assessment_all_flags_and_clamp():
     profile = {"business_type": "COMPANY", "gstin_masked": None}
@@ -449,8 +594,11 @@ def test_phase3_risk_assessment_all_flags_and_clamp():
 
 
 def test_phase3_risk_assessment_each_bank_status_and_low():
-    for status, code in [("NAME_MISMATCH", "BANK_NAME_MISMATCH"), ("INVALID_IFSC", "INVALID_BANK_IFSC"),
-                         ("FAILED", "BANK_VALIDATION_FAILED")]:
+    for status, code in [
+        ("NAME_MISMATCH", "BANK_NAME_MISMATCH"),
+        ("INVALID_IFSC", "INVALID_BANK_IFSC"),
+        ("FAILED", "BANK_VALIDATION_FAILED"),
+    ]:
         out = risk.assess_organizer_risk({}, {"verified": True}, {"status": status}, [], [])
         assert out["flags"][0]["code"] == code
     out = risk.assess_organizer_risk({}, None, None, [], [])
@@ -460,6 +608,7 @@ def test_phase3_risk_assessment_each_bank_status_and_low():
 # ---------------------------------------------------------------------------
 # terms_service
 # ---------------------------------------------------------------------------
+
 
 def test_phase3_terms_hash_and_resolution():
     text = "  A\r\nB  "
@@ -475,8 +624,14 @@ def test_phase3_terms_hash_and_resolution():
 
 @pytest.mark.asyncio
 async def test_phase3_terms_record_and_check_fallback():
-    row = {"id": uuid.uuid4(), "user_id": "u", "show_id": "s", "booking_id": None,
-           "terms_hash": "h", "accepted_at": datetime.now(timezone.utc)}
+    row = {
+        "id": uuid.uuid4(),
+        "user_id": "u",
+        "show_id": "s",
+        "booking_id": None,
+        "terms_hash": "h",
+        "accepted_at": datetime.now(timezone.utc),
+    }
     conn = Conn(fetchrow=row)
     out = await terms.record_terms_acceptance(conn, "u", "s", "h", "text")
     assert out["terms_hash"] == "h"
@@ -492,6 +647,7 @@ async def test_phase3_terms_record_and_check_fallback():
 # ---------------------------------------------------------------------------
 # refund_service
 # ---------------------------------------------------------------------------
+
 
 def test_phase3_refund_client_and_environment(monkeypatch):
     with patch.object(refund.razorpay, "Client", return_value="client") as C:
@@ -555,6 +711,7 @@ def test_phase3_refund_webhook_signature():
 # ticket_service
 # ---------------------------------------------------------------------------
 
+
 def test_phase3_ticket_datetime_formats():
     assert ticket.format_show_datetime(None) == ""
     assert ticket.format_show_datetime("not-a-date") == "not-a-date"
@@ -566,9 +723,13 @@ def test_phase3_ticket_datetime_formats():
 
 def test_phase3_ticket_pdf_contains_pdf_signature():
     data = {
-        "event_title": "Demo Show", "venue_name": "Hall", "venue_city": "Ahmedabad",
-        "screen_name": "Screen 1", "start_time": "2026-12-02T08:00:00Z",
-        "user_name": "Vatsal", "booking_id": "1234567890abcdef1234",
+        "event_title": "Demo Show",
+        "venue_name": "Hall",
+        "venue_city": "Ahmedabad",
+        "screen_name": "Screen 1",
+        "start_time": "2026-12-02T08:00:00Z",
+        "user_name": "Vatsal",
+        "booking_id": "1234567890abcdef1234",
         "seats": [{"row_label": "A", "seat_number": 1, "seat_type": "premium", "price": 250}],
         "total_amount": 250,
     }
@@ -580,6 +741,7 @@ def test_phase3_ticket_pdf_contains_pdf_signature():
 # ---------------------------------------------------------------------------
 # verification_security
 # ---------------------------------------------------------------------------
+
 
 def test_phase3_security_masking_and_salt_paths(monkeypatch):
     assert vs.get_fingerprint_pepper("abc") == b"abc"
@@ -605,8 +767,12 @@ def test_phase3_security_masking_and_salt_paths(monkeypatch):
 
 def test_phase3_security_sanitize_sensitive_dict():
     raw = {
-        "pan": "ABCDE1234F", "pan_masked": "ABCDE****F", "gstin": "27AAACT2727Q1ZW",
-        "account_no": "1234567890", "account_hash": "keep", "name": "Alice",
+        "pan": "ABCDE1234F",
+        "pan_masked": "ABCDE****F",
+        "gstin": "27AAACT2727Q1ZW",
+        "account_no": "1234567890",
+        "account_hash": "keep",
+        "name": "Alice",
     }
     out = vs.sanitize_sensitive_dict(raw)
     assert out["pan"] != raw["pan"]
@@ -620,6 +786,7 @@ def test_phase3_security_sanitize_sensitive_dict():
 # cancellation_policy_service
 # ---------------------------------------------------------------------------
 
+
 @pytest.mark.asyncio
 async def test_phase3_cancellation_policy_default_fallbacks():
     conn = Conn(fetchrow=None)
@@ -627,8 +794,17 @@ async def test_phase3_cancellation_policy_default_fallbacks():
     out = await cps.get_show_cancellation_policy(conn, str(uuid.uuid4()))
     assert out == cps.DEFAULT_POLICY
 
-    conn.fetchrow.side_effect = [None, {"name": "Custom", "cutoff_hours": 4, "deduction_percentage": 0,
-                                        "flat_cancellation_fee": 0, "is_refundable": True, "description": "x"}]
+    conn.fetchrow.side_effect = [
+        None,
+        {
+            "name": "Custom",
+            "cutoff_hours": 4,
+            "deduction_percentage": 0,
+            "flat_cancellation_fee": 0,
+            "is_refundable": True,
+            "description": "x",
+        },
+    ]
     out = await cps.get_show_cancellation_policy(conn, str(uuid.uuid4()))
     assert out["name"] == "Custom"
 
@@ -638,19 +814,36 @@ def test_phase3_cancellation_policy_all_eligibility_branches():
     booking = {"status": "cancelled"}
     assert cps.evaluate_cancellation_eligibility(booking, cps.DEFAULT_POLICY)[0] is False
     assert cps.evaluate_cancellation_eligibility({"status": "pending"}, cps.DEFAULT_POLICY)[0] is False
-    assert cps.evaluate_cancellation_eligibility({"status": "confirmed", "start_time": future},
-                                                   {**cps.DEFAULT_POLICY, "is_refundable": False})[0] is False
+    assert (
+        cps.evaluate_cancellation_eligibility(
+            {"status": "confirmed", "start_time": future}, {**cps.DEFAULT_POLICY, "is_refundable": False}
+        )[0]
+        is False
+    )
     assert cps.evaluate_cancellation_eligibility({"status": "confirmed"}, cps.DEFAULT_POLICY)[0] is False
     past = datetime.now(timezone.utc) - timedelta(hours=1)
-    assert cps.evaluate_cancellation_eligibility({"status": "confirmed", "start_time": past}, cps.DEFAULT_POLICY)[0] is False
+    assert (
+        cps.evaluate_cancellation_eligibility({"status": "confirmed", "start_time": past}, cps.DEFAULT_POLICY)[0]
+        is False
+    )
     near = datetime.now(timezone.utc) + timedelta(hours=1)
-    assert cps.evaluate_cancellation_eligibility({"status": "confirmed", "start_time": near}, cps.DEFAULT_POLICY)[0] is False
+    assert (
+        cps.evaluate_cancellation_eligibility({"status": "confirmed", "start_time": near}, cps.DEFAULT_POLICY)[0]
+        is False
+    )
     ok, _, breakdown = cps.evaluate_cancellation_eligibility(
-        {"status": "confirmed", "start_time": future, "total_amount": 500, "payment_id": None}, cps.DEFAULT_POLICY)
+        {"status": "confirmed", "start_time": future, "total_amount": 500, "payment_id": None}, cps.DEFAULT_POLICY
+    )
     assert ok and breakdown["has_payment"] is False
 
-    paid = {"status": "confirmed", "start_time": future, "total_amount": 1000, "paid_amount": 1000,
-            "payment_id": "pay", "payment_status": "successful"}
+    paid = {
+        "status": "confirmed",
+        "start_time": future,
+        "total_amount": 1000,
+        "paid_amount": 1000,
+        "payment_id": "pay",
+        "payment_status": "successful",
+    }
     policy = {**cps.DEFAULT_POLICY, "deduction_percentage": 10, "flat_cancellation_fee": 25, "name": "P"}
     ok, _, b = cps.evaluate_cancellation_eligibility(paid, policy)
     assert ok and b["expected_refund"] == 875.0
@@ -659,6 +852,7 @@ def test_phase3_cancellation_policy_all_eligibility_branches():
 # ---------------------------------------------------------------------------
 # duplicate_detection
 # ---------------------------------------------------------------------------
+
 
 @pytest.mark.asyncio
 async def test_phase3_duplicate_detection_collision_and_registration():
@@ -671,8 +865,9 @@ async def test_phase3_duplicate_detection_collision_and_registration():
 
     conn.fetchrow.side_effect = [None, {"id": "g1"}, None]
     conn.execute = AsyncMock()
-    count = await dd.register_case_fingerprints(conn, cid, CaseType.ORGANIZER,
-                                                "ABCDE1234F", "27AAACT2727Q1ZW", "123456")
+    count = await dd.register_case_fingerprints(
+        conn, cid, CaseType.ORGANIZER, "ABCDE1234F", "27AAACT2727Q1ZW", "123456"
+    )
     assert count == 3
     assert conn.execute.await_count == 3
 
@@ -691,6 +886,7 @@ async def test_phase3_duplicate_detection_existing_updates_and_empty():
 # ---------------------------------------------------------------------------
 # identity_validators
 # ---------------------------------------------------------------------------
+
 
 def test_phase3_identity_edge_paths():
     assert iv._resolve_business_type(BusinessType.COMPANY) is BusinessType.COMPANY
@@ -713,6 +909,7 @@ def test_phase3_identity_edge_paths():
 # ---------------------------------------------------------------------------
 # document_vault
 # ---------------------------------------------------------------------------
+
 
 def test_phase3_document_payload_all_mime_paths():
     assert dv.validate_file_payload(b"%PDF-1.7", "x.pdf") == "application/pdf"
@@ -761,16 +958,36 @@ async def test_phase3_document_access_all_roles():
 @pytest.mark.asyncio
 async def test_phase3_document_upload_and_view_paths(monkeypatch):
     case_id, doc_id, user_id = uuid.uuid4(), uuid.uuid4(), uuid.uuid4()
-    row = {"id": doc_id, "case_id": case_id, "case_type": "ORGANIZER", "doc_type": "PAN", "version": 2,
-           "storage_ref": "cases/x/PAN/v2_a.pdf", "doc_number_masked": "ABCDE****F", "issued_by": "Gov",
-           "valid_to": date(2027, 1, 1), "review_status": "PENDING", "reviewer_comment": None,
-           "uploaded_by": user_id, "uploaded_at": datetime.now(timezone.utc)}
+    row = {
+        "id": doc_id,
+        "case_id": case_id,
+        "case_type": "ORGANIZER",
+        "doc_type": "PAN",
+        "version": 2,
+        "storage_ref": "cases/x/PAN/v2_a.pdf",
+        "doc_number_masked": "ABCDE****F",
+        "issued_by": "Gov",
+        "valid_to": date(2027, 1, 1),
+        "review_status": "PENDING",
+        "reviewer_comment": None,
+        "uploaded_by": user_id,
+        "uploaded_at": datetime.now(timezone.utc),
+    }
     conn = Conn(fetchrow=row, fetchval=1)
     monkeypatch.setattr(dv, "verify_case_access", AsyncMock(return_value=True))
     monkeypatch.setattr(dv, "upload_file_to_storage", AsyncMock())
-    out = await dv.upload_document(conn, case_id, CaseType.ORGANIZER, DocumentType.PAN,
-                                   b"%PDF-1.7", "a.pdf", {"id": str(user_id)}, doc_number="ABCDE1234F",
-                                   issued_by="Gov", valid_to=date(2027, 1, 1))
+    out = await dv.upload_document(
+        conn,
+        case_id,
+        CaseType.ORGANIZER,
+        DocumentType.PAN,
+        b"%PDF-1.7",
+        "a.pdf",
+        {"id": str(user_id)},
+        doc_number="ABCDE1234F",
+        issued_by="Gov",
+        valid_to=date(2027, 1, 1),
+    )
     assert out["id"] == str(doc_id) and out["case_id"] == str(case_id)
     assert out["valid_to"] == "2027-01-01"
 
@@ -787,8 +1004,16 @@ async def test_phase3_document_upload_and_view_paths(monkeypatch):
 
 @pytest.mark.asyncio
 async def test_phase3_document_view_forbidden(monkeypatch):
-    doc = {"id": uuid.uuid4(), "case_id": uuid.uuid4(), "doc_type": "PAN", "version": 1,
-           "storage_ref": "x", "doc_number_masked": "x", "review_status": "PENDING", "uploaded_by": uuid.uuid4()}
+    doc = {
+        "id": uuid.uuid4(),
+        "case_id": uuid.uuid4(),
+        "doc_type": "PAN",
+        "version": 1,
+        "storage_ref": "x",
+        "doc_number_masked": "x",
+        "review_status": "PENDING",
+        "uploaded_by": uuid.uuid4(),
+    }
     conn = Conn(fetchrow=doc)
     monkeypatch.setattr(dv, "verify_case_access", AsyncMock(return_value=False))
     with pytest.raises(HTTPException, match="not authorized"):
@@ -798,6 +1023,7 @@ async def test_phase3_document_view_forbidden(monkeypatch):
 # ---------------------------------------------------------------------------
 # qr_service
 # ---------------------------------------------------------------------------
+
 
 def test_phase3_qr_service_outputs_base64_png():
     a = qr.generate_qr_bytes("hello")
@@ -809,6 +1035,7 @@ def test_phase3_qr_service_outputs_base64_png():
 # ---------------------------------------------------------------------------
 # admin_users
 # ---------------------------------------------------------------------------
+
 
 def test_phase3_admin_user_helpers():
     assert au._like_pattern("a%b_c\\d") == "%a\\%b\\_c\\\\d%"
@@ -825,19 +1052,46 @@ def test_phase3_admin_refuse_self():
 @pytest.mark.asyncio
 async def test_phase3_admin_list_and_get_user():
     uid = uuid.uuid4()
-    conn = Conn(fetch=[
-        {"id": uid, "name": "A", "email": "a@x", "phone": None, "status": "active",
-         "created_at": datetime.now(timezone.utc), "roles": ["admin"]}
-    ], fetchval=1)
+    conn = Conn(
+        fetch=[
+            {
+                "id": uid,
+                "name": "A",
+                "email": "a@x",
+                "phone": None,
+                "status": "active",
+                "created_at": datetime.now(timezone.utc),
+                "roles": ["admin"],
+            }
+        ],
+        fetchval=1,
+    )
     out = await au.list_users(conn, " A% ", "admin", "active", 2, 10)
     assert out["total"] == 1 and out["users"][0]["id"] == str(uid)
 
-    conn.fetchrow.return_value = {"id": uid, "firebase_uid": "fb", "name": "A", "email": "a@x",
-                                   "phone": None, "status": "active", "created_at": datetime.now(timezone.utc)}
-    conn.fetch.side_effect = [ [{"code": "admin"}],
-                               [{"id": uuid.uuid4(), "action": "role_added", "details": '{"role":"admin"}',
-                                 "reason": "x", "created_at": datetime.now(timezone.utc),
-                                 "admin_name": "Root", "admin_email": "r@x"}] ]
+    conn.fetchrow.return_value = {
+        "id": uid,
+        "firebase_uid": "fb",
+        "name": "A",
+        "email": "a@x",
+        "phone": None,
+        "status": "active",
+        "created_at": datetime.now(timezone.utc),
+    }
+    conn.fetch.side_effect = [
+        [{"code": "admin"}],
+        [
+            {
+                "id": uuid.uuid4(),
+                "action": "role_added",
+                "details": '{"role":"admin"}',
+                "reason": "x",
+                "created_at": datetime.now(timezone.utc),
+                "admin_name": "Root",
+                "admin_email": "r@x",
+            }
+        ],
+    ]
     out = await au.get_user(conn, str(uid))
     assert out["roles"] == ["admin"] and out["history"][0]["details"]["role"] == "admin"
 
@@ -859,8 +1113,15 @@ async def test_phase3_admin_fetch_user_missing_and_role_changes():
 async def test_phase3_admin_change_role_add_remove_and_last_admin():
     uid = str(uuid.uuid4())
     admin = {"id": str(uuid.uuid4())}
-    user_row = {"id": uid, "firebase_uid": "fb", "name": "U", "email": "u@x", "phone": None,
-                "status": "active", "created_at": datetime.now(timezone.utc)}
+    user_row = {
+        "id": uid,
+        "firebase_uid": "fb",
+        "name": "U",
+        "email": "u@x",
+        "phone": None,
+        "status": "active",
+        "created_at": datetime.now(timezone.utc),
+    }
     conn = Conn(fetchrow=user_row, fetch=[{"code": "customer"}])
     conn.fetch.side_effect = [[{"code": "customer"}], [], [{"code": "customer", "code2": "x"}]]
     # add path: has_role false
@@ -884,8 +1145,15 @@ async def test_phase3_admin_change_role_add_remove_and_last_admin():
 async def test_phase3_admin_change_status_and_revoke_sessions(monkeypatch):
     uid = str(uuid.uuid4())
     admin = {"id": str(uuid.uuid4())}
-    user_row = {"id": uid, "firebase_uid": "fb", "name": "U", "email": "u@x", "phone": None,
-                "status": "active", "created_at": datetime.now(timezone.utc)}
+    user_row = {
+        "id": uid,
+        "firebase_uid": "fb",
+        "name": "U",
+        "email": "u@x",
+        "phone": None,
+        "status": "active",
+        "created_at": datetime.now(timezone.utc),
+    }
     conn = Conn(fetchrow=user_row, fetch=[{"code": "customer"}])
     with pytest.raises(HTTPException, match="Status must be"):
         await au.change_status(conn, admin, uid, "weird", "r")
@@ -909,23 +1177,26 @@ async def test_phase3_admin_change_status_and_revoke_sessions(monkeypatch):
 # Phase 3 aggregate sanity helper
 # ---------------------------------------------------------------------------
 
+
 def test_phase3_service_module_imports_and_constants():
     assert notifier.MAX_ATTEMPTS == 5
     assert rec.MAX_PICKS == 8
     assert ss._is_valid_uuid(str(uuid.uuid4()))
     assert reimbursement.PAYOUT_URL.startswith("https://")
-    assert risk.assess_organizer_risk({}, None, None, [], [])['risk_level'] == 'LOW'
+    assert risk.assess_organizer_risk({}, None, None, [], [])["risk_level"] == "LOW"
     assert terms.DEFAULT_SYSTEM_TERMS
     assert ticket.IST_TIMEZONE.utcoffset(datetime.now()) == timedelta(hours=5, minutes=30)
     assert vs.DEFAULT_PEPPER
     assert dv.REVIEWER_ROLES
     assert isinstance(qr.generate_qr_base64("x"), str)
 
+
 # ---------------------------------------------------------------------------
 # Overrides for imported recommendation tests whose assumptions depend on
 # module-level AI-reason cache state.  These names intentionally match the
 # existing tests so pytest collects these local definitions instead.
 # ---------------------------------------------------------------------------
+
 
 @pytest.mark.asyncio
 async def test_slow_model_returns_picks_without_reasons(monkeypatch):
@@ -937,10 +1208,10 @@ async def test_slow_model_returns_picks_without_reasons(monkeypatch):
 
     monkeypatch.setattr(rec, "_ask_model", slow_model)
     monkeypatch.setenv("RECOMMENDATIONS_TIMEOUT_SECONDS", "0.5")
-    conn = FakeConn(taste=[taste_row(E_BOOKED, "Dark Alley", "Thriller", "booked")])
+    conn = FakeConn(taste=[taste_row(E_BOOKED, "Dark Alley", "Thriller", "booked")])  # noqa: F405
 
     started = asyncio.get_event_loop().time()
-    result = await rec.build(conn, USER)
+    result = await rec.build(conn, USER)  # noqa: F405
     assert asyncio.get_event_loop().time() - started < 2
     assert result["fallback"] == "ai_timeout"
     assert result["ai_reasons"] is False
@@ -957,8 +1228,8 @@ async def test_model_errors_do_not_break_recommendations(monkeypatch):
         raise RuntimeError("OPENAI_API_KEY is not configured")
 
     monkeypatch.setattr(rec, "_ask_model", broken)
-    conn = FakeConn(taste=[taste_row(E_BOOKED, "Dark Alley", "Thriller", "booked")])
-    result = await rec.build(conn, USER)
+    conn = FakeConn(taste=[taste_row(E_BOOKED, "Dark Alley", "Thriller", "booked")])  # noqa: F405
+    result = await rec.build(conn, USER)  # noqa: F405
     assert result["fallback"] == "ai_unavailable"
     assert result["recommended"]
 
@@ -973,7 +1244,7 @@ async def test_model_gets_only_the_listed_facts(monkeypatch):
 
     async def create(**kwargs):
         sent.update(kwargs)
-        text = json.dumps({"reasons": {E_THRILLER: "A crime thriller with Asha Rao."}})
+        text = json.dumps({"reasons": {E_THRILLER: "A crime thriller with Asha Rao."}})  # noqa: F405
         return SimpleNamespace(choices=[SimpleNamespace(message=SimpleNamespace(content=text))])
 
     client = SimpleNamespace(chat=SimpleNamespace(completions=SimpleNamespace(create=create)))
@@ -981,8 +1252,8 @@ async def test_model_gets_only_the_listed_facts(monkeypatch):
     monkeypatch.setenv("CHAT_PROVIDER", "openai")
     monkeypatch.setenv("CHAT_MODEL", "test-model")
 
-    conn = FakeConn(taste=[taste_row(E_BOOKED, "Dark Alley", "Thriller", "booked")])
-    result = await rec.build(conn, USER)
+    conn = FakeConn(taste=[taste_row(E_BOOKED, "Dark Alley", "Thriller", "booked")])  # noqa: F405
+    result = await rec.build(conn, USER)  # noqa: F405
 
     assert result["recommended"][0]["reason"] == "A crime thriller with Asha Rao."
     assert sent["model"] == "test-model"
@@ -996,13 +1267,16 @@ async def test_model_gets_only_the_listed_facts(monkeypatch):
 # Phase 3 final branch gaps
 # ---------------------------------------------------------------------------
 
+
 @pytest.mark.asyncio
 async def test_phase3_notifier_remaining_branches(monkeypatch):
     # _rupees fallback and WhatsApp configuration branch.
     assert notifier._rupees("not-a-number") == "the amount"
-    with patch.object(notifier, "TWILIO_ACCOUNT_SID", ""), \
-         patch.object(notifier, "TWILIO_AUTH_TOKEN", ""), \
-         patch.object(notifier, "TWILIO_WHATSAPP_FROM", ""):
+    with (
+        patch.object(notifier, "TWILIO_ACCOUNT_SID", ""),
+        patch.object(notifier, "TWILIO_AUTH_TOKEN", ""),
+        patch.object(notifier, "TWILIO_WHATSAPP_FROM", ""),
+    ):
         assert notifier.whatsapp_configured() is False
 
     # Exercise the email helper itself without touching SMTP.
@@ -1014,24 +1288,34 @@ async def test_phase3_notifier_remaining_branches(monkeypatch):
 
 @pytest.mark.asyncio
 async def test_phase3_notifier_record_failure_failure_path():
-    row = {"id": "d-fail", "notification_id": "n1", "event_name": "transfer.cancelled",
-           "channel": "email", "attempts": 1}
-    info = {"name": "Asha", "email": "a@example.com", "phone": None,
-            "payload": {"event_title": "Show"}}
+    row = {
+        "id": "d-fail",
+        "notification_id": "n1",
+        "event_name": "transfer.cancelled",
+        "channel": "email",
+        "attempts": 1,
+    }
+    info = {"name": "Asha", "email": "a@example.com", "phone": None, "payload": {"event_title": "Show"}}
     conn = Conn(fetch=[row], fetchrow=info)
-    with patch.object(notifier, "GMAIL_USER", "u"), \
-         patch.object(notifier, "GMAIL_APP_PASSWORD", "p"), \
-         patch.object(notifier, "_send_email", AsyncMock(side_effect=RuntimeError("send failed"))):
+    with (
+        patch.object(notifier, "GMAIL_USER", "u"),
+        patch.object(notifier, "GMAIL_APP_PASSWORD", "p"),
+        patch.object(notifier, "_send_email", AsyncMock(side_effect=RuntimeError("send failed"))),
+    ):
         conn.execute.side_effect = RuntimeError("cannot record")
         assert await notifier.deliver_pending(conn) == 0
 
 
 @pytest.mark.asyncio
 async def test_phase3_notifier_email_unconfigured_branch():
-    row = {"id": "d-unconfigured", "notification_id": "n1", "event_name": "transfer.cancelled",
-           "channel": "email", "attempts": 1}
-    info = {"name": "Asha", "email": "a@example.com", "phone": None,
-            "payload": {"event_title": "Show"}}
+    row = {
+        "id": "d-unconfigured",
+        "notification_id": "n1",
+        "event_name": "transfer.cancelled",
+        "channel": "email",
+        "attempts": 1,
+    }
+    info = {"name": "Asha", "email": "a@example.com", "phone": None, "payload": {"event_title": "Show"}}
     conn = Conn(fetch=[row], fetchrow=info)
     with patch.object(notifier, "GMAIL_USER", ""), patch.object(notifier, "GMAIL_APP_PASSWORD", ""):
         assert await notifier.deliver_pending(conn) == 0
@@ -1062,8 +1346,13 @@ async def test_phase3_document_upload_forbidden_branch(monkeypatch):
     monkeypatch.setattr(dv, "verify_case_access", AsyncMock(return_value=False))
     with pytest.raises(HTTPException, match="not authorized to upload"):
         await dv.upload_document(
-            conn, case_id, CaseType.ORGANIZER, DocumentType.PAN,
-            b"%PDF-1.7", "doc.pdf", {"id": str(uuid.uuid4())},
+            conn,
+            case_id,
+            CaseType.ORGANIZER,
+            DocumentType.PAN,
+            b"%PDF-1.7",
+            "doc.pdf",
+            {"id": str(uuid.uuid4())},
         )
 
 
@@ -1116,11 +1405,19 @@ async def test_phase3_recommendations_reasoning_effort_and_cache_eviction(monkey
     monkeypatch.setattr(chatbot, "_model", lambda: "test-model")
     monkeypatch.setattr(chatbot, "_reasoning_effort", lambda provider: "high")
 
-    picks = [{"event_id": "E1", "title": "Event", "event_type": "movie",
-              "genre": "Crime", "language": "English", "artists": ["Asha"],
-              "match": [], "avg_rating": 8.0}]
-    taste = {"preferred_genres": ["Crime"], "preferred_artists": ["Asha"],
-             "anchors": {}, "genres": {}, "artists": {}}
+    picks = [
+        {
+            "event_id": "E1",
+            "title": "Event",
+            "event_type": "movie",
+            "genre": "Crime",
+            "language": "English",
+            "artists": ["Asha"],
+            "match": [],
+            "avg_rating": 8.0,
+        }
+    ]
+    taste = {"preferred_genres": ["Crime"], "preferred_artists": ["Asha"], "anchors": {}, "genres": {}, "artists": {}}
     rec._reasons_cache.clear()
     reasons = await rec._ask_model(picks, taste)
     assert reasons == {"E1": "Good event"}
@@ -1139,13 +1436,15 @@ async def test_phase3_recommendations_reasoning_effort_and_cache_eviction(monkey
 async def test_phase3_session_naive_last_activity_branch():
     sid = str(uuid.uuid4())
     uid = str(uuid.uuid4())
-    conn = Conn(fetchrow={
-        "id": sid,
-        "user_id": uid,
-        "revoked_at": None,
-        "last_activity_at": datetime.now(timezone.utc).replace(tzinfo=None),
-        "timeout_seconds": 3600,
-    })
+    conn = Conn(
+        fetchrow={
+            "id": sid,
+            "user_id": uid,
+            "revoked_at": None,
+            "last_activity_at": datetime.now(timezone.utc).replace(tzinfo=None),
+            "timeout_seconds": 3600,
+        }
+    )
     ok, message, session = await ss.validate_session(conn, sid, uid)
     assert ok is True
     assert message == ""
@@ -1172,13 +1471,12 @@ def test_phase3_ticket_pdf_qr_branch():
 
 def test_phase3_reimbursement_main_error_path(monkeypatch):
     import sys
+
     monkeypatch.setenv("RAZORPAYX_TEST_KEY_ID", "")
     monkeypatch.setenv("RAZORPAYX_TEST_KEY_SECRET", "")
     monkeypatch.setenv("RAZORPAYX_TEST_ACCOUNT_NUMBER", "")
     monkeypatch.setenv("RAZORPAYX_TEST_FUND_ACCOUNT_ID", "")
-    monkeypatch.setattr(sys, "argv", [
-        "run_test_payout", "--reference", str(uuid.uuid4()), "--amount-paise", "100"
-    ])
+    monkeypatch.setattr(sys, "argv", ["run_test_payout", "--reference", str(uuid.uuid4()), "--amount-paise", "100"])
     with pytest.raises(SystemExit):
         reimbursement.main()
 
@@ -1191,6 +1489,7 @@ def test_phase3_verification_security_remaining_masks_and_import_branch(monkeypa
     # Reload once with dotenv unavailable to cover the defensive ImportError branch.
     import builtins
     import importlib
+
     original_import = builtins.__import__
 
     def blocked_import(name, *args, **kwargs):
@@ -1205,9 +1504,8 @@ def test_phase3_verification_security_remaining_masks_and_import_branch(monkeypa
     importlib.reload(vs)
 
 
-
 def test_phase3_recommendations_parse_reasons_invalid_json():
-    assert rec._parse_reasons("{\"reasons\":}", {"x"}) == {}
+    assert rec._parse_reasons('{"reasons":}', {"x"}) == {}
 
 
 def test_phase3_transfer_reimbursement_invalid_response_and_main_guard(monkeypatch):
@@ -1221,6 +1519,7 @@ def test_phase3_transfer_reimbursement_invalid_response_and_main_guard(monkeypat
     class Response:
         def raise_for_status(self):
             return None
+
         def json(self):
             return {
                 "fund_account_id": "fa_test",
@@ -1234,26 +1533,29 @@ def test_phase3_transfer_reimbursement_invalid_response_and_main_guard(monkeypat
     class Client:
         def __init__(self, *args, **kwargs):
             pass
+
         def __enter__(self):
             return self
+
         def __exit__(self, *args):
             return False
+
         def post(self, *args, **kwargs):
             return Response()
+
         def get(self, *args, **kwargs):
             return Response()
 
     monkeypatch.setattr(reimbursement.httpx, "Client", Client)
     with pytest.raises(reimbursement.PayoutTestError, match="invalid payout ID or status"):
-        reimbursement.run_test_payout(
-            UUID("00000000-0000-0000-0000-000000000001"), 100
-        )
+        reimbursement.run_test_payout(UUID("00000000-0000-0000-0000-000000000001"), 100)
 
     # Execute the module as __main__ with invalid credentials so main()
     # reaches its PayoutTestError handler without making a network request.
     import runpy
     import sys
     from pathlib import Path
+
     monkeypatch.delenv("RAZORPAYX_TEST_KEY_ID", raising=False)
     monkeypatch.delenv("RAZORPAYX_TEST_KEY_SECRET", raising=False)
     monkeypatch.delenv("RAZORPAYX_TEST_ACCOUNT_NUMBER", raising=False)

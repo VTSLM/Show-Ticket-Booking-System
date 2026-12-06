@@ -1,6 +1,7 @@
 """Bulk coverage tests for remaining ticket-transfer service branches."""
+
 from datetime import datetime, timezone, timedelta
-from unittest.mock import AsyncMock, MagicMock, patch
+from unittest.mock import AsyncMock, MagicMock
 
 import pytest
 
@@ -39,9 +40,18 @@ def test_transfer_block_reason_all_paths():
     base = {"status": "confirmed", "ticket_status": "available", "ticket_used": False, "start_time": future}
     assert svc._transfer_block_reason({**base, "status": "pending"}) == "Only confirmed bookings can be transferred"
     assert svc._transfer_block_reason({**base, "ticket_status": "cancelled"}) == "This ticket has been cancelled"
-    assert svc._transfer_block_reason({**base, "ticket_used": True}) == "This booking has already been scanned at the venue"
-    assert svc._transfer_block_reason({**base, "ticket_status": "used"}) == "This booking has already been scanned at the venue"
-    assert svc._transfer_block_reason({**base, "start_time": datetime.now(timezone.utc) - timedelta(minutes=1)}) == "This show has already started"
+    assert (
+        svc._transfer_block_reason({**base, "ticket_used": True})
+        == "This booking has already been scanned at the venue"
+    )
+    assert (
+        svc._transfer_block_reason({**base, "ticket_status": "used"})
+        == "This booking has already been scanned at the venue"
+    )
+    assert (
+        svc._transfer_block_reason({**base, "start_time": datetime.now(timezone.utc) - timedelta(minutes=1)})
+        == "This show has already started"
+    )
     assert svc._transfer_block_reason(base) is None
 
 
@@ -63,18 +73,45 @@ async def test_booking_transfer_view_rejects_invalid_or_foreign_booking():
 @pytest.mark.asyncio
 async def test_booking_transfer_view_covers_seat_transfer_and_all_sent_reason(monkeypatch):
     conn = MagicMock()
-    conn.fetchrow = AsyncMock(return_value={
-        "user_id": USER,
-        "status": "confirmed",
-        "ticket_status": "available",
-        "ticket_used": False,
-        "start_time": datetime.now(timezone.utc) + timedelta(hours=2),
-        "event_title": "Hamlet",
-    })
-    conn.fetch = AsyncMock(side_effect=[
-        [{"booking_seat_id": SEAT1, "row_label": "A", "seat_number": 1, "seat_type": "standard", "unit_price": 100, "transfer_id": TRANSFER, "transfer_status": "accepted"}],
-        [{"id": TRANSFER, "status": "accepted", "recipient_name": None, "recipient_contact": "r@example.com", "requested_share_paise": None, "demo_amount": None, "demo_refund_status": None, "is_used": False, "created_at": None, "responded_at": None}],
-    ])
+    conn.fetchrow = AsyncMock(
+        return_value={
+            "user_id": USER,
+            "status": "confirmed",
+            "ticket_status": "available",
+            "ticket_used": False,
+            "start_time": datetime.now(timezone.utc) + timedelta(hours=2),
+            "event_title": "Hamlet",
+        }
+    )
+    conn.fetch = AsyncMock(
+        side_effect=[
+            [
+                {
+                    "booking_seat_id": SEAT1,
+                    "row_label": "A",
+                    "seat_number": 1,
+                    "seat_type": "standard",
+                    "unit_price": 100,
+                    "transfer_id": TRANSFER,
+                    "transfer_status": "accepted",
+                }
+            ],
+            [
+                {
+                    "id": TRANSFER,
+                    "status": "accepted",
+                    "recipient_name": None,
+                    "recipient_contact": "r@example.com",
+                    "requested_share_paise": None,
+                    "demo_amount": None,
+                    "demo_refund_status": None,
+                    "is_used": False,
+                    "created_at": None,
+                    "responded_at": None,
+                }
+            ],
+        ]
+    )
     monkeypatch.setattr(svc, "_expire_for_booking", AsyncMock())
     monkeypatch.setattr(svc, "_seats_by_transfer", AsyncMock(return_value={TRANSFER: ["A1"]}))
     monkeypatch.setattr(svc, "available_zone_quantities", AsyncMock(return_value=[]))
@@ -120,27 +157,33 @@ async def test_list_sent_formats_rows_and_calls_expiry_and_seat_lookup(monkeypat
 @pytest.mark.asyncio
 async def test_list_available_formats_rows(monkeypatch):
     conn = MagicMock()
-    conn.fetch = AsyncMock(return_value=[{
-        "booking_id": BOOKING,
-        "event_title": "Hamlet",
-        "poster_url": "poster",
-        "start_time": datetime(2026, 2, 1, tzinfo=timezone.utc),
-        "venue_name": "Hall",
-        "city": "Gandhinagar",
-        "seats": ["A1", "A2"],
-        "pending_count": 2,
-    }])
+    conn.fetch = AsyncMock(
+        return_value=[
+            {
+                "booking_id": BOOKING,
+                "event_title": "Hamlet",
+                "poster_url": "poster",
+                "start_time": datetime(2026, 2, 1, tzinfo=timezone.utc),
+                "venue_name": "Hall",
+                "city": "Gandhinagar",
+                "seats": ["A1", "A2"],
+                "pending_count": 2,
+            }
+        ]
+    )
     result = await svc.list_available(conn, USER)
-    assert result == [{
-        "booking_id": BOOKING,
-        "event_title": "Hamlet",
-        "poster_url": "poster",
-        "start_time": "2026-02-01T00:00:00+00:00",
-        "venue_name": "Hall",
-        "city": "Gandhinagar",
-        "seats": ["A1", "A2"],
-        "pending_count": 2,
-    }]
+    assert result == [
+        {
+            "booking_id": BOOKING,
+            "event_title": "Hamlet",
+            "poster_url": "poster",
+            "start_time": "2026-02-01T00:00:00+00:00",
+            "venue_name": "Hall",
+            "city": "Gandhinagar",
+            "seats": ["A1", "A2"],
+            "pending_count": 2,
+        }
+    ]
 
 
 # ---------------------------------------------------------------------------
@@ -151,7 +194,11 @@ async def test_list_available_formats_rows(monkeypatch):
 @pytest.mark.asyncio
 @pytest.mark.parametrize(
     "parent_id,seat_ids,match",
-    [("bad", [SEAT1], "Transfer not found"), (PARENT, [], "Choose at least one"), (PARENT, ["bad-seat"], "Invalid seat")],
+    [
+        ("bad", [SEAT1], "Transfer not found"),
+        (PARENT, [], "Choose at least one"),
+        (PARENT, ["bad-seat"], "Invalid seat"),
+    ],
 )
 async def test_forward_transfer_rejects_basic_invalid_requests(parent_id, seat_ids, match):
     with pytest.raises(svc.TransferError, match=match):
@@ -163,10 +210,14 @@ async def test_forward_transfer_rejects_blocked_booking(monkeypatch):
     conn = conn_with_txn()
     parent = {"to_user_id": USER, "status": "accepted", "is_used": False, "booking_id": BOOKING}
     monkeypatch.setattr(svc, "_load_for_update", AsyncMock(return_value=parent))
-    conn.fetchrow = AsyncMock(return_value={
-        "status": "confirmed", "ticket_status": "used", "ticket_used": False,
-        "start_time": datetime.now(timezone.utc) + timedelta(hours=2),
-    })
+    conn.fetchrow = AsyncMock(
+        return_value={
+            "status": "confirmed",
+            "ticket_status": "used",
+            "ticket_used": False,
+            "start_time": datetime.now(timezone.utc) + timedelta(hours=2),
+        }
+    )
     with pytest.raises(svc.TransferError, match="already been scanned"):
         await svc.forward_transfer(conn, {"id": USER}, PARENT, [SEAT1], "r@example.com")
 
@@ -174,14 +225,29 @@ async def test_forward_transfer_rejects_blocked_booking(monkeypatch):
 @pytest.mark.asyncio
 async def test_forward_transfer_reraises_non_404_or_non_email_recipient_error(monkeypatch):
     conn = conn_with_txn()
-    monkeypatch.setattr(svc, "_load_for_update", AsyncMock(return_value={
-        "to_user_id": USER, "status": "accepted", "is_used": False, "booking_id": BOOKING,
-    }))
-    conn.fetchrow = AsyncMock(return_value={
-        "status": "confirmed", "ticket_status": "available", "ticket_used": False,
-        "start_time": datetime.now(timezone.utc) + timedelta(hours=2), "event_title": "Hamlet",
-        "venue_name": "Hall", "city": "Gandhinagar",
-    })
+    monkeypatch.setattr(
+        svc,
+        "_load_for_update",
+        AsyncMock(
+            return_value={
+                "to_user_id": USER,
+                "status": "accepted",
+                "is_used": False,
+                "booking_id": BOOKING,
+            }
+        ),
+    )
+    conn.fetchrow = AsyncMock(
+        return_value={
+            "status": "confirmed",
+            "ticket_status": "available",
+            "ticket_used": False,
+            "start_time": datetime.now(timezone.utc) + timedelta(hours=2),
+            "event_title": "Hamlet",
+            "venue_name": "Hall",
+            "city": "Gandhinagar",
+        }
+    )
     monkeypatch.setattr(svc, "_expire_for_booking", AsyncMock())
     monkeypatch.setattr(svc, "find_recipient", AsyncMock(side_effect=svc.TransferError(409, "duplicate phone")))
     with pytest.raises(svc.TransferError, match="duplicate phone"):
@@ -191,14 +257,29 @@ async def test_forward_transfer_reraises_non_404_or_non_email_recipient_error(mo
 @pytest.mark.asyncio
 async def test_forward_transfer_invites_unknown_email(monkeypatch):
     conn = conn_with_txn()
-    monkeypatch.setattr(svc, "_load_for_update", AsyncMock(return_value={
-        "to_user_id": USER, "status": "accepted", "is_used": False, "booking_id": BOOKING,
-    }))
-    conn.fetchrow = AsyncMock(return_value={
-        "status": "confirmed", "ticket_status": "available", "ticket_used": False,
-        "start_time": datetime.now(timezone.utc) + timedelta(hours=2), "event_title": "Hamlet",
-        "venue_name": "Hall", "city": "Gandhinagar",
-    })
+    monkeypatch.setattr(
+        svc,
+        "_load_for_update",
+        AsyncMock(
+            return_value={
+                "to_user_id": USER,
+                "status": "accepted",
+                "is_used": False,
+                "booking_id": BOOKING,
+            }
+        ),
+    )
+    conn.fetchrow = AsyncMock(
+        return_value={
+            "status": "confirmed",
+            "ticket_status": "available",
+            "ticket_used": False,
+            "start_time": datetime.now(timezone.utc) + timedelta(hours=2),
+            "event_title": "Hamlet",
+            "venue_name": "Hall",
+            "city": "Gandhinagar",
+        }
+    )
     monkeypatch.setattr(svc, "find_recipient", AsyncMock(side_effect=svc.TransferError(404, "not found")))
     monkeypatch.setattr(svc, "_expire_for_booking", AsyncMock())
     conn.fetch = AsyncMock(return_value=[{"booking_seat_id": SEAT1, "row_label": "A", "seat_number": 1}])
@@ -214,19 +295,38 @@ async def test_forward_transfer_invites_unknown_email(monkeypatch):
 @pytest.mark.asyncio
 async def test_forward_transfer_rejects_self_and_already_forwarded_seat(monkeypatch):
     conn = conn_with_txn()
-    monkeypatch.setattr(svc, "_load_for_update", AsyncMock(return_value={
-        "to_user_id": USER, "status": "accepted", "is_used": False, "booking_id": BOOKING,
-    }))
-    conn.fetchrow = AsyncMock(return_value={
-        "status": "confirmed", "ticket_status": "available", "ticket_used": False,
-        "start_time": datetime.now(timezone.utc) + timedelta(hours=2), "event_title": "Hamlet",
-        "venue_name": "Hall", "city": "Gandhinagar",
-    })
-    monkeypatch.setattr(svc, "find_recipient", AsyncMock(return_value={"id": USER, "name": "Asha", "email": "asha@example.com"}))
+    monkeypatch.setattr(
+        svc,
+        "_load_for_update",
+        AsyncMock(
+            return_value={
+                "to_user_id": USER,
+                "status": "accepted",
+                "is_used": False,
+                "booking_id": BOOKING,
+            }
+        ),
+    )
+    conn.fetchrow = AsyncMock(
+        return_value={
+            "status": "confirmed",
+            "ticket_status": "available",
+            "ticket_used": False,
+            "start_time": datetime.now(timezone.utc) + timedelta(hours=2),
+            "event_title": "Hamlet",
+            "venue_name": "Hall",
+            "city": "Gandhinagar",
+        }
+    )
+    monkeypatch.setattr(
+        svc, "find_recipient", AsyncMock(return_value={"id": USER, "name": "Asha", "email": "asha@example.com"})
+    )
     with pytest.raises(svc.TransferError, match="yourself"):
         await svc.forward_transfer(conn, {"id": USER}, PARENT, [SEAT1], "asha@example.com")
 
-    monkeypatch.setattr(svc, "find_recipient", AsyncMock(return_value={"id": RECIPIENT, "name": "Ravi", "email": "ravi@example.com"}))
+    monkeypatch.setattr(
+        svc, "find_recipient", AsyncMock(return_value={"id": RECIPIENT, "name": "Ravi", "email": "ravi@example.com"})
+    )
     monkeypatch.setattr(svc, "_expire_for_booking", AsyncMock())
     conn.fetch = AsyncMock(return_value=[])
     with pytest.raises(svc.TransferError, match="aren't yours"):
@@ -260,9 +360,21 @@ async def test_scan_transfer_qr_rejects_missing_or_non_owner():
 @pytest.mark.parametrize(
     "row,match,status",
     [
-        ({"is_owner": True, "booking_status": "cancelled", "ticket_status": "available", "is_used": False}, "cancelled", 400),
-        ({"is_owner": True, "booking_status": "confirmed", "ticket_status": "cancelled", "is_used": False}, "cancelled", 400),
-        ({"is_owner": True, "booking_status": "confirmed", "ticket_status": "available", "is_used": True}, "already been scanned", 409),
+        (
+            {"is_owner": True, "booking_status": "cancelled", "ticket_status": "available", "is_used": False},
+            "cancelled",
+            400,
+        ),
+        (
+            {"is_owner": True, "booking_status": "confirmed", "ticket_status": "cancelled", "is_used": False},
+            "cancelled",
+            400,
+        ),
+        (
+            {"is_owner": True, "booking_status": "confirmed", "ticket_status": "available", "is_used": True},
+            "already been scanned",
+            409,
+        ),
     ],
 )
 async def test_scan_transfer_qr_rejects_cancelled_or_used(row, match, status):
@@ -276,7 +388,14 @@ async def test_scan_transfer_qr_rejects_cancelled_or_used(row, match, status):
 
 @pytest.mark.asyncio
 async def test_scan_transfer_qr_rejects_forwarded_or_concurrently_consumed_ticket(monkeypatch):
-    base = {"id": TRANSFER, "booking_id": BOOKING, "is_owner": True, "booking_status": "confirmed", "ticket_status": "available", "is_used": False}
+    base = {
+        "id": TRANSFER,
+        "booking_id": BOOKING,
+        "is_owner": True,
+        "booking_status": "confirmed",
+        "ticket_status": "available",
+        "is_used": False,
+    }
     conn = MagicMock()
     conn.fetchrow = AsyncMock(return_value=base)
     monkeypatch.setattr(svc, "_seats_by_transfer", AsyncMock(return_value={}))
@@ -292,10 +411,18 @@ async def test_scan_transfer_qr_rejects_forwarded_or_concurrently_consumed_ticke
 @pytest.mark.asyncio
 async def test_scan_transfer_qr_success(monkeypatch):
     row = {
-        "id": TRANSFER, "booking_id": BOOKING, "is_owner": False, "booking_status": "confirmed",
-        "ticket_status": "available", "is_used": False, "event_title": "Hamlet",
-        "start_time": datetime(2026, 1, 1, tzinfo=timezone.utc), "venue_name": "Hall",
-        "screen_name": "Screen 1", "user_name": "Ravi", "user_email": "ravi@example.com",
+        "id": TRANSFER,
+        "booking_id": BOOKING,
+        "is_owner": False,
+        "booking_status": "confirmed",
+        "ticket_status": "available",
+        "is_used": False,
+        "event_title": "Hamlet",
+        "start_time": datetime(2026, 1, 1, tzinfo=timezone.utc),
+        "venue_name": "Hall",
+        "screen_name": "Screen 1",
+        "user_name": "Ravi",
+        "user_email": "ravi@example.com",
     }
     conn = MagicMock()
     conn.fetchrow = AsyncMock(return_value=row)
@@ -310,10 +437,12 @@ async def test_scan_transfer_qr_success(monkeypatch):
 @pytest.mark.asyncio
 async def test_seats_left_and_close_and_has_accepted(monkeypatch):
     conn = MagicMock()
-    conn.fetch = AsyncMock(return_value=[
-        {"row_label": "A", "seat_number": 1, "transferred": False},
-        {"row_label": "B", "seat_number": 2, "transferred": True},
-    ])
+    conn.fetch = AsyncMock(
+        return_value=[
+            {"row_label": "A", "seat_number": 1, "transferred": False},
+            {"row_label": "B", "seat_number": 2, "transferred": True},
+        ]
+    )
     assert await svc.seats_left_on_booking(conn, BOOKING) == (2, ["A1"])
 
     monkeypatch.setattr(svc, "_expire_for_booking", AsyncMock())
@@ -335,11 +464,25 @@ async def test_received_ticket_data_rejects_invalid_missing_cancelled_and_forwar
     with pytest.raises(svc.TransferError, match="Ticket not found"):
         await svc.received_ticket_data(conn, USER, TRANSFER)
 
-    conn.fetchrow = AsyncMock(return_value={"to_user_id": RECIPIENT, "status": "accepted", "booking_status": "cancelled", "ticket_status": "available"})
+    conn.fetchrow = AsyncMock(
+        return_value={
+            "to_user_id": RECIPIENT,
+            "status": "accepted",
+            "booking_status": "cancelled",
+            "ticket_status": "available",
+        }
+    )
     with pytest.raises(svc.TransferError, match="booking was cancelled"):
         await svc.received_ticket_data(conn, RECIPIENT, TRANSFER)
 
-    conn.fetchrow = AsyncMock(return_value={"to_user_id": RECIPIENT, "status": "accepted", "booking_status": "confirmed", "ticket_status": "available"})
+    conn.fetchrow = AsyncMock(
+        return_value={
+            "to_user_id": RECIPIENT,
+            "status": "accepted",
+            "booking_status": "confirmed",
+            "ticket_status": "available",
+        }
+    )
     conn.fetch = AsyncMock(side_effect=[[], []])
     with pytest.raises(svc.TransferError, match="forwarded"):
         await svc.received_ticket_data(conn, RECIPIENT, TRANSFER)
@@ -348,16 +491,31 @@ async def test_received_ticket_data_rejects_invalid_missing_cancelled_and_forwar
 @pytest.mark.asyncio
 async def test_received_ticket_data_returns_seats_and_zones():
     conn = MagicMock()
-    conn.fetchrow = AsyncMock(return_value={
-        "id": TRANSFER, "to_user_id": RECIPIENT, "status": "accepted", "booking_status": "confirmed",
-        "ticket_status": "available", "qr_token": "qr", "booking_id": BOOKING, "event_title": "Hamlet",
-        "start_time": datetime(2026, 1, 1, tzinfo=timezone.utc), "venue_name": "Hall", "city": "Gandhinagar",
-        "screen_name": "Screen 1", "user_name": "Ravi", "user_email": "ravi@example.com", "sender_name": "Asha",
-    })
-    conn.fetch = AsyncMock(side_effect=[
-        [{"row_label": "A", "seat_number": 1, "seat_type": "standard", "price": 100}],
-        [{"name": "Gold", "quantity": 2, "unit_price": 150}],
-    ])
+    conn.fetchrow = AsyncMock(
+        return_value={
+            "id": TRANSFER,
+            "to_user_id": RECIPIENT,
+            "status": "accepted",
+            "booking_status": "confirmed",
+            "ticket_status": "available",
+            "qr_token": "qr",
+            "booking_id": BOOKING,
+            "event_title": "Hamlet",
+            "start_time": datetime(2026, 1, 1, tzinfo=timezone.utc),
+            "venue_name": "Hall",
+            "city": "Gandhinagar",
+            "screen_name": "Screen 1",
+            "user_name": "Ravi",
+            "user_email": "ravi@example.com",
+            "sender_name": "Asha",
+        }
+    )
+    conn.fetch = AsyncMock(
+        side_effect=[
+            [{"row_label": "A", "seat_number": 1, "seat_type": "standard", "price": 100}],
+            [{"name": "Gold", "quantity": 2, "unit_price": 150}],
+        ]
+    )
     result = await svc.received_ticket_data(conn, RECIPIENT, TRANSFER)
     assert result["booking_id"] == TRANSFER
     assert len(result["seats"]) == 2

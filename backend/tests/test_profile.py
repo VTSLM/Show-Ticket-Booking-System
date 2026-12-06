@@ -55,9 +55,16 @@ def test_profile_bio_validator_rejects_long_text_and_empty_becomes_none():
 @pytest.mark.asyncio
 async def test_get_my_profile_returns_profile_and_normalizes_roles():
     row = {
-        "id": "user-1", "name": "Vatsal", "email": "u@example.com",
-        "phone": None, "birthdate": None, "bio": None, "avatar_url": None,
-        "status": "active", "created_at": "now", "roles": ("customer", "manager"),
+        "id": "user-1",
+        "name": "Vatsal",
+        "email": "u@example.com",
+        "phone": None,
+        "birthdate": None,
+        "bio": None,
+        "avatar_url": None,
+        "status": "active",
+        "created_at": "now",
+        "roles": ("customer", "manager"),
     }
     conn = conn_with_profile(row)
 
@@ -128,14 +135,27 @@ async def test_update_my_profile_updates_only_sent_fields():
     assert "New Name" in args
     assert "9876543210" in args
 
+
 @pytest.mark.asyncio
 async def test_upload_my_photo_processes_upload_updates_url_and_deletes_old(monkeypatch):
-    conn = conn_with_profile({
-        "id": "user-1", "name": "Vatsal", "email": "u@example.com",
-        "phone": None, "birthdate": None, "bio": None, "avatar_url": "new.jpg",
-        "status": "active", "created_at": "now", "roles": None,
-    })
-    process = lambda data: b"jpeg-bytes"
+    conn = conn_with_profile(
+        {
+            "id": "user-1",
+            "name": "Vatsal",
+            "email": "u@example.com",
+            "phone": None,
+            "birthdate": None,
+            "bio": None,
+            "avatar_url": "new.jpg",
+            "status": "active",
+            "created_at": "now",
+            "roles": None,
+        }
+    )
+
+    def process(data):
+        return b"jpeg-bytes"
+
     upload = AsyncMock(return_value="new.jpg")
     delete = AsyncMock()
     monkeypatch.setattr(p, "process_image", process)
@@ -164,11 +184,20 @@ async def test_upload_my_photo_maps_avatar_error_to_400(monkeypatch):
 
 @pytest.mark.asyncio
 async def test_remove_my_photo_clears_url_and_deletes_old(monkeypatch):
-    conn = conn_with_profile({
-        "id": "user-1", "name": "Vatsal", "email": "u@example.com",
-        "phone": None, "birthdate": None, "bio": None, "avatar_url": None,
-        "status": "active", "created_at": "now", "roles": None,
-    })
+    conn = conn_with_profile(
+        {
+            "id": "user-1",
+            "name": "Vatsal",
+            "email": "u@example.com",
+            "phone": None,
+            "birthdate": None,
+            "bio": None,
+            "avatar_url": None,
+            "status": "active",
+            "created_at": "now",
+            "roles": None,
+        }
+    )
     delete = AsyncMock()
     monkeypatch.setattr(p, "delete_avatar", delete)
 

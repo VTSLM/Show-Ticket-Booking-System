@@ -7,7 +7,6 @@ to miss in the final coverage sweep.
 
 from datetime import date, datetime, timezone
 from unittest.mock import AsyncMock, MagicMock
-from io import BytesIO
 import uuid
 import pytest
 
@@ -26,6 +25,7 @@ from tests.test_production_settings import *  # noqa: F401,F403
 # ---------------------------------------------------------------------------
 # database.py
 # ---------------------------------------------------------------------------
+
 
 @pytest.mark.asyncio
 async def test_phase4_database_get_pool_creates_and_reuses_pool(monkeypatch):
@@ -127,6 +127,7 @@ async def test_phase4_database_get_conn_acquires_and_releases_connection(monkeyp
 # error_handling.py — non-HTTP scope and response-started exception branches
 # ---------------------------------------------------------------------------
 
+
 @pytest.mark.asyncio
 async def test_phase4_error_middleware_passes_non_http_scope_through():
     from error_handling import CatchUnhandledErrors
@@ -220,7 +221,7 @@ def test_phase4_verification_models_cover_defaults_and_whitespace_validator():
 
 
 def test_phase4_review_schema_defaults_and_comment_validation():
-    from schemas.reviews import CommentCreate, ReviewAuthor, ReviewBase, ReviewOut
+    from schemas.reviews import CommentCreate, ReviewAuthor, ReviewBase
     from pydantic import ValidationError
 
     c = CommentCreate(content="  Hello world  ")
@@ -278,20 +279,29 @@ def test_phase4_rate_limit_client_ip_and_user_key_fallbacks():
 
     assert middleware._client_ip({"client": ("10.0.0.1", 1234)}, {}) == "10.0.0.1"
     assert middleware._client_ip({}, {}) == "unknown"
-    assert middleware._client_ip(
-        {"client": ("10.0.0.1", 1234)},
-        {b"x-forwarded-for": b"1.1.1.1, 2.2.2.2"},
-    ) == "10.0.0.1"
+    assert (
+        middleware._client_ip(
+            {"client": ("10.0.0.1", 1234)},
+            {b"x-forwarded-for": b"1.1.1.1, 2.2.2.2"},
+        )
+        == "10.0.0.1"
+    )
 
     trusted = rl.RateLimitMiddleware(AsyncMock(), enabled=True, trust_proxy=True)
-    assert trusted._client_ip(
-        {"client": ("10.0.0.1", 1234)},
-        {b"x-forwarded-for": b"1.1.1.1, 2.2.2.2"},
-    ) == "2.2.2.2"
-    assert trusted._client_ip(
-        {"client": ("10.0.0.1", 1234)},
-        {b"x-forwarded-for": b"   "},
-    ) == "10.0.0.1"
+    assert (
+        trusted._client_ip(
+            {"client": ("10.0.0.1", 1234)},
+            {b"x-forwarded-for": b"1.1.1.1, 2.2.2.2"},
+        )
+        == "2.2.2.2"
+    )
+    assert (
+        trusted._client_ip(
+            {"client": ("10.0.0.1", 1234)},
+            {b"x-forwarded-for": b"   "},
+        )
+        == "10.0.0.1"
+    )
 
     assert rl.RateLimitMiddleware._user_key({}) is None
     assert rl.RateLimitMiddleware._user_key({b"authorization": b"Basic abc"}) is None
@@ -358,22 +368,24 @@ async def test_phase4_verification_documents_all_optional_serialization_branches
         now = datetime(2026, 1, 2, tzinfo=timezone.utc)
         cid = uuid.uuid4()
         did = uuid.uuid4()
-        conn.fetch.return_value = [{
-            "id": did,
-            "case_id": cid,
-            "case_type": CaseType.ORGANIZER,
-            "doc_type": DocumentType.PAN,
-            "version": 1,
-            "doc_number_masked": None,
-            "issued_by": None,
-            "valid_to": None,
-            "review_status": "PENDING",
-            "reviewer_comment": None,
-            "uploaded_by": None,
-            "uploaded_at": None,
-            "reviewed_by": uuid.uuid4(),
-            "reviewed_at": now,
-        }]
+        conn.fetch.return_value = [
+            {
+                "id": did,
+                "case_id": cid,
+                "case_type": CaseType.ORGANIZER,
+                "doc_type": DocumentType.PAN,
+                "version": 1,
+                "doc_number_masked": None,
+                "issued_by": None,
+                "valid_to": None,
+                "review_status": "PENDING",
+                "reviewer_comment": None,
+                "uploaded_by": None,
+                "uploaded_at": None,
+                "reviewed_by": uuid.uuid4(),
+                "reviewed_at": now,
+            }
+        ]
         result = await v.list_case_documents(cid, current_user={"id": "u1"}, conn=conn)
         assert result[0]["id"] == str(did)
         assert result[0]["case_id"] == str(cid)
@@ -431,8 +443,10 @@ def test_phase4_notification_event_name_boundaries():
     with pytest.raises(ValidationError):
         NotificationCreate(user_id=uid, event_name="x" * 101)
 
+
 # Phase 4 final uncovered-branch tests. These intentionally target the exact
 # statements reported by coverage after the preceding suite.
+
 
 @pytest.mark.asyncio
 async def test_phase4_admin_users_router_delegation_paths(monkeypatch):
@@ -440,8 +454,10 @@ async def test_phase4_admin_users_router_delegation_paths(monkeypatch):
 
     async def fake_list_users(*args):
         return {"ok": "list"}
+
     async def fake_get_user(*args):
         return {"ok": "get"}
+
     async def fake_change_role(*args):
         return {"ok": "role"}
 
@@ -457,7 +473,6 @@ async def test_phase4_admin_users_router_delegation_paths(monkeypatch):
 
 def test_phase4_profile_birthdate_valid_return():
     from routers.profile import ProfileUpdate
-    from datetime import date
 
     value = date.today().replace(year=date.today().year - 25)
     obj = ProfileUpdate(birthdate=value)
@@ -466,6 +481,7 @@ def test_phase4_profile_birthdate_valid_return():
 
 def test_phase4_support_booking_id_none_and_empty():
     from routers.support import CreateSupportRequest
+
     base = {"category": "payment", "subject": "Valid subject", "message": "A valid support message"}
     assert CreateSupportRequest(**base, booking_id=None).booking_id is None
     assert CreateSupportRequest(**base, booking_id="").booking_id is None
@@ -486,11 +502,18 @@ async def test_phase4_venue_submit_missing_case(monkeypatch):
     from fastapi import HTTPException
 
     class Tx:
-        async def __aenter__(self): return self
-        async def __aexit__(self, *args): return False
+        async def __aenter__(self):
+            return self
+
+        async def __aexit__(self, *args):
+            return False
+
     class Conn:
-        def transaction(self): return Tx()
-        async def fetchrow(self, *args): return None
+        def transaction(self):
+            return Tx()
+
+        async def fetchrow(self, *args):
+            return None
 
     with pytest.raises(HTTPException) as exc:
         await v.submit_application("case", {"id": "user"}, Conn())
@@ -503,8 +526,11 @@ async def test_phase4_venue_upload_missing_case_and_invalid_status(monkeypatch):
     from fastapi import HTTPException
 
     class Conn:
-        def __init__(self, row): self.row = row
-        async def fetchrow(self, *args): return self.row
+        def __init__(self, row):
+            self.row = row
+
+        async def fetchrow(self, *args):
+            return self.row
 
     file_obj = type("F", (), {"content_type": "image/jpeg"})()
     with pytest.raises(HTTPException) as exc:
@@ -512,7 +538,9 @@ async def test_phase4_venue_upload_missing_case_and_invalid_status(monkeypatch):
     assert exc.value.status_code == 404
 
     with pytest.raises(HTTPException) as exc:
-        await v.upload_case_document("case", "venue_photo", file_obj, {"id": "u"}, Conn({"id": "c", "status": "submitted"}))
+        await v.upload_case_document(
+            "case", "venue_photo", file_obj, {"id": "u"}, Conn({"id": "c", "status": "submitted"})
+        )
     assert exc.value.status_code == 409
 
 
@@ -523,10 +551,12 @@ async def test_phase4_venue_download_missing_document(monkeypatch):
 
     async def allow_access(*args):
         return None
+
     monkeypatch.setattr(v, "_check_case_access", allow_access)
 
     class Conn:
-        async def fetchrow(self, *args): return None
+        async def fetchrow(self, *args):
+            return None
 
     with pytest.raises(HTTPException) as exc:
         await v.download_case_document("case", "doc", {"id": "u"}, Conn())
@@ -557,6 +587,7 @@ async def test_phase4_rate_limit_noop_receive():
 
     result = await rate_limit._noop_receive()
     assert result == {"type": "http.request", "body": b"", "more_body": False}
+
 
 # ---------------------------------------------------------------------------
 # Final Phase 4 coverage cleanup

@@ -1,9 +1,7 @@
 """Coverage completion for services.chatbot_tools without changing production code."""
 
-import json
 import uuid
 from datetime import date, datetime, timedelta, timezone
-from types import SimpleNamespace
 from unittest.mock import AsyncMock, MagicMock
 
 import pytest
@@ -39,11 +37,14 @@ def row(**kwargs):
     return base
 
 
-@pytest.mark.parametrize("value,expected", [
-    (str(uuid.uuid4()), True),
-    ("not-a-uuid", False),
-    (None, False),
-])
+@pytest.mark.parametrize(
+    "value,expected",
+    [
+        (str(uuid.uuid4()), True),
+        ("not-a-uuid", False),
+        (None, False),
+    ],
+)
 def test_helper_uuid(value, expected):
     assert tools._is_uuid(value) is expected
 
@@ -164,7 +165,10 @@ async def test_with_ratings_delegates(monkeypatch):
 
 @pytest.mark.asyncio
 async def test_search_shows_language_query_invalid_price_and_top_rated(monkeypatch):
-    shows = [row(title="Hindi Hit", language="Hindi", current_price=400), row(title="English Hit", language="English", current_price=100)]
+    shows = [
+        row(title="Hindi Hit", language="Hindi", current_price=400),
+        row(title="English Hit", language="English", current_price=100),
+    ]
 
     async def upcoming(*args, **kwargs):
         return list(shows)
@@ -177,7 +181,9 @@ async def test_search_shows_language_query_invalid_price_and_top_rated(monkeypat
     monkeypatch.setattr(tools, "_upcoming_shows", upcoming)
     monkeypatch.setattr(tools, "_with_ratings", ratings)
 
-    out = await tools.search_shows(MagicMock(), None, language=" Hindi ", query="Hit", max_price="bad", sort="top_rated")
+    out = await tools.search_shows(
+        MagicMock(), None, language=" Hindi ", query="Hit", max_price="bad", sort="top_rated"
+    )
     assert out["total_events"] == 1
     assert out["events"][0]["title"] == "Hindi Hit"
 
@@ -192,9 +198,22 @@ async def test_search_shows_filters_date_and_event_type_and_empty_query(monkeypa
 
     monkeypatch.setattr(tools, "_upcoming_shows", upcoming)
     monkeypatch.setattr(tools, "_with_ratings", AsyncMock())
-    out = await tools.search_shows(MagicMock(), None, city="Ahmedabad", event_type="movie", date_from="2026-01-01", date_to="2026-01-02", query="   ")
+    out = await tools.search_shows(
+        MagicMock(),
+        None,
+        city="Ahmedabad",
+        event_type="movie",
+        date_from="2026-01-01",
+        date_to="2026-01-02",
+        query="   ",
+    )
     assert out["total_events"] == 1
-    assert seen == {"city": "Ahmedabad", "event_type": "movie", "date_from": date(2026, 1, 1), "date_to": date(2026, 1, 2)}
+    assert seen == {
+        "city": "Ahmedabad",
+        "event_type": "movie",
+        "date_from": date(2026, 1, 1),
+        "date_to": date(2026, 1, 2),
+    }
 
 
 @pytest.mark.asyncio
@@ -219,8 +238,13 @@ async def test_resolve_event_uuid_hit_title_hit_and_misses(monkeypatch):
 async def test_get_event_details_success_and_not_found(monkeypatch):
     eid = uuid.uuid4()
     event = {
-        "id": eid, "title": "Film", "event_type": "movie", "genre": "Drama",
-        "language": "Hindi", "duration_minutes": 120, "certificate": "U/A",
+        "id": eid,
+        "title": "Film",
+        "event_type": "movie",
+        "genre": "Drama",
+        "language": "Hindi",
+        "duration_minutes": 120,
+        "certificate": "U/A",
         "description": "hello",
     }
     monkeypatch.setattr(tools, "_resolve_event", AsyncMock(return_value=event))
@@ -239,7 +263,17 @@ async def test_get_event_details_success_and_not_found(monkeypatch):
 @pytest.mark.asyncio
 async def test_get_event_details_handles_missing_rating_and_description_clip(monkeypatch):
     eid = uuid.uuid4()
-    event = {"id": eid, "title": "Film", "event_type": "movie", "genre": None, "language": None, "duration_minutes": None, "age_rating": None, "certificate": None, "description": "x" * 301}
+    event = {
+        "id": eid,
+        "title": "Film",
+        "event_type": "movie",
+        "genre": None,
+        "language": None,
+        "duration_minutes": None,
+        "age_rating": None,
+        "certificate": None,
+        "description": "x" * 301,
+    }
     monkeypatch.setattr(tools, "_resolve_event", AsyncMock(return_value=event))
     monkeypatch.setattr(tools, "_upcoming_shows", AsyncMock(return_value=[]))
     conn = MagicMock()
@@ -257,10 +291,16 @@ async def test_review_summary_handles_json_strings_lists_bad_json_and_empty_cach
     event = {"id": eid, "title": "Film"}
     monkeypatch.setattr(tools, "_resolve_event", AsyncMock(return_value=event))
     conn = MagicMock()
-    conn.fetchrow = AsyncMock(side_effect=[
-        {"avg_rating": 8.1, "review_count": 3},
-        {"overall_summary": "great", "audience_liked": '["story", "cast", "music", "extra"]', "audience_disliked": "not json"},
-    ])
+    conn.fetchrow = AsyncMock(
+        side_effect=[
+            {"avg_rating": 8.1, "review_count": 3},
+            {
+                "overall_summary": "great",
+                "audience_liked": '["story", "cast", "music", "extra"]',
+                "audience_disliked": "not json",
+            },
+        ]
+    )
     out = await tools.get_review_summary(conn, None)
     assert out["people_liked"] == ["story", "cast", "music"]
     assert out["people_disliked"] == []
@@ -283,7 +323,12 @@ async def test_review_summary_not_found_and_top_handles_list(monkeypatch):
     eid = uuid.uuid4()
     monkeypatch.setattr(tools, "_resolve_event", AsyncMock(return_value={"id": eid, "title": "X"}))
     conn = MagicMock()
-    conn.fetchrow = AsyncMock(side_effect=[{"avg_rating": None, "review_count": 0}, {"overall_summary": None, "audience_liked": ["a", 2], "audience_disliked": []}])
+    conn.fetchrow = AsyncMock(
+        side_effect=[
+            {"avg_rating": None, "review_count": 0},
+            {"overall_summary": None, "audience_liked": ["a", 2], "audience_disliked": []},
+        ]
+    )
     out = await tools.get_review_summary(conn, None)
     assert out["people_liked"] == ["a", "2"]
 
@@ -291,17 +336,24 @@ async def test_review_summary_not_found_and_top_handles_list(monkeypatch):
 @pytest.mark.asyncio
 async def test_recommend_user_personalization_and_default(monkeypatch):
     e1, e2, booked_id = uuid.uuid4(), uuid.uuid4(), uuid.uuid4()
-    shows = [row(event_id=e1, title="Action One", genre="Action", event_type="movie"), row(event_id=e2, title="Drama", genre="Drama", event_type="theatre")]
+    shows = [
+        row(event_id=e1, title="Action One", genre="Action", event_type="movie"),
+        row(event_id=e2, title="Drama", genre="Drama", event_type="theatre"),
+    ]
     monkeypatch.setattr(tools, "_upcoming_shows", AsyncMock(return_value=shows))
+
     async def ratings(conn, events):
         for e in events:
             e["avg_rating"] = 9 if e["event_id"] == str(e1) else 5
+
     monkeypatch.setattr(tools, "_with_ratings", ratings)
     conn = MagicMock()
-    conn.fetch = AsyncMock(side_effect=[
-        [{"id": e1, "genre": "Action", "event_type": "movie"}],
-        [{"event_id": booked_id}],
-    ])
+    conn.fetch = AsyncMock(
+        side_effect=[
+            [{"id": e1, "genre": "Action", "event_type": "movie"}],
+            [{"event_id": booked_id}],
+        ]
+    )
     out = await tools.recommend_events(conn, USER)
     assert out["based_on"] == ["your wishlist and past bookings"]
     assert out["events"]
@@ -313,10 +365,17 @@ async def test_recommend_user_personalization_and_default(monkeypatch):
 @pytest.mark.asyncio
 async def test_recommend_event_type_and_like_title_paths(monkeypatch):
     eid = uuid.uuid4()
-    shows = [row(event_id=eid, title="Liked", genre="Action", event_type="movie"), row(title="Other", genre="Action", event_type="movie")]
+    shows = [
+        row(event_id=eid, title="Liked", genre="Action", event_type="movie"),
+        row(title="Other", genre="Action", event_type="movie"),
+    ]
     monkeypatch.setattr(tools, "_upcoming_shows", AsyncMock(return_value=shows))
     monkeypatch.setattr(tools, "_with_ratings", AsyncMock())
-    monkeypatch.setattr(tools, "_resolve_event", AsyncMock(return_value={"id": eid, "title": "Liked", "genre": "Action", "event_type": "movie"}))
+    monkeypatch.setattr(
+        tools,
+        "_resolve_event",
+        AsyncMock(return_value={"id": eid, "title": "Liked", "genre": "Action", "event_type": "movie"}),
+    )
     out = await tools.recommend_events(MagicMock(), None, like_title="Liked", event_type="movie", genre="Action")
     assert out["based_on"] == ["similar to Liked"]
     assert all(e["event_id"] != str(eid) for e in out["events"])
@@ -380,7 +439,11 @@ async def test_booking_status_number_path_and_missing_path():
 @pytest.mark.asyncio
 async def test_my_wishlist_success_and_empty():
     conn = MagicMock()
-    conn.fetch = AsyncMock(return_value=[{"id": uuid.uuid4(), "title": "Film", "event_type": "movie", "next_show": NOW + timedelta(days=1)}])
+    conn.fetch = AsyncMock(
+        return_value=[
+            {"id": uuid.uuid4(), "title": "Film", "event_type": "movie", "next_show": NOW + timedelta(days=1)}
+        ]
+    )
     out = await tools.get_my_wishlist(conn, USER)
     assert out["count"] == 1
     assert out["items"][0]["link"].startswith("/events/")
@@ -415,7 +478,8 @@ async def test_resolve_event_uuid_miss_then_title_miss():
 async def test_recommend_events_logged_in_but_no_personal_rows(monkeypatch):
     eid = uuid.uuid4()
     monkeypatch.setattr(
-        tools, "_upcoming_shows",
+        tools,
+        "_upcoming_shows",
         AsyncMock(return_value=[row(event_id=eid, title="Only Event")]),
     )
     monkeypatch.setattr(tools, "_with_ratings", AsyncMock())
@@ -444,6 +508,4 @@ async def test_login_required_paths_and_booking_uuid_lookup():
 
 @pytest.mark.asyncio
 async def test_run_tool_unknown_tool():
-    assert await tools.run_tool("does_not_exist", "{}", MagicMock(), USER) == {
-        "error": "unknown_tool"
-    }
+    assert await tools.run_tool("does_not_exist", "{}", MagicMock(), USER) == {"error": "unknown_tool"}

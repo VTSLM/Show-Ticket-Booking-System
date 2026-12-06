@@ -21,9 +21,9 @@ import uuid
 from unittest.mock import AsyncMock
 
 import pytest
-from fastapi import HTTPException
 
 from routers import manager as m
+from services import show_schedule
 
 
 def _user(*roles):
@@ -105,7 +105,7 @@ async def test_manager_show_list_returns_database_rows():
 
 
 @pytest.mark.asyncio
-async def test_create_show_with_normal_seats_populates_show_seats():
+async def test_create_show_with_normal_seats_populates_show_seats(monkeypatch):
     """
     A normal seat-based screen should create the show and then populate
     show_seats from the screen's configured seats.
@@ -115,6 +115,8 @@ async def test_create_show_with_normal_seats_populates_show_seats():
     - zero seats + zones -> allowed
     """
     conn = AsyncMock()
+    # the overlap check (#278) has its own tests in test_show_schedule.py
+    monkeypatch.setattr(show_schedule, "assert_slot_free", AsyncMock())
 
     show_id = _id()
     event_id = _id()
@@ -163,13 +165,7 @@ async def test_create_show_with_normal_seats_populates_show_seats():
     assert result["id"] == show_id
 
     # The show itself is inserted.
-    assert any(
-        "INSERT INTO shows" in call.args[0]
-        for call in conn.fetchrow.await_args_list
-    )
+    assert any("INSERT INTO shows" in call.args[0] for call in conn.fetchrow.await_args_list)
 
     # The normal seat path must populate show_seats.
-    assert any(
-        "INSERT INTO show_seats" in call.args[0]
-        for call in conn.execute.await_args_list
-    )
+    assert any("INSERT INTO show_seats" in call.args[0] for call in conn.execute.await_args_list)

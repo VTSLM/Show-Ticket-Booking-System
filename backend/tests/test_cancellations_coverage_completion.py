@@ -1,5 +1,4 @@
 import json
-import asyncio
 from decimal import Decimal
 from datetime import datetime, timedelta, timezone
 from unittest.mock import AsyncMock, MagicMock, Mock, patch
@@ -80,6 +79,7 @@ def make_conn():
 # Helper query coverage
 # ---------------------------------------------------------------------------
 
+
 @pytest.fixture(autouse=True)
 def mock_accepted_transfers():
     with patch.object(
@@ -96,9 +96,7 @@ async def test_fetch_booking_for_cancellation_not_found():
     conn.fetchrow.return_value = None
 
     with pytest.raises(HTTPException) as exc:
-        await cancellations._fetch_booking_for_cancellation(
-            BOOKING_ID, USER_ID, conn
-        )
+        await cancellations._fetch_booking_for_cancellation(BOOKING_ID, USER_ID, conn)
 
     assert exc.value.status_code == 404
     assert exc.value.detail == "Booking not found"
@@ -110,9 +108,7 @@ async def test_fetch_booking_for_cancellation_unauthorized():
     conn.fetchrow.return_value = booking_row(user_id=OTHER_USER_ID)
 
     with pytest.raises(HTTPException) as exc:
-        await cancellations._fetch_booking_for_cancellation(
-            BOOKING_ID, USER_ID, conn
-        )
+        await cancellations._fetch_booking_for_cancellation(BOOKING_ID, USER_ID, conn)
 
     assert exc.value.status_code == 403
     assert "Unauthorized" in exc.value.detail
@@ -124,9 +120,7 @@ async def test_fetch_booking_for_cancellation_skips_optional_seat_and_zone_queri
     conn.fetchrow = AsyncMock(return_value=booking_row())
     # No fetch/fetchval attributes: exercises the hasattr/callable false paths.
 
-    result = await cancellations._fetch_booking_for_cancellation(
-        BOOKING_ID, USER_ID, conn
-    )
+    result = await cancellations._fetch_booking_for_cancellation(BOOKING_ID, USER_ID, conn)
 
     assert result["seats_info"] == []
     assert result["zone_tickets"] == 0
@@ -139,9 +133,7 @@ async def test_fetch_booking_for_cancellation_handles_seat_fetch_failure():
     conn.fetchrow.return_value = booking_row()
     conn.fetch.side_effect = Exception("seat query failed")
 
-    result = await cancellations._fetch_booking_for_cancellation(
-        BOOKING_ID, USER_ID, conn
-    )
+    result = await cancellations._fetch_booking_for_cancellation(BOOKING_ID, USER_ID, conn)
 
     assert result["seats_info"] == []
     assert result["zone_tickets"] == 0
@@ -154,9 +146,7 @@ async def test_fetch_booking_for_cancellation_handles_zone_fetch_failure():
     conn.fetch.return_value = []
     conn.fetchval.side_effect = Exception("zone query failed")
 
-    result = await cancellations._fetch_booking_for_cancellation(
-        BOOKING_ID, USER_ID, conn
-    )
+    result = await cancellations._fetch_booking_for_cancellation(BOOKING_ID, USER_ID, conn)
 
     assert result["seats_info"] == []
     assert result["zone_tickets"] == 0
@@ -169,9 +159,7 @@ async def test_fetch_booking_for_cancellation_handles_nonawaitable_optional_quer
     conn.fetch = MagicMock(return_value=[])
     conn.fetchval = MagicMock(return_value=2)
 
-    result = await cancellations._fetch_booking_for_cancellation(
-        BOOKING_ID, USER_ID, conn
-    )
+    result = await cancellations._fetch_booking_for_cancellation(BOOKING_ID, USER_ID, conn)
 
     assert result["seats_info"] == []
     assert result["zone_tickets"] == 0
@@ -199,9 +187,7 @@ async def test_fetch_booking_for_cancellation_converts_optional_rows_and_zone_co
     ]
     conn.fetchval.return_value = 3
 
-    result = await cancellations._fetch_booking_for_cancellation(
-        BOOKING_ID, USER_ID, conn
-    )
+    result = await cancellations._fetch_booking_for_cancellation(BOOKING_ID, USER_ID, conn)
 
     assert len(result["seats_info"]) == 2
     assert result["seats_info"][0]["row_label"] == "A"
@@ -215,9 +201,7 @@ async def test_fetch_booking_for_cancellation_without_user_scope():
     row = booking_row(user_id=OTHER_USER_ID)
     conn.fetchrow.return_value = row
 
-    result = await cancellations._fetch_booking_for_cancellation(
-        BOOKING_ID, None, conn
-    )
+    result = await cancellations._fetch_booking_for_cancellation(BOOKING_ID, None, conn)
 
     assert result["user_id"] == OTHER_USER_ID
 
@@ -227,9 +211,7 @@ async def test_fetch_booking_for_cancellation_for_update_adds_lock():
     conn = make_conn()
     conn.fetchrow.return_value = booking_row()
 
-    await cancellations._fetch_booking_for_cancellation(
-        BOOKING_ID, USER_ID, conn, for_update=True
-    )
+    await cancellations._fetch_booking_for_cancellation(BOOKING_ID, USER_ID, conn, for_update=True)
 
     sql = conn.fetchrow.await_args.args[0]
     assert "FOR UPDATE OF b" in sql
@@ -238,6 +220,7 @@ async def test_fetch_booking_for_cancellation_for_update_adds_lock():
 # ---------------------------------------------------------------------------
 # Eligibility endpoint coverage
 # ---------------------------------------------------------------------------
+
 
 @pytest.mark.asyncio
 async def test_check_cancel_eligibility_returns_full_payload():
@@ -263,9 +246,7 @@ async def test_check_cancel_eligibility_returns_full_payload():
             },
         ),
     ):
-        result = await cancellations.check_cancel_eligibility(
-            BOOKING_ID, CURRENT_USER, conn
-        )
+        result = await cancellations.check_cancel_eligibility(BOOKING_ID, CURRENT_USER, conn)
 
     assert result["eligible"] is True
     assert result["cancellable"] is True
@@ -288,9 +269,7 @@ async def test_check_cancel_eligibility_ineligible_policy():
         "evaluate_cancellation_eligibility",
         return_value=(False, "Cancellation deadline has passed.", {}),
     ):
-        result = await cancellations.check_cancel_eligibility(
-            BOOKING_ID, CURRENT_USER, conn
-        )
+        result = await cancellations.check_cancel_eligibility(BOOKING_ID, CURRENT_USER, conn)
 
     assert result["eligible"] is False
     assert result["cancellable"] is False
@@ -311,9 +290,7 @@ async def test_check_cancel_eligibility_handles_missing_start_time():
         "evaluate_cancellation_eligibility",
         return_value=(False, "Show timing information is unavailable.", {}),
     ):
-        result = await cancellations.check_cancel_eligibility(
-            BOOKING_ID, CURRENT_USER, conn
-        )
+        result = await cancellations.check_cancel_eligibility(BOOKING_ID, CURRENT_USER, conn)
 
     assert result["start_time"] is None
     assert result["seats"] == []
@@ -323,6 +300,7 @@ async def test_check_cancel_eligibility_handles_missing_start_time():
 # Cancellation transaction + refund branches
 # ---------------------------------------------------------------------------
 
+
 @pytest.mark.asyncio
 async def test_cancel_without_request_uses_default_reason_and_no_comments():
     conn = make_conn()
@@ -330,38 +308,42 @@ async def test_cancel_without_request_uses_default_reason_and_no_comments():
     conn.fetchrow.side_effect = [row, POLICY]
     conn.fetchval.return_value = "refund-db-1"
 
-    with patch.object(
-        cancellations,
-        "evaluate_cancellation_eligibility",
-        return_value=(
-            True,
-            "",
-            {
-                "expected_refund": 900.0,
-                "cancellation_charge": 100.0,
-                "has_payment": True,
-            },
+    with (
+        patch.object(
+            cancellations,
+            "evaluate_cancellation_eligibility",
+            return_value=(
+                True,
+                "",
+                {
+                    "expected_refund": 900.0,
+                    "cancellation_charge": 100.0,
+                    "has_payment": True,
+                },
+            ),
         ),
-    ), patch.object(
-        cancellations,
-        "initiate_razorpay_refund",
-        new=AsyncMock(return_value="rfnd_success"),
-    ), patch.object(
-        cancellations,
-        "create_notification",
-        new=AsyncMock(),
-    ), patch.object(
-        cancellations,
-        "notify_admins",
-        new=AsyncMock(),
-    ), patch.object(
-        cancellations,
-        "send_cancellation_email",
-        new=AsyncMock(),
+        patch.object(
+            cancellations,
+            "initiate_razorpay_refund",
+            new=AsyncMock(return_value="rfnd_success"),
+        ),
+        patch.object(
+            cancellations,
+            "create_notification",
+            new=AsyncMock(),
+        ),
+        patch.object(
+            cancellations,
+            "notify_admins",
+            new=AsyncMock(),
+        ),
+        patch.object(
+            cancellations,
+            "send_cancellation_email",
+            new=AsyncMock(),
+        ),
     ):
-        result = await cancellations.cancel_booking(
-            BOOKING_ID, None, CURRENT_USER, conn, None
-        )
+        result = await cancellations.cancel_booking(BOOKING_ID, None, CURRENT_USER, conn, None)
 
     assert result["status"] == "cancelled"
     assert result["refund_status"] == "refunded"
@@ -369,9 +351,7 @@ async def test_cancel_without_request_uses_default_reason_and_no_comments():
     assert result["cancellation_charge"] == 100.0
     assert result["razorpay_refund_id"] == "rfnd_success"
 
-    booking_update = next(
-        c for c in conn.execute.await_args_list if "UPDATE bookings" in c.args[0]
-    )
+    booking_update = next(c for c in conn.execute.await_args_list if "UPDATE bookings" in c.args[0])
     assert booking_update.args[1] == "Change of plans"
     assert booking_update.args[2] is None
 
@@ -387,9 +367,7 @@ async def test_cancel_rejects_ineligible_policy():
         return_value=(False, "Already cancelled.", {}),
     ):
         with pytest.raises(HTTPException) as exc:
-            await cancellations.cancel_booking(
-                BOOKING_ID, None, CURRENT_USER, conn, None
-            )
+            await cancellations.cancel_booking(BOOKING_ID, None, CURRENT_USER, conn, None)
 
     assert exc.value.status_code == 400
     assert exc.value.detail == "Already cancelled."
@@ -400,23 +378,24 @@ async def test_cancel_rejects_accepted_transfers():
     conn = make_conn()
     conn.fetchrow.side_effect = [booking_row(), POLICY]
 
-    with patch.object(
-        cancellations,
-        "evaluate_cancellation_eligibility",
-        return_value=(
-            True,
-            "",
-            {"expected_refund": 900.0, "cancellation_charge": 0.0, "has_payment": True},
+    with (
+        patch.object(
+            cancellations,
+            "evaluate_cancellation_eligibility",
+            return_value=(
+                True,
+                "",
+                {"expected_refund": 900.0, "cancellation_charge": 0.0, "has_payment": True},
+            ),
         ),
-    ), patch.object(
-        cancellations,
-        "has_accepted_transfers",
-        new=AsyncMock(return_value=True),
+        patch.object(
+            cancellations,
+            "has_accepted_transfers",
+            new=AsyncMock(return_value=True),
+        ),
     ):
         with pytest.raises(HTTPException) as exc:
-            await cancellations.cancel_booking(
-                BOOKING_ID, None, CURRENT_USER, conn, None
-            )
+            await cancellations.cancel_booking(BOOKING_ID, None, CURRENT_USER, conn, None)
 
     assert exc.value.status_code == 400
     assert "transferred" in exc.value.detail
@@ -436,22 +415,23 @@ async def test_cancel_unpaid_booking_no_refund_record_or_gateway():
 
     gateway = AsyncMock()
 
-    with patch.object(
-        cancellations,
-        "evaluate_cancellation_eligibility",
-        return_value=(
-            True,
-            "",
-            {
-                "expected_refund": 0.0,
-                "cancellation_charge": 0.0,
-                "has_payment": False,
-            },
+    with (
+        patch.object(
+            cancellations,
+            "evaluate_cancellation_eligibility",
+            return_value=(
+                True,
+                "",
+                {
+                    "expected_refund": 0.0,
+                    "cancellation_charge": 0.0,
+                    "has_payment": False,
+                },
+            ),
         ),
-    ), patch.object(cancellations, "initiate_razorpay_refund", new=gateway):
-        result = await cancellations.cancel_booking(
-            BOOKING_ID, None, CURRENT_USER, conn, None
-        )
+        patch.object(cancellations, "initiate_razorpay_refund", new=gateway),
+    ):
+        result = await cancellations.cancel_booking(BOOKING_ID, None, CURRENT_USER, conn, None)
 
     assert result["refund_initiated"] is False
     assert result["refund_status"] == "not_applicable"
@@ -466,22 +446,23 @@ async def test_cancel_refund_record_insert_failure_is_swallowed():
     conn.fetchrow.side_effect = [row, POLICY]
     conn.fetchval.side_effect = Exception("refund insert failed")
 
-    with patch.object(
-        cancellations,
-        "evaluate_cancellation_eligibility",
-        return_value=(
-            True,
-            "",
-            {"expected_refund": 1000.0, "cancellation_charge": 0.0, "has_payment": True},
+    with (
+        patch.object(
+            cancellations,
+            "evaluate_cancellation_eligibility",
+            return_value=(
+                True,
+                "",
+                {"expected_refund": 1000.0, "cancellation_charge": 0.0, "has_payment": True},
+            ),
         ),
-    ), patch.object(
-        cancellations,
-        "initiate_razorpay_refund",
-        new=AsyncMock(return_value="rfnd_insert_failure"),
+        patch.object(
+            cancellations,
+            "initiate_razorpay_refund",
+            new=AsyncMock(return_value="rfnd_insert_failure"),
+        ),
     ):
-        result = await cancellations.cancel_booking(
-            BOOKING_ID, None, CURRENT_USER, conn, None
-        )
+        result = await cancellations.cancel_booking(BOOKING_ID, None, CURRENT_USER, conn, None)
 
     assert result["refund_status"] == "refunded"
 
@@ -491,36 +472,41 @@ async def test_cancel_background_task_path_marks_processed_and_schedules_refund(
     conn = make_conn()
     row = booking_row()
     conn.fetchrow.side_effect = [row, POLICY]
+    conn.fetchval.return_value = "refund-db-1"
 
     tasks = BackgroundTasks()
     refund_and_record = AsyncMock()
 
-    with patch.object(
-        cancellations,
-        "evaluate_cancellation_eligibility",
-        return_value=(
-            True,
-            "",
-            {"expected_refund": 900.0, "cancellation_charge": 100.0, "has_payment": True},
+    with (
+        patch.object(
+            cancellations,
+            "evaluate_cancellation_eligibility",
+            return_value=(
+                True,
+                "",
+                {"expected_refund": 900.0, "cancellation_charge": 100.0, "has_payment": True},
+            ),
         ),
-    ), patch.object(
-        cancellations,
-        "refund_and_record",
-        new=refund_and_record,
-    ), patch.object(
-        cancellations,
-        "create_notification",
-        new=AsyncMock(),
-    ), patch.object(
-        cancellations,
-        "send_cancellation_email",
-        new=AsyncMock(),
+        patch.object(
+            cancellations,
+            "refund_and_record",
+            new=refund_and_record,
+        ),
+        patch.object(
+            cancellations,
+            "create_notification",
+            new=AsyncMock(),
+        ),
+        patch.object(
+            cancellations,
+            "send_cancellation_email",
+            new=AsyncMock(),
+        ),
     ):
-        result = await cancellations.cancel_booking(
-            BOOKING_ID, tasks, CURRENT_USER, conn, None
-        )
+        result = await cancellations.cancel_booking(BOOKING_ID, tasks, CURRENT_USER, conn, None)
 
-    assert result["refund_status"] == "refunded"
+    # the refund runs in the background; the webhook marks it refunded later
+    assert result["refund_status"] == "pending"
     assert result["refund_initiated"] is True
     assert len(tasks.tasks) == 1
 
@@ -529,7 +515,7 @@ async def test_cancel_background_task_path_marks_processed_and_schedules_refund(
         str(PAYMENT_ID),
         "pay_rzp_123",
         90000,
-        None,
+        "refund-db-1",
         BOOKING_ID,
     )
 
@@ -541,22 +527,23 @@ async def test_cancel_gateway_returns_string_success():
     conn.fetchrow.side_effect = [row, POLICY]
     conn.fetchval.return_value = "refund-db-1"
 
-    with patch.object(
-        cancellations,
-        "evaluate_cancellation_eligibility",
-        return_value=(
-            True,
-            "",
-            {"expected_refund": 500.0, "cancellation_charge": 0.0, "has_payment": True},
+    with (
+        patch.object(
+            cancellations,
+            "evaluate_cancellation_eligibility",
+            return_value=(
+                True,
+                "",
+                {"expected_refund": 500.0, "cancellation_charge": 0.0, "has_payment": True},
+            ),
         ),
-    ), patch.object(
-        cancellations,
-        "initiate_razorpay_refund",
-        new=AsyncMock(return_value="rfnd_string"),
+        patch.object(
+            cancellations,
+            "initiate_razorpay_refund",
+            new=AsyncMock(return_value="rfnd_string"),
+        ),
     ):
-        result = await cancellations.cancel_booking(
-            BOOKING_ID, None, CURRENT_USER, conn, None
-        )
+        result = await cancellations.cancel_booking(BOOKING_ID, None, CURRENT_USER, conn, None)
 
     assert result["refund_status"] == "refunded"
     assert result["razorpay_refund_id"] == "rfnd_string"
@@ -569,27 +556,28 @@ async def test_cancel_gateway_dict_processed_updates_refund_payment_and_booking(
     conn.fetchrow.side_effect = [row, POLICY]
     conn.fetchval.return_value = "refund-db-1"
 
-    with patch.object(
-        cancellations,
-        "evaluate_cancellation_eligibility",
-        return_value=(
-            True,
-            "",
-            {"expected_refund": 500.0, "cancellation_charge": 0.0, "has_payment": True},
+    with (
+        patch.object(
+            cancellations,
+            "evaluate_cancellation_eligibility",
+            return_value=(
+                True,
+                "",
+                {"expected_refund": 500.0, "cancellation_charge": 0.0, "has_payment": True},
+            ),
         ),
-    ), patch.object(
-        cancellations,
-        "initiate_razorpay_refund",
-        new=AsyncMock(
-            return_value={
-                "id": "rfnd_processed",
-                "status": "processed",
-            }
+        patch.object(
+            cancellations,
+            "initiate_razorpay_refund",
+            new=AsyncMock(
+                return_value={
+                    "id": "rfnd_processed",
+                    "status": "processed",
+                }
+            ),
         ),
     ):
-        result = await cancellations.cancel_booking(
-            BOOKING_ID, None, CURRENT_USER, conn, None
-        )
+        result = await cancellations.cancel_booking(BOOKING_ID, None, CURRENT_USER, conn, None)
 
     assert result["refund_status"] == "refunded"
     assert result["razorpay_refund_id"] == "rfnd_processed"
@@ -606,28 +594,28 @@ async def test_cancel_gateway_dict_failed_notifies_admins():
     conn.fetchval.return_value = "refund-db-1"
     notify_admins = AsyncMock()
 
-    with patch.object(
-        cancellations,
-        "evaluate_cancellation_eligibility",
-        return_value=(
-            True,
-            "",
-            {"expected_refund": 500.0, "cancellation_charge": 0.0, "has_payment": True},
+    with (
+        patch.object(
+            cancellations,
+            "evaluate_cancellation_eligibility",
+            return_value=(
+                True,
+                "",
+                {"expected_refund": 500.0, "cancellation_charge": 0.0, "has_payment": True},
+            ),
         ),
-    ), patch.object(
-        cancellations,
-        "initiate_razorpay_refund",
-        new=AsyncMock(
-            return_value={"id": "rfnd_failed", "status": "failed", "error": "Declined"}
+        patch.object(
+            cancellations,
+            "initiate_razorpay_refund",
+            new=AsyncMock(return_value={"id": "rfnd_failed", "status": "failed", "error": "Declined"}),
         ),
-    ), patch.object(
-        cancellations,
-        "notify_admins",
-        new=notify_admins,
+        patch.object(
+            cancellations,
+            "notify_admins",
+            new=notify_admins,
+        ),
     ):
-        result = await cancellations.cancel_booking(
-            BOOKING_ID, None, CURRENT_USER, conn, None
-        )
+        result = await cancellations.cancel_booking(BOOKING_ID, None, CURRENT_USER, conn, None)
 
     assert result["refund_status"] == "failed"
     assert result["message"].startswith("Booking cancelled. Automatic gateway refund failed")
@@ -641,24 +629,23 @@ async def test_cancel_gateway_dict_pending_updates_pending_status():
     conn.fetchrow.side_effect = [row, POLICY]
     conn.fetchval.return_value = "refund-db-1"
 
-    with patch.object(
-        cancellations,
-        "evaluate_cancellation_eligibility",
-        return_value=(
-            True,
-            "",
-            {"expected_refund": 500.0, "cancellation_charge": 0.0, "has_payment": True},
+    with (
+        patch.object(
+            cancellations,
+            "evaluate_cancellation_eligibility",
+            return_value=(
+                True,
+                "",
+                {"expected_refund": 500.0, "cancellation_charge": 0.0, "has_payment": True},
+            ),
         ),
-    ), patch.object(
-        cancellations,
-        "initiate_razorpay_refund",
-        new=AsyncMock(
-            return_value={"id": "rfnd_pending", "status": "pending"}
+        patch.object(
+            cancellations,
+            "initiate_razorpay_refund",
+            new=AsyncMock(return_value={"id": "rfnd_pending", "status": "pending"}),
         ),
     ):
-        result = await cancellations.cancel_booking(
-            BOOKING_ID, None, CURRENT_USER, conn, None
-        )
+        result = await cancellations.cancel_booking(BOOKING_ID, None, CURRENT_USER, conn, None)
 
     assert result["refund_status"] == "pending"
     assert result["razorpay_refund_id"] == "rfnd_pending"
@@ -672,26 +659,28 @@ async def test_cancel_gateway_exception_marks_failed_and_alerts_admins():
     conn.fetchval.return_value = "refund-db-1"
     notify_admins = AsyncMock()
 
-    with patch.object(
-        cancellations,
-        "evaluate_cancellation_eligibility",
-        return_value=(
-            True,
-            "",
-            {"expected_refund": 500.0, "cancellation_charge": 0.0, "has_payment": True},
+    with (
+        patch.object(
+            cancellations,
+            "evaluate_cancellation_eligibility",
+            return_value=(
+                True,
+                "",
+                {"expected_refund": 500.0, "cancellation_charge": 0.0, "has_payment": True},
+            ),
         ),
-    ), patch.object(
-        cancellations,
-        "initiate_razorpay_refund",
-        new=AsyncMock(side_effect=RuntimeError("Gateway down")),
-    ), patch.object(
-        cancellations,
-        "notify_admins",
-        new=notify_admins,
+        patch.object(
+            cancellations,
+            "initiate_razorpay_refund",
+            new=AsyncMock(side_effect=RuntimeError("Gateway down")),
+        ),
+        patch.object(
+            cancellations,
+            "notify_admins",
+            new=notify_admins,
+        ),
     ):
-        result = await cancellations.cancel_booking(
-            BOOKING_ID, None, CURRENT_USER, conn, None
-        )
+        result = await cancellations.cancel_booking(BOOKING_ID, None, CURRENT_USER, conn, None)
 
     assert result["refund_status"] == "failed"
     assert result["razorpay_refund_id"] is None
@@ -708,30 +697,33 @@ async def test_cancel_notification_branches_success_and_email():
     create_notification = AsyncMock()
     send_email = AsyncMock()
 
-    with patch.object(
-        cancellations,
-        "evaluate_cancellation_eligibility",
-        return_value=(
-            True,
-            "",
-            {"expected_refund": 500.0, "cancellation_charge": 0.0, "has_payment": True},
+    with (
+        patch.object(
+            cancellations,
+            "evaluate_cancellation_eligibility",
+            return_value=(
+                True,
+                "",
+                {"expected_refund": 500.0, "cancellation_charge": 0.0, "has_payment": True},
+            ),
         ),
-    ), patch.object(
-        cancellations,
-        "initiate_razorpay_refund",
-        new=AsyncMock(return_value="rfnd_notify"),
-    ), patch.object(
-        cancellations,
-        "create_notification",
-        new=create_notification,
-    ), patch.object(
-        cancellations,
-        "send_cancellation_email",
-        new=send_email,
+        patch.object(
+            cancellations,
+            "initiate_razorpay_refund",
+            new=AsyncMock(return_value="rfnd_notify"),
+        ),
+        patch.object(
+            cancellations,
+            "create_notification",
+            new=create_notification,
+        ),
+        patch.object(
+            cancellations,
+            "send_cancellation_email",
+            new=send_email,
+        ),
     ):
-        result = await cancellations.cancel_booking(
-            BOOKING_ID, None, CURRENT_USER, conn, None
-        )
+        result = await cancellations.cancel_booking(BOOKING_ID, None, CURRENT_USER, conn, None)
 
     assert result["refund_status"] == "refunded"
     assert create_notification.await_count == 2
@@ -745,26 +737,28 @@ async def test_cancel_notification_exception_is_swallowed():
     conn.fetchrow.side_effect = [row, POLICY]
     conn.fetchval.return_value = "refund-db-1"
 
-    with patch.object(
-        cancellations,
-        "evaluate_cancellation_eligibility",
-        return_value=(
-            True,
-            "",
-            {"expected_refund": 0.0, "cancellation_charge": 0.0, "has_payment": False},
+    with (
+        patch.object(
+            cancellations,
+            "evaluate_cancellation_eligibility",
+            return_value=(
+                True,
+                "",
+                {"expected_refund": 0.0, "cancellation_charge": 0.0, "has_payment": False},
+            ),
         ),
-    ), patch.object(
-        cancellations,
-        "create_notification",
-        new=AsyncMock(side_effect=RuntimeError("notification failed")),
-    ), patch.object(
-        cancellations,
-        "send_cancellation_email",
-        new=AsyncMock(side_effect=RuntimeError("email failed")),
+        patch.object(
+            cancellations,
+            "create_notification",
+            new=AsyncMock(side_effect=RuntimeError("notification failed")),
+        ),
+        patch.object(
+            cancellations,
+            "send_cancellation_email",
+            new=AsyncMock(side_effect=RuntimeError("email failed")),
+        ),
     ):
-        result = await cancellations.cancel_booking(
-            BOOKING_ID, None, CURRENT_USER, conn, None
-        )
+        result = await cancellations.cancel_booking(BOOKING_ID, None, CURRENT_USER, conn, None)
 
     assert result["status"] == "cancelled"
 
@@ -777,22 +771,23 @@ async def test_cancel_without_user_id_skips_user_notification():
 
     create_notification = AsyncMock()
 
-    with patch.object(
-        cancellations,
-        "evaluate_cancellation_eligibility",
-        return_value=(
-            True,
-            "",
-            {"expected_refund": 0.0, "cancellation_charge": 0.0, "has_payment": False},
+    with (
+        patch.object(
+            cancellations,
+            "evaluate_cancellation_eligibility",
+            return_value=(
+                True,
+                "",
+                {"expected_refund": 0.0, "cancellation_charge": 0.0, "has_payment": False},
+            ),
         ),
-    ), patch.object(
-        cancellations,
-        "create_notification",
-        new=create_notification,
+        patch.object(
+            cancellations,
+            "create_notification",
+            new=create_notification,
+        ),
     ):
-        result = await cancellations.cancel_booking(
-            BOOKING_ID, None, {}, conn, None
-        )
+        result = await cancellations.cancel_booking(BOOKING_ID, None, {}, conn, None)
 
     assert result["refund_initiated"] is False
     create_notification.assert_not_awaited()
@@ -805,35 +800,36 @@ async def test_cancel_message_for_failed_refund():
     conn.fetchrow.side_effect = [row, POLICY]
     conn.fetchval.return_value = "refund-db-1"
 
-    with patch.object(
-        cancellations,
-        "evaluate_cancellation_eligibility",
-        return_value=(
-            True,
-            "",
-            {"expected_refund": 500.0, "cancellation_charge": 0.0, "has_payment": True},
+    with (
+        patch.object(
+            cancellations,
+            "evaluate_cancellation_eligibility",
+            return_value=(
+                True,
+                "",
+                {"expected_refund": 500.0, "cancellation_charge": 0.0, "has_payment": True},
+            ),
         ),
-    ), patch.object(
-        cancellations,
-        "initiate_razorpay_refund",
-        new=AsyncMock(side_effect=RuntimeError("Gateway down")),
-    ), patch.object(
-        cancellations,
-        "notify_admins",
-        new=AsyncMock(),
+        patch.object(
+            cancellations,
+            "initiate_razorpay_refund",
+            new=AsyncMock(side_effect=RuntimeError("Gateway down")),
+        ),
+        patch.object(
+            cancellations,
+            "notify_admins",
+            new=AsyncMock(),
+        ),
     ):
-        result = await cancellations.cancel_booking(
-            BOOKING_ID, None, CURRENT_USER, conn, None
-        )
+        result = await cancellations.cancel_booking(BOOKING_ID, None, CURRENT_USER, conn, None)
 
-    assert result["message"].startswith(
-        "Booking cancelled. Automatic gateway refund failed"
-    )
+    assert result["message"].startswith("Booking cancelled. Automatic gateway refund failed")
 
 
 # ---------------------------------------------------------------------------
 # Refund status endpoint
 # ---------------------------------------------------------------------------
+
 
 @pytest.mark.asyncio
 async def test_refund_status_with_refund_record():
@@ -862,9 +858,7 @@ async def test_refund_status_with_refund_record():
         },
     ]
 
-    result = await cancellations.get_booking_refund_status(
-        BOOKING_ID, CURRENT_USER, conn
-    )
+    result = await cancellations.get_booking_refund_status(BOOKING_ID, CURRENT_USER, conn)
 
     assert result["booking_status"] == "confirmed"
     assert result["refund_status"] == "refunded"
@@ -884,9 +878,7 @@ async def test_refund_status_uses_booking_status_when_refund_status_exists():
     )
     conn.fetchrow.side_effect = [row, None]
 
-    result = await cancellations.get_booking_refund_status(
-        BOOKING_ID, CURRENT_USER, conn
-    )
+    result = await cancellations.get_booking_refund_status(BOOKING_ID, CURRENT_USER, conn)
 
     assert result["refund_status"] == "refunded"
     assert result["refund"] is None
@@ -900,9 +892,7 @@ async def test_refund_status_handles_refund_query_exception():
         Exception("refund query failed"),
     ]
 
-    result = await cancellations.get_booking_refund_status(
-        BOOKING_ID, CURRENT_USER, conn
-    )
+    result = await cancellations.get_booking_refund_status(BOOKING_ID, CURRENT_USER, conn)
 
     assert result["refund"] is None
     assert result["refund_status"] == "not_applicable"
@@ -911,6 +901,7 @@ async def test_refund_status_handles_refund_query_exception():
 # ---------------------------------------------------------------------------
 # Webhook coverage
 # ---------------------------------------------------------------------------
+
 
 def make_request(payload):
     request = Mock()
@@ -925,9 +916,7 @@ async def test_webhook_secret_missing():
 
     with patch.object(cancellations, "RAZORPAY_WEBHOOK_SECRET", ""):
         with pytest.raises(HTTPException) as exc:
-            await cancellations.razorpay_refund_webhook(
-                request, "sig", conn
-            )
+            await cancellations.razorpay_refund_webhook(request, "sig", conn)
 
     assert exc.value.status_code == 500
 
@@ -939,9 +928,7 @@ async def test_webhook_missing_signature():
 
     with patch.object(cancellations, "RAZORPAY_WEBHOOK_SECRET", "secret"):
         with pytest.raises(HTTPException) as exc:
-            await cancellations.razorpay_refund_webhook(
-                request, None, conn
-            )
+            await cancellations.razorpay_refund_webhook(request, None, conn)
 
     assert exc.value.status_code == 400
     assert "Invalid webhook signature" in exc.value.detail
@@ -952,15 +939,16 @@ async def test_webhook_invalid_signature():
     conn = make_conn()
     request = make_request({})
 
-    with patch.object(cancellations, "RAZORPAY_WEBHOOK_SECRET", "secret"), patch.object(
-        cancellations,
-        "verify_razorpay_webhook_signature",
-        return_value=False,
+    with (
+        patch.object(cancellations, "RAZORPAY_WEBHOOK_SECRET", "secret"),
+        patch.object(
+            cancellations,
+            "verify_razorpay_webhook_signature",
+            return_value=False,
+        ),
     ):
         with pytest.raises(HTTPException) as exc:
-            await cancellations.razorpay_refund_webhook(
-                request, "bad", conn
-            )
+            await cancellations.razorpay_refund_webhook(request, "bad", conn)
 
     assert exc.value.status_code == 400
 
@@ -971,15 +959,16 @@ async def test_webhook_invalid_json():
     request = Mock()
     request.body = AsyncMock(return_value=b"{not-json")
 
-    with patch.object(cancellations, "RAZORPAY_WEBHOOK_SECRET", "secret"), patch.object(
-        cancellations,
-        "verify_razorpay_webhook_signature",
-        return_value=True,
+    with (
+        patch.object(cancellations, "RAZORPAY_WEBHOOK_SECRET", "secret"),
+        patch.object(
+            cancellations,
+            "verify_razorpay_webhook_signature",
+            return_value=True,
+        ),
     ):
         with pytest.raises(HTTPException) as exc:
-            await cancellations.razorpay_refund_webhook(
-                request, "sig", conn
-            )
+            await cancellations.razorpay_refund_webhook(request, "sig", conn)
 
     assert exc.value.status_code == 400
     assert exc.value.detail == "Invalid JSON payload"
@@ -988,19 +977,22 @@ async def test_webhook_invalid_json():
 @pytest.mark.asyncio
 async def test_webhook_no_refund_entity():
     conn = make_conn()
-    request = make_request({
-        "event": "refund.processed",
-        "payload": {"refund": {"entity": {}}},
-    })
+    request = make_request(
+        {
+            "event": "refund.processed",
+            "payload": {"refund": {"entity": {}}},
+        }
+    )
 
-    with patch.object(cancellations, "RAZORPAY_WEBHOOK_SECRET", "secret"), patch.object(
-        cancellations,
-        "verify_razorpay_webhook_signature",
-        return_value=True,
+    with (
+        patch.object(cancellations, "RAZORPAY_WEBHOOK_SECRET", "secret"),
+        patch.object(
+            cancellations,
+            "verify_razorpay_webhook_signature",
+            return_value=True,
+        ),
     ):
-        result = await cancellations.razorpay_refund_webhook(
-            request, "sig", conn
-        )
+        result = await cancellations.razorpay_refund_webhook(request, "sig", conn)
 
     assert result == {"status": "ignored", "reason": "No refund entity found"}
 
@@ -1008,28 +1000,31 @@ async def test_webhook_no_refund_entity():
 @pytest.mark.asyncio
 async def test_webhook_demo_transfer_refund_is_ignored():
     conn = make_conn()
-    request = make_request({
-        "event": "refund.processed",
-        "payload": {
-            "refund": {
-                "entity": {
-                    "id": "rfnd_demo",
-                    "payment_id": "pay_demo",
-                    "receipt": f"tr_{BOOKING_ID}",
-                    "notes": {"ticketflow_demo_transfer_id": BOOKING_ID},
+    request = make_request(
+        {
+            "event": "refund.processed",
+            "payload": {
+                "refund": {
+                    "entity": {
+                        "id": "rfnd_demo",
+                        "payment_id": "pay_demo",
+                        "receipt": f"tr_{BOOKING_ID}",
+                        "notes": {"ticketflow_demo_transfer_id": BOOKING_ID},
+                    }
                 }
-            }
-        },
-    })
+            },
+        }
+    )
 
-    with patch.object(cancellations, "RAZORPAY_WEBHOOK_SECRET", "secret"), patch.object(
-        cancellations,
-        "verify_razorpay_webhook_signature",
-        return_value=True,
+    with (
+        patch.object(cancellations, "RAZORPAY_WEBHOOK_SECRET", "secret"),
+        patch.object(
+            cancellations,
+            "verify_razorpay_webhook_signature",
+            return_value=True,
+        ),
     ):
-        result = await cancellations.razorpay_refund_webhook(
-            request, "sig", conn
-        )
+        result = await cancellations.razorpay_refund_webhook(request, "sig", conn)
 
     assert result["reason"] == "Transfer demo refund"
     conn.fetchrow.assert_not_awaited()
@@ -1040,26 +1035,29 @@ async def test_webhook_refund_not_mapped():
     conn = make_conn()
     conn.fetchrow.return_value = None
 
-    request = make_request({
-        "event": "refund.processed",
-        "payload": {
-            "refund": {
-                "entity": {
-                    "id": "rfnd_unknown",
-                    "payment_id": "pay_unknown",
+    request = make_request(
+        {
+            "event": "refund.processed",
+            "payload": {
+                "refund": {
+                    "entity": {
+                        "id": "rfnd_unknown",
+                        "payment_id": "pay_unknown",
+                    }
                 }
-            }
-        },
-    })
+            },
+        }
+    )
 
-    with patch.object(cancellations, "RAZORPAY_WEBHOOK_SECRET", "secret"), patch.object(
-        cancellations,
-        "verify_razorpay_webhook_signature",
-        return_value=True,
+    with (
+        patch.object(cancellations, "RAZORPAY_WEBHOOK_SECRET", "secret"),
+        patch.object(
+            cancellations,
+            "verify_razorpay_webhook_signature",
+            return_value=True,
+        ),
     ):
-        result = await cancellations.razorpay_refund_webhook(
-            request, "sig", conn
-        )
+        result = await cancellations.razorpay_refund_webhook(request, "sig", conn)
 
     assert result["reason"] == "Refund record not mapped"
 
@@ -1080,30 +1078,31 @@ async def test_webhook_refund_processed():
     create_notification = AsyncMock()
     email = AsyncMock()
 
-    request = make_request({
-        "event": "refund.processed",
-        "payload": {
-            "refund": {
-                "entity": {
-                    "id": "rfnd_processed",
-                    "payment_id": "pay_rzp",
+    request = make_request(
+        {
+            "event": "refund.processed",
+            "payload": {
+                "refund": {
+                    "entity": {
+                        "id": "rfnd_processed",
+                        "payment_id": "pay_rzp",
+                    }
                 }
-            }
-        },
-    })
+            },
+        }
+    )
 
-    with patch.object(cancellations, "RAZORPAY_WEBHOOK_SECRET", "secret"), patch.object(
-        cancellations,
-        "verify_razorpay_webhook_signature",
-        return_value=True,
-    ), patch.object(
-        cancellations, "create_notification", new=create_notification
-    ), patch.object(
-        cancellations, "send_refund_status_email", new=email
+    with (
+        patch.object(cancellations, "RAZORPAY_WEBHOOK_SECRET", "secret"),
+        patch.object(
+            cancellations,
+            "verify_razorpay_webhook_signature",
+            return_value=True,
+        ),
+        patch.object(cancellations, "create_notification", new=create_notification),
+        patch.object(cancellations, "send_refund_status_email", new=email),
     ):
-        result = await cancellations.razorpay_refund_webhook(
-            request, "sig", conn
-        )
+        result = await cancellations.razorpay_refund_webhook(request, "sig", conn)
 
     assert result == {"status": "success", "event": "refund.processed"}
     create_notification.assert_awaited_once()
@@ -1127,33 +1126,33 @@ async def test_webhook_refund_failed():
     notify_admins = AsyncMock()
     email = AsyncMock()
 
-    request = make_request({
-        "event": "refund.failed",
-        "payload": {
-            "refund": {
-                "entity": {
-                    "id": "rfnd_failed",
-                    "payment_id": "pay_rzp",
-                    "error_description": "Bank rejected refund",
+    request = make_request(
+        {
+            "event": "refund.failed",
+            "payload": {
+                "refund": {
+                    "entity": {
+                        "id": "rfnd_failed",
+                        "payment_id": "pay_rzp",
+                        "error_description": "Bank rejected refund",
+                    }
                 }
-            }
-        },
-    })
+            },
+        }
+    )
 
-    with patch.object(cancellations, "RAZORPAY_WEBHOOK_SECRET", "secret"), patch.object(
-        cancellations,
-        "verify_razorpay_webhook_signature",
-        return_value=True,
-    ), patch.object(
-        cancellations, "create_notification", new=create_notification
-    ), patch.object(
-        cancellations, "notify_admins", new=notify_admins
-    ), patch.object(
-        cancellations, "send_refund_status_email", new=email
+    with (
+        patch.object(cancellations, "RAZORPAY_WEBHOOK_SECRET", "secret"),
+        patch.object(
+            cancellations,
+            "verify_razorpay_webhook_signature",
+            return_value=True,
+        ),
+        patch.object(cancellations, "create_notification", new=create_notification),
+        patch.object(cancellations, "notify_admins", new=notify_admins),
+        patch.object(cancellations, "send_refund_status_email", new=email),
     ):
-        result = await cancellations.razorpay_refund_webhook(
-            request, "sig", conn
-        )
+        result = await cancellations.razorpay_refund_webhook(request, "sig", conn)
 
     assert result["event"] == "refund.failed"
     create_notification.assert_awaited_once()
@@ -1174,26 +1173,29 @@ async def test_webhook_unknown_event_still_returns_success():
         "user_name": "",
     }
 
-    request = make_request({
-        "event": "refund.created",
-        "payload": {
-            "refund": {
-                "entity": {
-                    "id": "rfnd_created",
-                    "payment_id": "pay_rzp",
+    request = make_request(
+        {
+            "event": "refund.created",
+            "payload": {
+                "refund": {
+                    "entity": {
+                        "id": "rfnd_created",
+                        "payment_id": "pay_rzp",
+                    }
                 }
-            }
-        },
-    })
+            },
+        }
+    )
 
-    with patch.object(cancellations, "RAZORPAY_WEBHOOK_SECRET", "secret"), patch.object(
-        cancellations,
-        "verify_razorpay_webhook_signature",
-        return_value=True,
+    with (
+        patch.object(cancellations, "RAZORPAY_WEBHOOK_SECRET", "secret"),
+        patch.object(
+            cancellations,
+            "verify_razorpay_webhook_signature",
+            return_value=True,
+        ),
     ):
-        result = await cancellations.razorpay_refund_webhook(
-            request, "sig", conn
-        )
+        result = await cancellations.razorpay_refund_webhook(request, "sig", conn)
 
     assert result == {"status": "success", "event": "refund.created"}
 
@@ -1201,6 +1203,7 @@ async def test_webhook_unknown_event_still_returns_success():
 # ---------------------------------------------------------------------------
 # Admin endpoints
 # ---------------------------------------------------------------------------
+
 
 @pytest.mark.asyncio
 async def test_admin_list_without_filters():
@@ -1214,7 +1217,14 @@ async def test_admin_list_without_filters():
         conn=conn,
     )
 
-    assert result == [{"booking_id": BOOKING_ID, "refund_status": "pending", "refund_status_label": "Refund pending"}]
+    assert result == [
+        {
+            "booking_id": BOOKING_ID,
+            "refund_status": "pending",
+            "refund_status_label": "Refund pending",
+            "detailed_refund_status": None,
+        }
+    ]
     assert conn.fetch.await_args.args[1:] == ()
 
 
@@ -1345,9 +1355,7 @@ async def test_admin_retry_refund_processing_dict_response():
     with patch.object(
         cancellations,
         "initiate_razorpay_refund",
-        new=AsyncMock(
-            return_value={"id": "rfnd_processing", "status": "pending"}
-        ),
+        new=AsyncMock(return_value={"id": "rfnd_processing", "status": "pending"}),
     ):
         result = await cancellations.retry_failed_refund(
             "refund-1",
@@ -1384,7 +1392,4 @@ async def test_admin_retry_refund_failure_updates_record_and_raises_500():
 
     assert exc.value.status_code == 500
     assert "could not be retried" in exc.value.detail
-    assert any(
-        "SET status = 'FAILED'" in c.args[0]
-        for c in conn.execute.await_args_list
-    )
+    assert any("SET status = 'FAILED'" in c.args[0] for c in conn.execute.await_args_list)

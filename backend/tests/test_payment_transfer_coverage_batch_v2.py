@@ -1,10 +1,8 @@
-
 import importlib
 import asyncio
 import hashlib
 import hmac
 import json
-import re
 from contextlib import asynccontextmanager
 from decimal import Decimal
 from unittest.mock import AsyncMock, MagicMock, Mock, patch
@@ -63,6 +61,7 @@ def gp(status="captured", amount=4900):
 # payment_retry.py
 # ---------------------------------------------------------------------------
 
+
 @pytest.mark.parametrize(
     "statuses, expected",
     [
@@ -104,10 +103,12 @@ def test_payment_retry_describe_none_and_unknown_details():
 @pytest.mark.asyncio
 async def test_payment_retry_lookup_success_records_response(audit_rows):
     conn = AsyncMock()
-    lookup = AsyncMock(return_value=[
-        {"id": "pay1", "status": "failed", "method": "card"},
-        {"id": "pay2", "status": "failed", "method": "upi"},
-    ])
+    lookup = AsyncMock(
+        return_value=[
+            {"id": "pay1", "status": "failed", "method": "card"},
+            {"id": "pay2", "status": "failed", "method": "upi"},
+        ]
+    )
     out = await payment_retry.check_attempts(conn, None, BOOKING, USER, ORDER, lookup=lookup)
     assert out["state"] == payment_retry.FAILED
     assert out["attempts"] == 2
@@ -143,9 +144,11 @@ async def test_payment_retry_open_order_lookup_and_invalid_gateway_payload():
 # payment_recovery.py
 # ---------------------------------------------------------------------------
 
+
 def signed_webhook(event="payment.captured", created_at=None):
     if created_at is None:
         import time
+
         created_at = int(time.time())
     payload = {
         "event": event,
@@ -217,6 +220,7 @@ async def test_recovery_queue_webhook_bad_event_id_and_timestamp():
     assert exc.value.status_code == 400
 
     import time
+
     old_body, _, _ = signed_webhook(created_at=int(time.time()) - 8 * 86400)
     old_sig = hmac.new(secret.encode(), old_body, hashlib.sha256).hexdigest()
     with pytest.raises(HTTPException) as exc2:
@@ -245,7 +249,9 @@ async def test_recovery_process_webhook_no_row():
 async def test_recovery_process_webhook_missing_order_retries():
     conn = tx_conn()
     conn.fetchrow.return_value = {
-        "razorpay_order_id": ORDER, "attempts": 1, "event_id": "evt1",
+        "razorpay_order_id": ORDER,
+        "attempts": 1,
+        "event_id": "evt1",
     }
     with patch.object(payment_recovery, "get_locked_order", AsyncMock(return_value=None)):
         assert await payment_recovery.process_webhook(conn) is True
@@ -256,7 +262,9 @@ async def test_recovery_process_webhook_missing_order_retries():
 async def test_recovery_process_webhook_unknown_order_after_retry_limit():
     conn = tx_conn()
     conn.fetchrow.return_value = {
-        "razorpay_order_id": ORDER, "attempts": 4, "event_id": "evt1",
+        "razorpay_order_id": ORDER,
+        "attempts": 4,
+        "event_id": "evt1",
         "event_type": "payment.captured",
     }
     with patch.object(payment_recovery, "get_locked_order", AsyncMock(return_value=None)):
@@ -268,9 +276,13 @@ async def test_recovery_process_webhook_unknown_order_after_retry_limit():
 async def test_recovery_process_webhook_capture():
     conn = tx_conn()
     conn.fetchrow.return_value = {
-        "razorpay_order_id": ORDER, "attempts": 0, "event_id": "evt1",
-        "event_type": "payment.captured", "razorpay_payment_id": PAYMENT,
-        "amount_paise": 4900, "currency": "INR",
+        "razorpay_order_id": ORDER,
+        "attempts": 0,
+        "event_id": "evt1",
+        "event_type": "payment.captured",
+        "razorpay_payment_id": PAYMENT,
+        "amount_paise": 4900,
+        "currency": "INR",
     }
     with patch.object(payment_recovery, "get_locked_order", AsyncMock(return_value=order_row())):
         with patch.object(payment_recovery, "finalize_capture", AsyncMock(return_value="success")) as final:
@@ -283,7 +295,9 @@ async def test_recovery_process_webhook_capture():
 async def test_recovery_process_webhook_failed_payment():
     conn = tx_conn()
     conn.fetchrow.return_value = {
-        "razorpay_order_id": ORDER, "attempts": 0, "event_id": "evt1",
+        "razorpay_order_id": ORDER,
+        "attempts": 0,
+        "event_id": "evt1",
         "event_type": "payment.failed",
     }
     with patch.object(payment_recovery, "get_locked_order", AsyncMock(return_value=order_row())):
@@ -295,7 +309,9 @@ async def test_recovery_process_webhook_failed_payment():
 async def test_recovery_process_webhook_exception_retries():
     conn = tx_conn()
     conn.fetchrow.return_value = {
-        "razorpay_order_id": ORDER, "attempts": 2, "event_id": "evt1",
+        "razorpay_order_id": ORDER,
+        "attempts": 2,
+        "event_id": "evt1",
     }
     with patch.object(payment_recovery, "get_locked_order", AsyncMock(side_effect=RuntimeError("db"))):
         assert await payment_recovery.process_webhook(conn) is True
@@ -310,7 +326,9 @@ def test_recovery_retry_seconds(attempts, expected):
 @pytest.mark.asyncio
 async def test_recovery_check_order_gateway_failure(monkeypatch):
     conn = tx_conn()
-    monkeypatch.setattr(payment_recovery, "fetch_order_payments", AsyncMock(side_effect=payment_recovery.GatewayUnavailable()))
+    monkeypatch.setattr(
+        payment_recovery, "fetch_order_payments", AsyncMock(side_effect=payment_recovery.GatewayUnavailable())
+    )
     with pytest.raises(payment_recovery.GatewayUnavailable):
         await payment_recovery.check_order(conn, ORDER)
 
@@ -327,9 +345,15 @@ async def test_recovery_check_order_missing_order():
 async def test_recovery_check_order_captured_reloads_order():
     conn = tx_conn()
     conn.fetchrow.side_effect = [order_row(), order_row()]
-    with patch.object(payment_recovery, "fetch_order_payments", AsyncMock(return_value=[
-        {"id": PAYMENT, "order_id": ORDER, "amount": 4900, "currency": "INR", "status": "captured"},
-    ])):
+    with patch.object(
+        payment_recovery,
+        "fetch_order_payments",
+        AsyncMock(
+            return_value=[
+                {"id": PAYMENT, "order_id": ORDER, "amount": 4900, "currency": "INR", "status": "captured"},
+            ]
+        ),
+    ):
         with patch.object(payment_recovery, "finalize_capture", AsyncMock(return_value="success")) as final:
             await payment_recovery.check_order(conn, ORDER)
     final.assert_awaited_once()
@@ -352,24 +376,39 @@ async def test_recovery_check_order_inactive_returns(order_status, booking_statu
 async def test_recovery_check_order_authorized_keeps_inventory_protected():
     conn = tx_conn()
     conn.fetchrow.return_value = order_row()
-    with patch.object(payment_recovery, "fetch_order_payments", AsyncMock(return_value=[
-        {"id": PAYMENT, "order_id": ORDER, "amount": 4900, "currency": "INR", "status": "authorized"},
-    ])):
+    with patch.object(
+        payment_recovery,
+        "fetch_order_payments",
+        AsyncMock(
+            return_value=[
+                {"id": PAYMENT, "order_id": ORDER, "amount": 4900, "currency": "INR", "status": "authorized"},
+            ]
+        ),
+    ):
         await payment_recovery.check_order(conn, ORDER)
     assert any("verification_pending" in c.args[0] for c in conn.execute.await_args_list)
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize("expire, due, show_open", [
-    (True, True, True),
-    (True, False, False),
-])
+@pytest.mark.parametrize(
+    "expire, due, show_open",
+    [
+        (True, True, True),
+        (True, False, False),
+    ],
+)
 async def test_recovery_check_order_expire_releases_booking(expire, due, show_open):
     conn = tx_conn()
     conn.fetchrow.return_value = order_row(due=due, show_open=show_open)
-    with patch.object(payment_recovery, "fetch_order_payments", AsyncMock(return_value=[
-        {"id": PAYMENT, "order_id": ORDER, "amount": 4900, "currency": "INR", "status": "failed"},
-    ])):
+    with patch.object(
+        payment_recovery,
+        "fetch_order_payments",
+        AsyncMock(
+            return_value=[
+                {"id": PAYMENT, "order_id": ORDER, "amount": 4900, "currency": "INR", "status": "failed"},
+            ]
+        ),
+    ):
         with patch.object(payment_recovery, "release_booking", AsyncMock()) as release:
             await payment_recovery.check_order(conn, ORDER, expire=expire)
     release.assert_awaited_once_with(conn, BOOKING, "show-1")
@@ -379,9 +418,15 @@ async def test_recovery_check_order_expire_releases_booking(expire, due, show_op
 async def test_recovery_check_order_failed_updates_recovery():
     conn = tx_conn()
     conn.fetchrow.return_value = order_row()
-    with patch.object(payment_recovery, "fetch_order_payments", AsyncMock(return_value=[
-        {"id": PAYMENT, "order_id": ORDER, "amount": 4900, "currency": "INR", "status": "failed"},
-    ])):
+    with patch.object(
+        payment_recovery,
+        "fetch_order_payments",
+        AsyncMock(
+            return_value=[
+                {"id": PAYMENT, "order_id": ORDER, "amount": 4900, "currency": "INR", "status": "failed"},
+            ]
+        ),
+    ):
         await payment_recovery.check_order(conn, ORDER)
     assert any("recovery_attempts = 0" in c.args[0] for c in conn.execute.await_args_list)
 
@@ -389,9 +434,15 @@ async def test_recovery_check_order_failed_updates_recovery():
 @pytest.mark.asyncio
 async def test_recovery_check_order_rejects_wrong_order_payment():
     conn = tx_conn()
-    with patch.object(payment_recovery, "fetch_order_payments", AsyncMock(return_value=[
-        {"id": PAYMENT, "order_id": "other", "amount": 4900, "currency": "INR", "status": "captured"},
-    ])):
+    with patch.object(
+        payment_recovery,
+        "fetch_order_payments",
+        AsyncMock(
+            return_value=[
+                {"id": PAYMENT, "order_id": "other", "amount": 4900, "currency": "INR", "status": "captured"},
+            ]
+        ),
+    ):
         with pytest.raises(payment_recovery.GatewayUnavailable):
             await payment_recovery.check_order(conn, ORDER)
 
@@ -443,7 +494,7 @@ async def test_recovery_recover_one_order_no_row():
 async def test_recovery_recover_one_order_error_schedules_retry():
     conn = tx_conn()
     conn.fetchrow.return_value = {"id": "row1", "razorpay_order_id": ORDER, "recovery_attempts": 2}
-    with patch.object(payment_recovery, "check_order", AsyncMock(side_effect=RuntimeError("gateway"))) as check:
+    with patch.object(payment_recovery, "check_order", AsyncMock(side_effect=RuntimeError("gateway"))):
         await payment_recovery.recover_one_order(conn)
     assert any("recovery_attempts = recovery_attempts + 1" in c.args[0] for c in conn.execute.await_args_list)
 
@@ -459,7 +510,10 @@ async def test_recovery_ticket_email_no_row():
 async def test_recovery_ticket_email_success():
     conn = tx_conn()
     conn.fetchrow.return_value = {
-        "id": "po1", "booking_id": BOOKING, "created_by": USER, "ticket_email_attempts": 1,
+        "id": "po1",
+        "booking_id": BOOKING,
+        "created_by": USER,
+        "ticket_email_attempts": 1,
     }
     send = AsyncMock()
     await payment_recovery.deliver_one_ticket_email(conn, send)
@@ -471,7 +525,10 @@ async def test_recovery_ticket_email_success():
 async def test_recovery_ticket_email_failure():
     conn = tx_conn()
     conn.fetchrow.return_value = {
-        "id": "po1", "booking_id": BOOKING, "created_by": USER, "ticket_email_attempts": 1,
+        "id": "po1",
+        "booking_id": BOOKING,
+        "created_by": USER,
+        "ticket_email_attempts": 1,
     }
     send = AsyncMock(side_effect=RuntimeError("smtp"))
     await payment_recovery.deliver_one_ticket_email(conn, send)
@@ -481,6 +538,7 @@ async def test_recovery_ticket_email_failure():
 # ---------------------------------------------------------------------------
 # payment_audit.py
 # ---------------------------------------------------------------------------
+
 
 def test_audit_sensitive_and_allowed_keys():
     assert payment_audit._is_sensitive("password")
@@ -668,10 +726,13 @@ async def test_audit_record_swallows_write_failure(monkeypatch):
     await payment_audit.record(payment_audit.AuditEvent("op"))
 
 
-@pytest.mark.parametrize("exc, expected", [
-    (TimeoutError(), "gateway_error"),
-    (ValueError(), "app_error"),
-])
+@pytest.mark.parametrize(
+    "exc, expected",
+    [
+        (TimeoutError(), "gateway_error"),
+        (ValueError(), "app_error"),
+    ],
+)
 def test_audit_classify_exception(exc, expected):
     assert payment_audit.classify_exception(exc) == expected
 
@@ -710,6 +771,7 @@ async def test_audit_context_generic_exception():
 # transfer_demo_payments.py
 # ---------------------------------------------------------------------------
 
+
 def demo_row(**overrides):
     row = {
         "transfer_id": TRANSFER,
@@ -725,14 +787,17 @@ def demo_row(**overrides):
     return row
 
 
-@pytest.mark.parametrize("value, expected", [
-    ("pay_abc123", True),
-    ("pay_A1", True),
-    ("pay-", False),
-    ("", False),
-    (None, False),
-    (123, False),
-])
+@pytest.mark.parametrize(
+    "value, expected",
+    [
+        ("pay_abc123", True),
+        ("pay_A1", True),
+        ("pay-", False),
+        ("", False),
+        (None, False),
+        (123, False),
+    ],
+)
 def test_demo_payment_id_validation(value, expected):
     assert demo.payment_id_valid(value) is expected
 
@@ -748,6 +813,7 @@ async def test_demo_gateway_disabled():
 @pytest.mark.asyncio
 async def test_demo_gateway_bad_json_and_http_error():
     import httpx
+
     resp = MagicMock()
     resp.raise_for_status.side_effect = httpx.HTTPStatusError(
         "bad", request=MagicMock(), response=MagicMock(status_code=400)
@@ -783,10 +849,20 @@ async def test_demo_open_checkout_rejects_expired_and_unavailable():
     conn = MagicMock()
     conn.transaction = lambda: _fake_tx()
     with patch.object(demo, "enabled", return_value=True):
-        with patch.object(demo.transfers, "_load_for_update", AsyncMock(return_value={
-            "to_user_id": "friend", "requested_share_paise": 100, "status": "pending",
-            "ticket_used": False, "ticket_status": "valid", "booking_status": "confirmed",
-        })):
+        with patch.object(
+            demo.transfers,
+            "_load_for_update",
+            AsyncMock(
+                return_value={
+                    "to_user_id": "friend",
+                    "requested_share_paise": 100,
+                    "status": "pending",
+                    "ticket_used": False,
+                    "ticket_status": "valid",
+                    "booking_status": "confirmed",
+                }
+            ),
+        ):
             conn.fetchval = AsyncMock(return_value=False)
             with pytest.raises(TransferError, match="expired"):
                 await demo.open_checkout(conn, TRANSFER, "friend")
@@ -797,10 +873,20 @@ async def test_demo_open_checkout_rejects_wrong_recipient():
     conn = MagicMock()
     conn.transaction = lambda: _fake_tx()
     with patch.object(demo, "enabled", return_value=True):
-        with patch.object(demo.transfers, "_load_for_update", AsyncMock(return_value={
-            "to_user_id": "other", "requested_share_paise": 100, "status": "pending",
-            "ticket_used": False, "ticket_status": "valid", "booking_status": "confirmed",
-        })):
+        with patch.object(
+            demo.transfers,
+            "_load_for_update",
+            AsyncMock(
+                return_value={
+                    "to_user_id": "other",
+                    "requested_share_paise": 100,
+                    "status": "pending",
+                    "ticket_used": False,
+                    "ticket_status": "valid",
+                    "booking_status": "confirmed",
+                }
+            ),
+        ):
             with pytest.raises(TransferError, match="Transfer not found"):
                 await demo.open_checkout(conn, TRANSFER, "friend")
 
@@ -811,18 +897,47 @@ async def test_demo_open_checkout_rejects_bad_original_payment():
     conn.transaction = lambda: _fake_tx()
     conn.fetchval = AsyncMock(return_value=True)
     conn.fetchrow = AsyncMock(return_value=None)
-    with patch.object(demo, "enabled", return_value=True), \
-         patch.object(demo.transfers, "_load_for_update", AsyncMock(return_value={
-             "to_user_id": "friend", "requested_share_paise": 100, "status": "pending",
-             "ticket_used": False, "ticket_status": "valid", "booking_status": "confirmed",
-         })), \
-         patch.object(demo.transfers, "quote_demo_share", AsyncMock(return_value={
-             "transaction_id": "pay_original", "amount": 100, "captured_paise": 100,
-         })), \
-         patch.object(demo, "gateway", AsyncMock(return_value={
-             "id": "pay_original", "status": "failed", "currency": "INR",
-             "amount": 100, "amount_refunded": 0,
-         })):
+    with (
+        patch.object(demo, "enabled", return_value=True),
+        patch.object(
+            demo.transfers,
+            "_load_for_update",
+            AsyncMock(
+                return_value={
+                    "to_user_id": "friend",
+                    "requested_share_paise": 100,
+                    "status": "pending",
+                    "ticket_used": False,
+                    "ticket_status": "valid",
+                    "booking_status": "confirmed",
+                }
+            ),
+        ),
+        patch.object(
+            demo.transfers,
+            "quote_demo_share",
+            AsyncMock(
+                return_value={
+                    "transaction_id": "pay_original",
+                    "amount": 100,
+                    "captured_paise": 100,
+                }
+            ),
+        ),
+        patch.object(
+            demo,
+            "gateway",
+            AsyncMock(
+                return_value={
+                    "id": "pay_original",
+                    "status": "failed",
+                    "currency": "INR",
+                    "amount": 100,
+                    "amount_refunded": 0,
+                }
+            ),
+        ),
+    ):
         with pytest.raises(TransferError, match="original test payment"):
             await demo.open_checkout(conn, TRANSFER, "friend")
 
@@ -834,22 +949,60 @@ async def test_demo_open_checkout_rejects_amount_changed_and_invalid_order():
     conn.fetchval = AsyncMock(return_value=True)
     conn.fetchrow = AsyncMock(return_value=None)
     base = {
-        "to_user_id": "friend", "requested_share_paise": 100, "status": "pending",
-        "ticket_used": False, "ticket_status": "valid", "booking_status": "confirmed",
+        "to_user_id": "friend",
+        "requested_share_paise": 100,
+        "status": "pending",
+        "ticket_used": False,
+        "ticket_status": "valid",
+        "booking_status": "confirmed",
     }
-    with patch.object(demo, "enabled", return_value=True), patch.object(demo.transfers, "_load_for_update", AsyncMock(return_value=base)):
-        with patch.object(demo.transfers, "quote_demo_share", AsyncMock(return_value={
-            "transaction_id": "pay_original", "amount": 99, "captured_paise": 100,
-        })):
+    with (
+        patch.object(demo, "enabled", return_value=True),
+        patch.object(demo.transfers, "_load_for_update", AsyncMock(return_value=base)),
+    ):
+        with patch.object(
+            demo.transfers,
+            "quote_demo_share",
+            AsyncMock(
+                return_value={
+                    "transaction_id": "pay_original",
+                    "amount": 99,
+                    "captured_paise": 100,
+                }
+            ),
+        ):
             with pytest.raises(TransferError, match="amount changed"):
                 await demo.open_checkout(conn, TRANSFER, "friend")
 
-        with patch.object(demo.transfers, "quote_demo_share", AsyncMock(return_value={
-            "transaction_id": "pay_original", "amount": 100, "captured_paise": 100,
-        })), patch.object(demo, "gateway", AsyncMock(side_effect=[
-            {"id": "pay_original", "status": "captured", "currency": "INR", "amount": 100, "amount_refunded": 0},
-            {"id": "bad", "amount": 100, "currency": "INR"},
-        ])):
+        with (
+            patch.object(
+                demo.transfers,
+                "quote_demo_share",
+                AsyncMock(
+                    return_value={
+                        "transaction_id": "pay_original",
+                        "amount": 100,
+                        "captured_paise": 100,
+                    }
+                ),
+            ),
+            patch.object(
+                demo,
+                "gateway",
+                AsyncMock(
+                    side_effect=[
+                        {
+                            "id": "pay_original",
+                            "status": "captured",
+                            "currency": "INR",
+                            "amount": 100,
+                            "amount_refunded": 0,
+                        },
+                        {"id": "bad", "amount": 100, "currency": "INR"},
+                    ]
+                ),
+            ),
+        ):
             with pytest.raises(TransferError, match="invalid test order"):
                 await demo.open_checkout(conn, TRANSFER, "friend")
 
@@ -864,8 +1017,18 @@ async def test_demo_reconcile_awaits_payment():
 @pytest.mark.asyncio
 async def test_demo_reconcile_processed_or_failed_refund_short_circuit():
     conn = MagicMock()
-    assert await demo.reconcile(conn, demo_row(recipient_payment_id="pay_friend", refund_target="buyer", refund_status="processed")) == "buyer_refund_processed"
-    assert await demo.reconcile(conn, demo_row(recipient_payment_id="pay_friend", refund_target="recipient", refund_status="failed")) == "recipient_refund_failed"
+    assert (
+        await demo.reconcile(
+            conn, demo_row(recipient_payment_id="pay_friend", refund_target="buyer", refund_status="processed")
+        )
+        == "buyer_refund_processed"
+    )
+    assert (
+        await demo.reconcile(
+            conn, demo_row(recipient_payment_id="pay_friend", refund_target="recipient", refund_status="failed")
+        )
+        == "recipient_refund_failed"
+    )
 
 
 @pytest.mark.asyncio
@@ -874,13 +1037,24 @@ async def test_demo_reconcile_existing_refund(monkeypatch, status):
     conn = MagicMock()
     conn.execute = AsyncMock()
     row = demo_row(
-        recipient_payment_id="pay_friend", refund_target="buyer", refund_id="rfnd_existing",
+        recipient_payment_id="pay_friend",
+        refund_target="buyer",
+        refund_id="rfnd_existing",
         refund_status="pending",
     )
-    with patch.object(demo, "gateway", AsyncMock(return_value={
-        "payment_id": "pay_original", "amount": 100, "currency": "INR",
-        "id": "rfnd_existing", "status": status,
-    })):
+    with patch.object(
+        demo,
+        "gateway",
+        AsyncMock(
+            return_value={
+                "payment_id": "pay_original",
+                "amount": 100,
+                "currency": "INR",
+                "id": "rfnd_existing",
+                "status": status,
+            }
+        ),
+    ):
         assert await demo.reconcile(conn, row) == f"buyer_refund_{status}"
 
 
@@ -888,10 +1062,19 @@ async def test_demo_reconcile_existing_refund(monkeypatch, status):
 async def test_demo_reconcile_rejects_unverified_refund():
     conn = MagicMock()
     row = demo_row(recipient_payment_id="pay_friend", refund_target="buyer", refund_status="pending")
-    with patch.object(demo, "gateway", AsyncMock(return_value={
-        "payment_id": "wrong", "amount": 100, "currency": "INR",
-        "id": "rfnd_bad", "status": "processed",
-    })):
+    with patch.object(
+        demo,
+        "gateway",
+        AsyncMock(
+            return_value={
+                "payment_id": "wrong",
+                "amount": 100,
+                "currency": "INR",
+                "id": "rfnd_bad",
+                "status": "processed",
+            }
+        ),
+    ):
         with pytest.raises(TransferError, match="unverified refund"):
             await demo.reconcile(conn, row)
 
@@ -916,6 +1099,7 @@ async def test_demo_reconcile_pending_disabled_and_error(monkeypatch):
 # transfer_notifier.py
 # ---------------------------------------------------------------------------
 
+
 def test_notifier_rupees_and_phone():
     assert transfer_notifier._rupees(12345) == "₹123.45"
     assert transfer_notifier._rupees(None) == "the amount"
@@ -924,16 +1108,29 @@ def test_notifier_rupees_and_phone():
     assert transfer_notifier.whatsapp_number("9876543210") == "+919876543210"
 
 
-@pytest.mark.parametrize("event", [
-    "transfer.created", "transfer.accepted", "transfer.declined",
-    "transfer.cancelled", "transfer.forwarded", "transfer.payment_received",
-    "transfer.payment_returned", "other",
-])
+@pytest.mark.parametrize(
+    "event",
+    [
+        "transfer.created",
+        "transfer.accepted",
+        "transfer.declined",
+        "transfer.cancelled",
+        "transfer.forwarded",
+        "transfer.payment_received",
+        "transfer.payment_returned",
+        "other",
+    ],
+)
 def test_notifier_build_message_all_events(event):
-    title, body = transfer_notifier.build_message(event, {
-        "event_title": "Hamlet", "recipient_name": "Ravi", "sender_name": "Vatsal",
-        "amount_paise": 500,
-    })
+    title, body = transfer_notifier.build_message(
+        event,
+        {
+            "event_title": "Hamlet",
+            "recipient_name": "Ravi",
+            "sender_name": "Vatsal",
+            "amount_paise": 500,
+        },
+    )
     assert title
     assert body
 
@@ -972,7 +1169,7 @@ async def test_notifier_send_whatsapp_success_and_failure():
 
 @pytest.mark.asyncio
 async def test_notifier_send_email_uses_executor(monkeypatch):
-    run = AsyncMock()
+    _run = AsyncMock()
     loop = MagicMock()
     loop.run_in_executor = AsyncMock()
     monkeypatch.setattr(asyncio, "get_running_loop", lambda: loop)
@@ -990,20 +1187,43 @@ async def test_notifier_deliver_pending_claim_failure():
 @pytest.mark.asyncio
 async def test_notifier_deliver_pending_missing_notification_and_payload_string():
     conn = MagicMock()
-    conn.fetch = AsyncMock(return_value=[
-        {"id": "d1", "notification_id": "n1", "user_id": USER, "event_name": "transfer.created",
-         "channel": "email", "attempts": 1},
-        {"id": "d2", "notification_id": "n2", "user_id": USER, "event_name": "transfer.created",
-         "channel": "email", "attempts": 1},
-    ])
-    conn.fetchrow = AsyncMock(side_effect=[
-        None,
-        {"name": "Ravi", "email": "r@example.com", "phone": "9876543210",
-         "payload": json.dumps({"event_title": "Hamlet"})},
-    ])
+    conn.fetch = AsyncMock(
+        return_value=[
+            {
+                "id": "d1",
+                "notification_id": "n1",
+                "user_id": USER,
+                "event_name": "transfer.created",
+                "channel": "email",
+                "attempts": 1,
+            },
+            {
+                "id": "d2",
+                "notification_id": "n2",
+                "user_id": USER,
+                "event_name": "transfer.created",
+                "channel": "email",
+                "attempts": 1,
+            },
+        ]
+    )
+    conn.fetchrow = AsyncMock(
+        side_effect=[
+            None,
+            {
+                "name": "Ravi",
+                "email": "r@example.com",
+                "phone": "9876543210",
+                "payload": json.dumps({"event_title": "Hamlet"}),
+            },
+        ]
+    )
     conn.execute = AsyncMock()
-    with patch.object(transfer_notifier, "GMAIL_USER", "g"), patch.object(transfer_notifier, "GMAIL_APP_PASSWORD", "p"), \
-         patch.object(transfer_notifier, "_send_email", AsyncMock()):
+    with (
+        patch.object(transfer_notifier, "GMAIL_USER", "g"),
+        patch.object(transfer_notifier, "GMAIL_APP_PASSWORD", "p"),
+        patch.object(transfer_notifier, "_send_email", AsyncMock()),
+    ):
         assert await transfer_notifier.deliver_pending(conn) == 1
     assert conn.execute.await_count >= 2
 
@@ -1011,22 +1231,47 @@ async def test_notifier_deliver_pending_missing_notification_and_payload_string(
 @pytest.mark.asyncio
 async def test_notifier_deliver_pending_email_branches():
     conn = MagicMock()
-    conn.fetch = AsyncMock(return_value=[
-        {"id": "rich", "notification_id": "n1", "user_id": USER, "event_name": "transfer.accepted",
-         "channel": "email", "attempts": 1},
-        {"id": "noemail", "notification_id": "n2", "user_id": USER, "event_name": "transfer.created",
-         "channel": "email", "attempts": 1},
-        {"id": "unconfigured", "notification_id": "n3", "user_id": USER, "event_name": "transfer.created",
-         "channel": "email", "attempts": 1},
-    ])
-    conn.fetchrow = AsyncMock(side_effect=[
-        {"name": "R", "email": "r@example.com", "phone": "9876543210", "payload": {}},
-        {"name": "R", "email": None, "phone": "9876543210", "payload": {}},
-        {"name": "R", "email": "r@example.com", "phone": "9876543210", "payload": {}},
-    ])
+    conn.fetch = AsyncMock(
+        return_value=[
+            {
+                "id": "rich",
+                "notification_id": "n1",
+                "user_id": USER,
+                "event_name": "transfer.accepted",
+                "channel": "email",
+                "attempts": 1,
+            },
+            {
+                "id": "noemail",
+                "notification_id": "n2",
+                "user_id": USER,
+                "event_name": "transfer.created",
+                "channel": "email",
+                "attempts": 1,
+            },
+            {
+                "id": "unconfigured",
+                "notification_id": "n3",
+                "user_id": USER,
+                "event_name": "transfer.created",
+                "channel": "email",
+                "attempts": 1,
+            },
+        ]
+    )
+    conn.fetchrow = AsyncMock(
+        side_effect=[
+            {"name": "R", "email": "r@example.com", "phone": "9876543210", "payload": {}},
+            {"name": "R", "email": None, "phone": "9876543210", "payload": {}},
+            {"name": "R", "email": "r@example.com", "phone": "9876543210", "payload": {}},
+        ]
+    )
     conn.execute = AsyncMock()
-    with patch.object(transfer_notifier, "GMAIL_USER", "g"), patch.object(transfer_notifier, "GMAIL_APP_PASSWORD", "p"), \
-         patch.object(transfer_notifier, "_send_email", AsyncMock()):
+    with (
+        patch.object(transfer_notifier, "GMAIL_USER", "g"),
+        patch.object(transfer_notifier, "GMAIL_APP_PASSWORD", "p"),
+        patch.object(transfer_notifier, "_send_email", AsyncMock()),
+    ):
         await transfer_notifier.deliver_pending(conn)
     with patch.object(transfer_notifier, "GMAIL_USER", ""), patch.object(transfer_notifier, "GMAIL_APP_PASSWORD", ""):
         # one configured path above, one missing-email path, one unconfigured path
@@ -1036,35 +1281,65 @@ async def test_notifier_deliver_pending_email_branches():
 @pytest.mark.asyncio
 async def test_notifier_deliver_pending_whatsapp_branches():
     conn = MagicMock()
-    conn.fetch = AsyncMock(return_value=[
-        {"id": "w1", "notification_id": "n1", "user_id": USER, "event_name": "transfer.created",
-         "channel": "whatsapp", "attempts": 1},
-        {"id": "w2", "notification_id": "n2", "user_id": USER, "event_name": "transfer.created",
-         "channel": "whatsapp", "attempts": 1},
-    ])
-    conn.fetchrow = AsyncMock(side_effect=[
-        {"name": "R", "email": "r@example.com", "phone": "9876543210", "payload": {}},
-        {"name": "R", "email": "r@example.com", "phone": "123", "payload": {}},
-    ])
+    conn.fetch = AsyncMock(
+        return_value=[
+            {
+                "id": "w1",
+                "notification_id": "n1",
+                "user_id": USER,
+                "event_name": "transfer.created",
+                "channel": "whatsapp",
+                "attempts": 1,
+            },
+            {
+                "id": "w2",
+                "notification_id": "n2",
+                "user_id": USER,
+                "event_name": "transfer.created",
+                "channel": "whatsapp",
+                "attempts": 1,
+            },
+        ]
+    )
+    conn.fetchrow = AsyncMock(
+        side_effect=[
+            {"name": "R", "email": "r@example.com", "phone": "9876543210", "payload": {}},
+            {"name": "R", "email": "r@example.com", "phone": "123", "payload": {}},
+        ]
+    )
     conn.execute = AsyncMock()
-    with patch.object(transfer_notifier, "TWILIO_ACCOUNT_SID", "a"), \
-         patch.object(transfer_notifier, "TWILIO_AUTH_TOKEN", "b"), \
-         patch.object(transfer_notifier, "TWILIO_WHATSAPP_FROM", "c"), \
-         patch.object(transfer_notifier, "_send_whatsapp", AsyncMock()):
+    with (
+        patch.object(transfer_notifier, "TWILIO_ACCOUNT_SID", "a"),
+        patch.object(transfer_notifier, "TWILIO_AUTH_TOKEN", "b"),
+        patch.object(transfer_notifier, "TWILIO_WHATSAPP_FROM", "c"),
+        patch.object(transfer_notifier, "_send_whatsapp", AsyncMock()),
+    ):
         await transfer_notifier.deliver_pending(conn)
 
 
 @pytest.mark.asyncio
 async def test_notifier_deliver_pending_rich_email_skips():
     conn = MagicMock()
-    conn.fetch = AsyncMock(return_value=[{
-        "id": "d1", "notification_id": "n1", "user_id": USER,
-        "event_name": next(iter(transfer_notifier.RICH_EMAIL_EVENTS)),
-        "channel": "email", "attempts": 1,
-    }])
-    conn.fetchrow = AsyncMock(return_value={
-        "name": "R", "email": "r@example.com", "phone": "9876543210", "payload": {},
-    })
+    conn.fetch = AsyncMock(
+        return_value=[
+            {
+                "id": "d1",
+                "notification_id": "n1",
+                "user_id": USER,
+                "event_name": next(iter(transfer_notifier.RICH_EMAIL_EVENTS)),
+                "channel": "email",
+                "attempts": 1,
+            }
+        ]
+    )
+    conn.fetchrow = AsyncMock(
+        return_value={
+            "name": "R",
+            "email": "r@example.com",
+            "phone": "9876543210",
+            "payload": {},
+        }
+    )
     conn.execute = AsyncMock()
     await transfer_notifier.deliver_pending(conn)
     assert any("status = $2" in c.args[0] for c in conn.execute.await_args_list)
@@ -1073,17 +1348,32 @@ async def test_notifier_deliver_pending_rich_email_skips():
 @pytest.mark.asyncio
 async def test_notifier_delivery_failure_is_recorded():
     conn = MagicMock()
-    conn.fetch = AsyncMock(return_value=[{
-        "id": "d1", "notification_id": "n1", "user_id": USER,
-        "event_name": "transfer.created", "channel": "email", "attempts": 1,
-    }])
-    conn.fetchrow = AsyncMock(return_value={
-        "name": "R", "email": "r@example.com", "phone": "9876543210", "payload": {},
-    })
+    conn.fetch = AsyncMock(
+        return_value=[
+            {
+                "id": "d1",
+                "notification_id": "n1",
+                "user_id": USER,
+                "event_name": "transfer.created",
+                "channel": "email",
+                "attempts": 1,
+            }
+        ]
+    )
+    conn.fetchrow = AsyncMock(
+        return_value={
+            "name": "R",
+            "email": "r@example.com",
+            "phone": "9876543210",
+            "payload": {},
+        }
+    )
     conn.execute = AsyncMock()
-    with patch.object(transfer_notifier, "GMAIL_USER", "g"), \
-         patch.object(transfer_notifier, "GMAIL_APP_PASSWORD", "p"), \
-         patch.object(transfer_notifier, "_send_email", AsyncMock(side_effect=RuntimeError("smtp"))):
+    with (
+        patch.object(transfer_notifier, "GMAIL_USER", "g"),
+        patch.object(transfer_notifier, "GMAIL_APP_PASSWORD", "p"),
+        patch.object(transfer_notifier, "_send_email", AsyncMock(side_effect=RuntimeError("smtp"))),
+    ):
         assert await transfer_notifier.deliver_pending(conn) == 0
     assert any("status = $2" in c.args[0] for c in conn.execute.await_args_list)
 
@@ -1105,6 +1395,7 @@ async def test_notifier_background_entrypoint(monkeypatch):
 # transfer_reimbursement.py
 # ---------------------------------------------------------------------------
 
+
 def payout_env(monkeypatch):
     monkeypatch.setenv("RAZORPAYX_TEST_KEY_ID", "rzp_test_key")
     monkeypatch.setenv("RAZORPAYX_TEST_KEY_SECRET", "secret")
@@ -1114,27 +1405,37 @@ def payout_env(monkeypatch):
 
 def payout_response(**overrides):
     d = {
-        "fund_account_id": "fa_abc", "amount": 100,
-        "currency": "INR", "reference_id": BOOKING,
-        "id": "pout_abc", "status": "processed",
+        "fund_account_id": "fa_abc",
+        "amount": 100,
+        "currency": "INR",
+        "reference_id": BOOKING,
+        "id": "pout_abc",
+        "status": "processed",
     }
     d.update(overrides)
     return d
 
 
 def test_reimbursement_missing_credentials(monkeypatch):
-    for key in ["RAZORPAYX_TEST_KEY_ID", "RAZORPAYX_TEST_KEY_SECRET",
-                "RAZORPAYX_TEST_ACCOUNT_NUMBER", "RAZORPAYX_TEST_FUND_ACCOUNT_ID"]:
+    for key in [
+        "RAZORPAYX_TEST_KEY_ID",
+        "RAZORPAYX_TEST_KEY_SECRET",
+        "RAZORPAYX_TEST_ACCOUNT_NUMBER",
+        "RAZORPAYX_TEST_FUND_ACCOUNT_ID",
+    ]:
         monkeypatch.delenv(key, raising=False)
     with pytest.raises(transfer_reimbursement.PayoutTestError):
         transfer_reimbursement.run_test_payout(__import__("uuid").UUID(BOOKING), 100)
 
 
-@pytest.mark.parametrize("account, fund, amount", [
-    ("bad", "fa_abc", 100),
-    ("123", "bad", 100),
-    ("123", "fa_abc", 99),
-])
+@pytest.mark.parametrize(
+    "account, fund, amount",
+    [
+        ("bad", "fa_abc", 100),
+        ("123", "bad", 100),
+        ("123", "fa_abc", 99),
+    ],
+)
 def test_reimbursement_invalid_intent(monkeypatch, account, fund, amount):
     payout_env(monkeypatch)
     monkeypatch.setenv("RAZORPAYX_TEST_ACCOUNT_NUMBER", account)
@@ -1185,6 +1486,7 @@ def test_reimbursement_existing_success(monkeypatch):
 def test_reimbursement_provider_failures(monkeypatch, response_exc):
     payout_env(monkeypatch)
     import httpx
+
     client = MagicMock()
     if response_exc == "http":
         response = MagicMock()
@@ -1207,14 +1509,17 @@ def test_reimbursement_provider_failures(monkeypatch, response_exc):
             transfer_reimbursement.run_test_payout(__import__("uuid").UUID(BOOKING), 100)
 
 
-@pytest.mark.parametrize("bad", [
-    payout_response(fund_account_id="other"),
-    payout_response(amount=101),
-    payout_response(currency="USD"),
-    payout_response(reference_id="other"),
-    payout_response(id="bad"),
-    payout_response(status=""),
-])
+@pytest.mark.parametrize(
+    "bad",
+    [
+        payout_response(fund_account_id="other"),
+        payout_response(amount=101),
+        payout_response(currency="USD"),
+        payout_response(reference_id="other"),
+        payout_response(id="bad"),
+        payout_response(status=""),
+    ],
+)
 def test_reimbursement_rejects_unverified_provider_response(monkeypatch, bad):
     payout_env(monkeypatch)
     resp = MagicMock()
@@ -1234,6 +1539,7 @@ def test_reimbursement_rejects_unverified_provider_response(monkeypatch, bad):
 # routers/payments.py
 # ---------------------------------------------------------------------------
 
+
 def payment_request():
     return payments.CreateOrderRequest(booking_id=BOOKING)
 
@@ -1250,8 +1556,10 @@ def checkout_conn():
     conn = tx_conn()
     conn.fetchrow.side_effect = [
         {
-            "status": "pending", "total_amount": Decimal("49.00"),
-            "show_id": "show-1", "checkout_open": True,
+            "status": "pending",
+            "total_amount": Decimal("49.00"),
+            "show_id": "show-1",
+            "checkout_open": True,
         },
         {"show_terms": None, "event_terms": None},
         {"id": "accepted"},
@@ -1274,12 +1582,15 @@ async def test_payments_get_payment_for_booking():
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize("status, expected", [
-    ("confirmed", "success"),
-    ("pending", "pending"),
-    ("pending", "open"),
-    ("cancelled", "cancelled"),
-])
+@pytest.mark.parametrize(
+    "status, expected",
+    [
+        ("confirmed", "success"),
+        ("pending", "pending"),
+        ("pending", "open"),
+        ("cancelled", "cancelled"),
+    ],
+)
 async def test_payments_status_branches(status, expected):
     conn = AsyncMock()
     order_status = "verification_pending" if status == "pending" and expected == "pending" else "created"
@@ -1309,10 +1620,13 @@ async def test_payments_status_missing_booking():
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize("booking_status, detail", [
-    ("confirmed", "cannot pay"),
-    ("cancelled", "cannot pay"),
-])
+@pytest.mark.parametrize(
+    "booking_status, detail",
+    [
+        ("confirmed", "cannot pay"),
+        ("cancelled", "cannot pay"),
+    ],
+)
 async def test_payments_create_order_rejects_non_pending(booking_status, detail):
     conn = checkout_conn()
     conn.fetchrow.side_effect = [
@@ -1350,8 +1664,10 @@ async def test_payments_create_order_terms_rejected():
         {"status": "pending", "total_amount": Decimal("49.00"), "show_id": "show-1", "checkout_open": True},
         {"show_terms": "terms", "event_terms": None},
     ]
-    with patch.object(payments, "resolve_show_terms", return_value=(None, "hash", None)), \
-         patch.object(payments, "check_terms_acceptance", AsyncMock(return_value=False)):
+    with (
+        patch.object(payments, "resolve_show_terms", return_value=(None, "hash", None)),
+        patch.object(payments, "check_terms_acceptance", AsyncMock(return_value=False)),
+    ):
         with pytest.raises(HTTPException) as exc:
             await payments._create_order(payment_request(), {"id": USER}, conn)
     assert exc.value.status_code == 403
@@ -1393,10 +1709,19 @@ async def test_payments_create_order_reuses_failed_order(monkeypatch):
         {"show_terms": None, "event_terms": None},
         {"razorpay_order_id": ORDER, "status": "created", "amount": Decimal("49.00")},
     ]
-    with patch.object(payments, "check_terms_acceptance", AsyncMock(return_value=True)), \
-         patch.object(payments.payment_retry, "check_attempts", AsyncMock(return_value={
-             "retry_allowed": True, "message": "retry",
-         })):
+    with (
+        patch.object(payments, "check_terms_acceptance", AsyncMock(return_value=True)),
+        patch.object(
+            payments.payment_retry,
+            "check_attempts",
+            AsyncMock(
+                return_value={
+                    "retry_allowed": True,
+                    "message": "retry",
+                }
+            ),
+        ),
+    ):
         out = await payments._create_order(payment_request(), {"id": USER}, conn)
     assert out["reused_order"] is True
     assert out["amount"] == 4900
@@ -1410,21 +1735,37 @@ async def test_payments_create_order_reuse_not_allowed():
         {"show_terms": None, "event_terms": None},
         {"razorpay_order_id": ORDER, "status": "created", "amount": Decimal("49.00")},
     ]
-    with patch.object(payments, "check_terms_acceptance", AsyncMock(return_value=True)), \
-         patch.object(payments.payment_retry, "check_attempts", AsyncMock(return_value={
-             "retry_allowed": False, "message": "do not retry",
-         })):
+    with (
+        patch.object(payments, "check_terms_acceptance", AsyncMock(return_value=True)),
+        patch.object(
+            payments.payment_retry,
+            "check_attempts",
+            AsyncMock(
+                return_value={
+                    "retry_allowed": False,
+                    "message": "do not retry",
+                }
+            ),
+        ),
+    ):
         with pytest.raises(HTTPException) as exc:
             await payments._create_order(payment_request(), {"id": USER}, conn)
     assert exc.value.status_code == 409
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize("exc_type, expected_status", [
-    ("rate", 503), ("bad", 502), ("server", 503), ("gateway", 503),
-])
+@pytest.mark.parametrize(
+    "exc_type, expected_status",
+    [
+        ("rate", 503),
+        ("bad", 502),
+        ("server", 503),
+        ("gateway", 503),
+    ],
+)
 async def test_payments_create_order_gateway_errors(monkeypatch, exc_type, expected_status):
     import razorpay
+
     conn = checkout_conn()
     monkeypatch.setattr(payments, "RAZORPAY_KEY_ID", "rzp_test_key")
     monkeypatch.setattr(payments, "RAZORPAY_KEY_SECRET", "secret")
@@ -1544,10 +1885,19 @@ async def test_payments_verify_pending_then_gateway_unavailable(monkeypatch):
     signature = hmac.new(b"secret", f"{ORDER}|{PAYMENT}".encode(), hashlib.sha256).hexdigest()
     conn.fetchrow.return_value = {"user_id": USER, "status": "pending"}
     conn.fetchval.return_value = "order-row"
-    with patch.object(payments, "check_order", AsyncMock(side_effect=payments.GatewayUnavailable())), \
-         patch.object(payments, "payment_status", AsyncMock(return_value={
-             "booking_id": BOOKING, "status": "pending",
-         })):
+    with (
+        patch.object(payments, "check_order", AsyncMock(side_effect=payments.GatewayUnavailable())),
+        patch.object(
+            payments,
+            "payment_status",
+            AsyncMock(
+                return_value={
+                    "booking_id": BOOKING,
+                    "status": "pending",
+                }
+            ),
+        ),
+    ):
         out = await payments._verify_payment(BOOKING, verify_request(signature), {"id": USER}, conn, audit=audit)
     assert out["status"] == "pending"
     assert audit.outcome == "gateway_error"
@@ -1569,16 +1919,17 @@ async def test_payments_get_receipt():
 # routers/ticket_transfers.py
 # ---------------------------------------------------------------------------
 
+
 @pytest.mark.asyncio
 async def test_ticket_transfer_booking_view_success_and_error(monkeypatch):
     conn = AsyncMock()
     monkeypatch.setattr(ticket_transfers.demo, "enabled", lambda: True)
     monkeypatch.setattr(ticket_transfers.svc, "booking_transfer_view", AsyncMock(return_value={"ok": True}))
     assert await ticket_transfers.booking_transfers(BOOKING, {"id": USER}, conn) == {
-        "ok": True, "demo_payment_available": True
+        "ok": True,
+        "demo_payment_available": True,
     }
-    monkeypatch.setattr(ticket_transfers.svc, "booking_transfer_view",
-                        AsyncMock(side_effect=TransferError(404, "no")))
+    monkeypatch.setattr(ticket_transfers.svc, "booking_transfer_view", AsyncMock(side_effect=TransferError(404, "no")))
     with pytest.raises(HTTPException) as exc:
         await ticket_transfers.booking_transfers(BOOKING, {"id": USER}, conn)
     assert exc.value.status_code == 404
@@ -1595,7 +1946,9 @@ async def test_ticket_transfer_create_success_and_disabled(monkeypatch):
     with pytest.raises(HTTPException) as exc:
         await ticket_transfers.create_transfer(
             ticket_transfers.TransferCreate(booking_id=BOOKING, recipient="r@example.com", request_demo_payment=True),
-            bg, {"id": USER}, conn,
+            bg,
+            {"id": USER},
+            conn,
         )
     assert exc.value.status_code == 409
 
@@ -1609,8 +1962,7 @@ async def test_ticket_transfer_create_service_error():
     body = ticket_transfers.TransferCreate(booking_id=BOOKING, recipient="r@example.com")
     bg = MagicMock()
     conn = AsyncMock()
-    with patch.object(ticket_transfers.svc, "create_transfer",
-                      AsyncMock(side_effect=TransferError(400, "bad"))):
+    with patch.object(ticket_transfers.svc, "create_transfer", AsyncMock(side_effect=TransferError(400, "bad"))):
         with pytest.raises(HTTPException) as exc:
             await ticket_transfers.create_transfer(body, bg, {"id": USER}, conn)
     assert exc.value.status_code == 400
@@ -1620,9 +1972,9 @@ async def test_ticket_transfer_create_service_error():
 async def test_ticket_transfer_overview_generates_qr():
     conn = AsyncMock()
     monkeypatch = pytest.MonkeyPatch()
-    monkeypatch.setattr(ticket_transfers.svc, "tickets_overview", AsyncMock(return_value={
-        "received": [{"qr_data": "QR"}], "sent": []
-    }))
+    monkeypatch.setattr(
+        ticket_transfers.svc, "tickets_overview", AsyncMock(return_value={"received": [{"qr_data": "QR"}], "sent": []})
+    )
     monkeypatch.setattr(ticket_transfers.demo, "enabled", lambda: True)
     monkeypatch.setattr(ticket_transfers, "generate_qr_bytes", lambda x: b"png")
     out = await ticket_transfers.tickets_overview({"id": USER}, conn)
@@ -1636,14 +1988,22 @@ async def test_ticket_transfer_forward_success_and_error():
     bg = MagicMock()
     conn = AsyncMock()
     monkeypatch = pytest.MonkeyPatch()
-    monkeypatch.setattr(ticket_transfers.svc, "forward_transfer", AsyncMock(return_value={
-        "id": TRANSFER, "status": "pending", "recipient_name": "R", "seats": ["s1"],
-    }))
+    monkeypatch.setattr(
+        ticket_transfers.svc,
+        "forward_transfer",
+        AsyncMock(
+            return_value={
+                "id": TRANSFER,
+                "status": "pending",
+                "recipient_name": "R",
+                "seats": ["s1"],
+            }
+        ),
+    )
     out = await ticket_transfers.forward_transfer(TRANSFER, body, bg, {"id": USER}, conn)
     assert out["id"] == TRANSFER
     assert bg.add_task.call_count == 2
-    monkeypatch.setattr(ticket_transfers.svc, "forward_transfer",
-                        AsyncMock(side_effect=TransferError(409, "no")))
+    monkeypatch.setattr(ticket_transfers.svc, "forward_transfer", AsyncMock(side_effect=TransferError(409, "no")))
     with pytest.raises(HTTPException):
         await ticket_transfers.forward_transfer(TRANSFER, body, bg, {"id": USER}, conn)
     monkeypatch.undo()
@@ -1654,18 +2014,16 @@ async def test_ticket_transfer_received_claims_verified_invitation(monkeypatch):
     conn = AsyncMock()
     creds = MagicMock()
     creds.credentials = "token"
-    monkeypatch.setattr(ticket_transfers, "verify_firebase_token", lambda _: {
-        "email_verified": True, "email": "R@EXAMPLE.COM"
-    })
+    monkeypatch.setattr(
+        ticket_transfers, "verify_firebase_token", lambda _: {"email_verified": True, "email": "R@EXAMPLE.COM"}
+    )
     monkeypatch.setattr(ticket_transfers.svc, "claim_verified_invitations", AsyncMock())
-    monkeypatch.setattr(ticket_transfers.svc, "list_received", AsyncMock(return_value=[
-        {"qr_data": "x"}, {"qr_data": None}
-    ]))
+    monkeypatch.setattr(
+        ticket_transfers.svc, "list_received", AsyncMock(return_value=[{"qr_data": "x"}, {"qr_data": None}])
+    )
     monkeypatch.setattr(ticket_transfers.demo, "enabled", lambda: False)
     monkeypatch.setattr(ticket_transfers, "generate_qr_bytes", lambda x: b"qr")
-    out = await ticket_transfers.received_transfers(
-        {"id": USER, "email": "r@example.com"}, conn, creds
-    )
+    out = await ticket_transfers.received_transfers({"id": USER, "email": "r@example.com"}, conn, creds)
     assert out[0]["qr_image"] == b"qr"
     assert out[1]["qr_image"] is None
 
@@ -1675,9 +2033,9 @@ async def test_ticket_transfer_received_does_not_claim_unverified(monkeypatch):
     conn = AsyncMock()
     creds = MagicMock()
     creds.credentials = "token"
-    monkeypatch.setattr(ticket_transfers, "verify_firebase_token", lambda _: {
-        "email_verified": False, "email": "r@example.com"
-    })
+    monkeypatch.setattr(
+        ticket_transfers, "verify_firebase_token", lambda _: {"email_verified": False, "email": "r@example.com"}
+    )
     claim = AsyncMock()
     monkeypatch.setattr(ticket_transfers.svc, "claim_verified_invitations", claim)
     monkeypatch.setattr(ticket_transfers.svc, "list_received", AsyncMock(return_value=[]))
@@ -1694,8 +2052,7 @@ async def test_ticket_transfer_demo_checkout_success_and_error():
     out = await ticket_transfers.demo_checkout(TRANSFER, bg, {"id": USER}, conn)
     assert out["order_id"] == "o"
     assert bg.add_task.call_count == 1
-    monkeypatch.setattr(ticket_transfers.demo, "open_checkout",
-                        AsyncMock(side_effect=TransferError(409, "bad")))
+    monkeypatch.setattr(ticket_transfers.demo, "open_checkout", AsyncMock(side_effect=TransferError(409, "bad")))
     with pytest.raises(HTTPException):
         await ticket_transfers.demo_checkout(TRANSFER, bg, {"id": USER}, conn)
     monkeypatch.undo()
@@ -1726,17 +2083,16 @@ async def test_ticket_transfer_demo_check_branches(monkeypatch):
 async def test_ticket_transfer_respond_accept_and_ticket_error(monkeypatch):
     bg = MagicMock()
     conn = AsyncMock()
-    monkeypatch.setattr(ticket_transfers.svc, "respond_to_transfer",
-                        AsyncMock(return_value={"status": "accepted"}))
-    monkeypatch.setattr(ticket_transfers.svc, "received_ticket_data",
-                        AsyncMock(return_value={"id": "ticket"}))
+    monkeypatch.setattr(ticket_transfers.svc, "respond_to_transfer", AsyncMock(return_value={"status": "accepted"}))
+    monkeypatch.setattr(ticket_transfers.svc, "received_ticket_data", AsyncMock(return_value={"id": "ticket"}))
     out = await ticket_transfers._respond(TRANSFER, True, {"id": USER}, conn, bg)
     assert out["status"] == "accepted"
     assert bg.add_task.call_count == 3
 
     bg.reset_mock()
-    monkeypatch.setattr(ticket_transfers.svc, "received_ticket_data",
-                        AsyncMock(side_effect=TransferError(404, "missing")))
+    monkeypatch.setattr(
+        ticket_transfers.svc, "received_ticket_data", AsyncMock(side_effect=TransferError(404, "missing"))
+    )
     out = await ticket_transfers._respond(TRANSFER, True, {"id": USER}, conn, bg)
     assert out["status"] == "accepted"
 
@@ -1745,12 +2101,10 @@ async def test_ticket_transfer_respond_accept_and_ticket_error(monkeypatch):
 async def test_ticket_transfer_respond_decline_and_error(monkeypatch):
     bg = MagicMock()
     conn = AsyncMock()
-    monkeypatch.setattr(ticket_transfers.svc, "respond_to_transfer",
-                        AsyncMock(return_value={"status": "declined"}))
+    monkeypatch.setattr(ticket_transfers.svc, "respond_to_transfer", AsyncMock(return_value={"status": "declined"}))
     out = await ticket_transfers._respond(TRANSFER, False, {"id": USER}, conn, bg)
     assert out["status"] == "declined"
-    monkeypatch.setattr(ticket_transfers.svc, "respond_to_transfer",
-                        AsyncMock(side_effect=TransferError(409, "bad")))
+    monkeypatch.setattr(ticket_transfers.svc, "respond_to_transfer", AsyncMock(side_effect=TransferError(409, "bad")))
     with pytest.raises(HTTPException):
         await ticket_transfers._respond(TRANSFER, False, {"id": USER}, conn, bg)
 
@@ -1758,8 +2112,7 @@ async def test_ticket_transfer_respond_decline_and_error(monkeypatch):
 @pytest.mark.asyncio
 async def test_ticket_transfer_pdf(monkeypatch):
     conn = AsyncMock()
-    monkeypatch.setattr(ticket_transfers.svc, "received_ticket_data",
-                        AsyncMock(return_value={"x": 1}))
+    monkeypatch.setattr(ticket_transfers.svc, "received_ticket_data", AsyncMock(return_value={"x": 1}))
     monkeypatch.setattr(ticket_transfers, "ticket_pdf", lambda x: b"PDF")
     out = await ticket_transfers.received_ticket_pdf(TRANSFER, {"id": USER}, conn)
     assert out.media_type == "application/pdf"
@@ -1769,6 +2122,7 @@ async def test_ticket_transfer_pdf(monkeypatch):
 # ---------------------------------------------------------------------------
 # Helpers
 # ---------------------------------------------------------------------------
+
 
 @asynccontextmanager
 async def _fake_tx():

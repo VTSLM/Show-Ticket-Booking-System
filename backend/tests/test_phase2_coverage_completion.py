@@ -30,14 +30,11 @@ from tests.test_organizer_review_and_management import *  # noqa: F401,F403
 from tests.test_organizer_admin import *  # noqa: F401,F403
 from tests.test_seats import *  # noqa: F401,F403
 
-import asyncio
-import json
 import uuid
 from datetime import date, datetime, timedelta, timezone
 from decimal import Decimal
 from unittest.mock import AsyncMock, MagicMock
 
-import asyncpg
 import pytest
 from fastapi import HTTPException
 from fastapi.security import HTTPAuthorizationCredentials
@@ -88,14 +85,14 @@ def user(uid="user-1", roles=None, status="active"):
 # AUTH
 # ---------------------------------------------------------------------------
 
+
 @pytest.mark.asyncio
 async def test_phase2_auth_register_all_major_branches(monkeypatch):
     conn = conn_mock()
     monkeypatch.setattr(auth, "verify_firebase_token", lambda _: {"uid": "fb-1"})
 
     req = auth.RegisterRequest(
-        id_token="t", name="Alice", email="alice@example.com",
-        birthdate=date(2000, 1, 1), role="customer"
+        id_token="t", name="Alice", email="alice@example.com", birthdate=date(2000, 1, 1), role="customer"
     )
     conn.fetchrow.return_value = None
     conn.fetchval.side_effect = [uuid.uuid4(), uuid.uuid4()]
@@ -143,8 +140,12 @@ async def test_phase2_auth_register_all_major_branches(monkeypatch):
 async def test_phase2_auth_register_token_and_admin_success(monkeypatch):
     conn = conn_mock()
     req = auth.RegisterRequest(
-        id_token="t", name="Admin", email="admin@example.com",
-        birthdate=date(1990, 1, 1), role="admin", invite_code="SECRET"
+        id_token="t",
+        name="Admin",
+        email="admin@example.com",
+        birthdate=date(1990, 1, 1),
+        role="admin",
+        invite_code="SECRET",
     )
     monkeypatch.setenv("ADMIN_INVITE_CODE", "SECRET")
     monkeypatch.setattr(auth, "verify_firebase_token", lambda _: {"uid": "fb-admin"})
@@ -163,8 +164,13 @@ async def test_phase2_auth_register_token_and_admin_success(monkeypatch):
 async def test_phase2_auth_verify_email_and_session_fallback(monkeypatch):
     conn = conn_mock()
     conn.fetchrow.return_value = {
-        "id": "u1", "name": "User", "email": "u@example.com", "phone": None,
-        "birthdate": None, "status": "active", "roles": None,
+        "id": "u1",
+        "name": "User",
+        "email": "u@example.com",
+        "phone": None,
+        "birthdate": None,
+        "status": "active",
+        "roles": None,
     }
     monkeypatch.setattr(auth, "verify_firebase_token", lambda _: {"uid": "fb"})
     monkeypatch.setattr(auth, "is_email_verified", lambda _: False)
@@ -175,6 +181,7 @@ async def test_phase2_auth_verify_email_and_session_fallback(monkeypatch):
     monkeypatch.setattr(auth, "is_email_verified", lambda _: True)
     # Force session-service import/use path to fail, exercising fallback object.
     import services.session_service as ss
+
     monkeypatch.setattr(ss, "create_session", AsyncMock(side_effect=RuntimeError("mock")))
     result = await auth.verify_token({"id_token": "t"}, conn)
     assert result["session"]["user_id"] == "u1"
@@ -188,7 +195,9 @@ async def test_phase2_auth_heartbeat_logout_policy_me_pending_approval(monkeypat
 
     request = MagicMock()
     request.headers = {"x-session-id": "sess-1"}
-    monkeypatch.setattr("services.session_service.heartbeat_session", AsyncMock(return_value=(True, "", {"id": "sess-1"})))
+    monkeypatch.setattr(
+        "services.session_service.heartbeat_session", AsyncMock(return_value=(True, "", {"id": "sess-1"}))
+    )
     result = await auth.session_heartbeat(request, None, current, conn)
     assert result["status"] == "active"
 
@@ -230,18 +239,29 @@ async def test_phase2_auth_heartbeat_logout_policy_me_pending_approval(monkeypat
     assert exc.value.status_code == 404
 
     conn.execute.return_value = "UPDATE 1"
-    assert (await auth.process_approval("u", auth.ApproveUserRequest(action="approve"), current, conn))["message"] == "User approved"
-    assert (await auth.process_approval("u", auth.ApproveUserRequest(action="reject"), current, conn))["message"] == "User rejected"
+    assert (await auth.process_approval("u", auth.ApproveUserRequest(action="approve"), current, conn))[
+        "message"
+    ] == "User approved"
+    assert (await auth.process_approval("u", auth.ApproveUserRequest(action="reject"), current, conn))[
+        "message"
+    ] == "User rejected"
 
 
 # ---------------------------------------------------------------------------
 # BOOKINGS
 # ---------------------------------------------------------------------------
 
+
 @pytest.mark.asyncio
 async def test_phase2_bookings_coupon_and_accept_terms(monkeypatch):
     conn = conn_mock()
-    assert await bookings._price_with_coupon(conn, Decimal("100"), None) == (None, None, Decimal("100.00"), Decimal("0.00"), Decimal("100.00"))
+    assert await bookings._price_with_coupon(conn, Decimal("100"), None) == (
+        None,
+        None,
+        Decimal("100.00"),
+        Decimal("0.00"),
+        Decimal("100.00"),
+    )
     conn.fetchrow.return_value = None
     with pytest.raises(HTTPException):
         await bookings._price_with_coupon(conn, Decimal("100"), "bad")
@@ -259,16 +279,24 @@ async def test_phase2_bookings_coupon_and_accept_terms(monkeypatch):
         {"show_terms": "latest", "event_terms": None},
     ]
     with pytest.raises(HTTPException) as exc:
-        await bookings.accept_terms("b1", bookings.AcceptTermsRequest(terms_hash="wrong", terms_text="t"), user("u1"), conn)
+        await bookings.accept_terms(
+            "b1", bookings.AcceptTermsRequest(terms_hash="wrong", terms_text="t"), user("u1"), conn
+        )
     assert exc.value.status_code == 409
 
     conn.fetchrow.side_effect = [
         {"id": "b1", "show_id": "s1", "user_id": "u1"},
         {"show_terms": "latest", "event_terms": None},
     ]
-    monkeypatch.setattr(bookings, "record_terms_acceptance", AsyncMock(return_value={"id": "a1", "accepted_at": datetime.now(timezone.utc), "terms_hash": "h"}))
+    monkeypatch.setattr(
+        bookings,
+        "record_terms_acceptance",
+        AsyncMock(return_value={"id": "a1", "accepted_at": datetime.now(timezone.utc), "terms_hash": "h"}),
+    )
     monkeypatch.setattr(bookings, "resolve_show_terms", lambda *a: ("latest", "h", False))
-    result = await bookings.accept_terms("b1", bookings.AcceptTermsRequest(terms_hash="h", terms_text="t"), user("u1"), conn)
+    result = await bookings.accept_terms(
+        "b1", bookings.AcceptTermsRequest(terms_hash="h", terms_text="t"), user("u1"), conn
+    )
     assert result["status"] == "accepted"
 
 
@@ -284,7 +312,14 @@ async def test_phase2_bookings_create_zone_and_seat_paths(monkeypatch):
         await bookings.create_booking(req, current, conn)
     assert exc.value.status_code == 404
 
-    zone = {"id": "z1", "name": "Gold", "price": Decimal("50"), "booked_count": 0, "locked_count": 0, "total_capacity": 10}
+    zone = {
+        "id": "z1",
+        "name": "Gold",
+        "price": Decimal("50"),
+        "booked_count": 0,
+        "locked_count": 0,
+        "total_capacity": 10,
+    }
     conn.fetchrow.return_value = zone
     conn.execute.return_value = "UPDATE 0"
     with pytest.raises(HTTPException) as exc:
@@ -325,7 +360,13 @@ async def test_phase2_bookings_create_zone_and_seat_paths(monkeypatch):
 async def test_phase2_bookings_waitlist_and_reads(monkeypatch):
     conn = conn_mock()
     current = user("u1")
-    show = {"id": "s1", "status": "scheduled", "event_status": "published", "available_seats": 0, "available_zone_capacity": 0}
+    show = {
+        "id": "s1",
+        "status": "scheduled",
+        "event_status": "published",
+        "available_seats": 0,
+        "available_zone_capacity": 0,
+    }
     conn.fetchrow.return_value = None
     with pytest.raises(HTTPException):
         await bookings.join_waitlist("s1", current, conn)
@@ -371,6 +412,7 @@ async def test_phase2_bookings_waitlist_and_reads(monkeypatch):
 # BROWSE
 # ---------------------------------------------------------------------------
 
+
 @pytest.mark.asyncio
 async def test_phase2_browse_helpers_and_filters(monkeypatch):
     assert browse._fuzzy_score("", None) == 1.0
@@ -380,9 +422,17 @@ async def test_phase2_browse_helpers_and_filters(monkeypatch):
     base = {"base_price": None, "sold_seats": 0, "dynamic_pricing": False}
     assert browse._with_dynamic_price(base)["current_price"] is None
 
-    monkeypatch.setattr(browse, "pricing_summary", lambda *a: {"multiplier": Decimal("1.2"), "change_pct": 20, "reasons": ["busy"]})
+    monkeypatch.setattr(
+        browse, "pricing_summary", lambda *a: {"multiplier": Decimal("1.2"), "change_pct": 20, "reasons": ["busy"]}
+    )
     monkeypatch.setattr(browse, "apply_multiplier", lambda base, mult: Decimal(str(base)) * mult)
-    item = {"base_price": 100, "sold_seats": 2, "dynamic_pricing": True, "start_time": datetime.now(timezone.utc), "total_seats": 10}
+    item = {
+        "base_price": 100,
+        "sold_seats": 2,
+        "dynamic_pricing": True,
+        "start_time": datetime.now(timezone.utc),
+        "total_seats": 10,
+    }
     result = browse._with_dynamic_price(item)
     assert result["current_price"] == 120.0
 
@@ -393,15 +443,50 @@ async def test_phase2_browse_helpers_and_filters(monkeypatch):
     assert items[0]["avg_rating"] == 4.5 and items[2]["avg_rating"] is None
 
     with pytest.raises(HTTPException) as exc:
-        await browse.browse_shows(city=None, event_type=None, language=None, genre=None, search=None, date=None, lat=10, lng=None, radius_km=100, conn=conn)
+        await browse.browse_shows(
+            city=None,
+            event_type=None,
+            language=None,
+            genre=None,
+            search=None,
+            date=None,
+            lat=10,
+            lng=None,
+            radius_km=100,
+            conn=conn,
+        )
     assert exc.value.status_code == 400
 
     conn.fetch.return_value = []
     for sort in ("price_asc", "price_desc", "seats_desc", "rating_desc", "distance_asc"):
-        await browse.browse_shows(city=" A ", event_type="movie", language="English", genre="Action", search="movie", date="2026-12-10", sort_by=sort, lat=10, lng=20, radius_km=50, conn=conn)
+        await browse.browse_shows(
+            city=" A ",
+            event_type="movie",
+            language="English",
+            genre="Action",
+            search="movie",
+            date="2026-12-10",
+            sort_by=sort,
+            lat=10,
+            lng=20,
+            radius_km=50,
+            conn=conn,
+        )
 
     with pytest.raises(HTTPException) as exc:
-        await browse.browse_shows(city=None, event_type=None, language=None, genre=None, search=None, date="bad-date", sort_by="time_asc", lat=None, lng=None, radius_km=100, conn=conn)
+        await browse.browse_shows(
+            city=None,
+            event_type=None,
+            language=None,
+            genre=None,
+            search=None,
+            date="bad-date",
+            sort_by="time_asc",
+            lat=None,
+            lng=None,
+            radius_km=100,
+            conn=conn,
+        )
     assert exc.value.status_code == 400
 
 
@@ -417,9 +502,13 @@ async def test_phase2_browse_show_and_event_details_all_optional_branches(monkey
         await browse.get_event_details("missing", conn)
 
     show = {
-        "event_id": "e1", "cast_crew": "not-json", "artists": "not-json",
-        "terms_and_conditions": None, "start_time": datetime.now(timezone.utc),
-        "base_price": 100, "event_type": "movie"
+        "event_id": "e1",
+        "cast_crew": "not-json",
+        "artists": "not-json",
+        "terms_and_conditions": None,
+        "start_time": datetime.now(timezone.utc),
+        "base_price": 100,
+        "event_type": "movie",
     }
     conn.fetchrow.side_effect = [show, {"review_count": 0, "avg_rating": None}]
     conn.fetch.side_effect = [[], []]
@@ -447,11 +536,16 @@ async def test_phase2_browse_show_and_event_details_all_optional_branches(monkey
 # CHAT
 # ---------------------------------------------------------------------------
 
+
 @pytest.mark.asyncio
 async def test_phase2_chat_request_prepare_and_flags(monkeypatch):
     with pytest.raises(ValueError):
         chat.ChatRequest(message="   ")
-    req = chat.ChatRequest(message=" hello ", history=[{"role": "user", "content": "hi"}], context={"event_id": str(uuid.uuid4()), "show_id": "bad"})
+    req = chat.ChatRequest(
+        message=" hello ",
+        history=[{"role": "user", "content": "hi"}],
+        context={"event_id": str(uuid.uuid4()), "show_id": "bad"},
+    )
     assert req.message == "hello"
 
     conn = conn_mock()
@@ -480,7 +574,9 @@ async def test_phase2_chat_endpoint_feedback_logs_and_stream(monkeypatch):
     monkeypatch.setattr(chat.config, "CHAT_ENABLED", True)
     conn = conn_mock()
     monkeypatch.setattr(chat, "get_pool", AsyncMock(return_value=Pool(conn)))
-    monkeypatch.setattr(chat, "get_optional_user", AsyncMock(return_value={"id": "u1", "status": "active", "roles": ["admin"]}))
+    monkeypatch.setattr(
+        chat, "get_optional_user", AsyncMock(return_value={"id": "u1", "status": "active", "roles": ["admin"]})
+    )
     monkeypatch.setattr(chat.chatbot, "answer", AsyncMock(return_value="hello"))
     result = await chat.chat(chat.ChatRequest(message="hi"), None)
     assert result == {"reply": "hello"}
@@ -507,8 +603,10 @@ async def test_phase2_chat_endpoint_feedback_logs_and_stream(monkeypatch):
     assert result["logs"]
 
     monkeypatch.setattr(chat.chatbot, "_get_client", MagicMock(return_value=object()))
+
     async def events(*args):
         yield {"type": "text", "text": "hi"}
+
     monkeypatch.setattr(chat.chatbot, "answer_stream", events)
     response = await chat.chat_stream(chat.ChatRequest(message="hi"), None)
     chunks = [chunk async for chunk in response.body_iterator]
@@ -524,12 +622,15 @@ async def test_phase2_chat_endpoint_feedback_logs_and_stream(monkeypatch):
 # ORGANIZER VERIFICATION
 # ---------------------------------------------------------------------------
 
+
 @pytest.mark.asyncio
 async def test_phase2_organizer_checklist_and_applications(monkeypatch):
     for bt in BusinessType:
         result = await ov.get_document_checklist(bt)
         assert result["required_documents"]
-        assert set(result["required_documents"]).issubset(set(result["required_documents"] + result["optional_documents"]))
+        assert set(result["required_documents"]).issubset(
+            set(result["required_documents"] + result["optional_documents"])
+        )
 
     conn = conn_mock()
     now = datetime.now(timezone.utc)
@@ -555,6 +656,7 @@ async def test_phase2_organizer_draft_validation_and_bank_paths(monkeypatch):
     class Bad:
         is_valid = False
         error_message = "bad"
+
     monkeypatch.setattr(ov, "validate_pan", lambda *a, **k: Bad())
     with pytest.raises(HTTPException) as exc:
         await ov.save_application_draft(payload.model_copy(update={"pan": "BAD"}), current, conn)
@@ -563,20 +665,41 @@ async def test_phase2_organizer_draft_validation_and_bank_paths(monkeypatch):
     monkeypatch.setattr(ov, "validate_pan", lambda *a, **k: Bad())
     with pytest.raises(HTTPException):
         await ov.save_application_draft(payload.model_copy(update={"gstin": "BAD"}), current, conn)
-    monkeypatch.setattr(ov, "validate_pan", lambda *a, **k: type("Good", (), {"is_valid": True, "error_message": None})())
+    monkeypatch.setattr(
+        ov, "validate_pan", lambda *a, **k: type("Good", (), {"is_valid": True, "error_message": None})()
+    )
     monkeypatch.setattr(ov, "validate_gstin", lambda *a, **k: Bad())
     with pytest.raises(HTTPException):
         await ov.save_application_draft(payload.model_copy(update={"pan": "ABCDE1234F", "gstin": "BAD"}), current, conn)
-    monkeypatch.setattr(ov, "validate_gstin", lambda *a, **k: type("Good", (), {"is_valid": True, "error_message": None})())
+    monkeypatch.setattr(
+        ov, "validate_gstin", lambda *a, **k: type("Good", (), {"is_valid": True, "error_message": None})()
+    )
     monkeypatch.setattr(ov, "validate_ifsc", lambda *a, **k: Bad())
     with pytest.raises(HTTPException):
         await ov.save_application_draft(payload.model_copy(update={"ifsc": "BAD"}), current, conn)
-    monkeypatch.setattr(ov, "validate_ifsc", lambda *a, **k: type("Good", (), {"is_valid": True, "error_message": None})())
+    monkeypatch.setattr(
+        ov, "validate_ifsc", lambda *a, **k: type("Good", (), {"is_valid": True, "error_message": None})()
+    )
 
     # New profile + new bank.
     conn.fetchrow.side_effect = [None, None]
     now = datetime.now(timezone.utc)
-    conn.fetchrow.side_effect = [None, {"id": uuid.uuid4(), "user_id": "u1", "legal_name": "Acme", "business_type": "INDIVIDUAL", "state": "Gujarat", "pan_masked": "*****1234F", "gstin_masked": None, "verification_status": "DRAFT", "trust_tier": "TIER_1", "created_at": now, "updated_at": now}]
+    conn.fetchrow.side_effect = [
+        None,
+        {
+            "id": uuid.uuid4(),
+            "user_id": "u1",
+            "legal_name": "Acme",
+            "business_type": "INDIVIDUAL",
+            "state": "Gujarat",
+            "pan_masked": "*****1234F",
+            "gstin_masked": None,
+            "verification_status": "DRAFT",
+            "trust_tier": "TIER_1",
+            "created_at": now,
+            "updated_at": now,
+        },
+    ]
     result = await ov.save_application_draft(payload, current, conn)
     assert result["bank_account"] is None
 
@@ -589,11 +712,34 @@ async def test_phase2_organizer_draft_validation_and_bank_paths(monkeypatch):
     # Existing draft + bank update.
     conn.fetchrow.side_effect = [
         {"id": "p1", "verification_status": "DRAFT"},
-        {"id": "p1", "user_id": "u1", "legal_name": "Acme", "business_type": "INDIVIDUAL", "state": "Gujarat", "pan_masked": None, "gstin_masked": None, "verification_status": "DRAFT", "trust_tier": "TIER_1", "created_at": now, "updated_at": now},
+        {
+            "id": "p1",
+            "user_id": "u1",
+            "legal_name": "Acme",
+            "business_type": "INDIVIDUAL",
+            "state": "Gujarat",
+            "pan_masked": None,
+            "gstin_masked": None,
+            "verification_status": "DRAFT",
+            "trust_tier": "TIER_1",
+            "created_at": now,
+            "updated_at": now,
+        },
         {"id": "b1"},
-        {"id": "b1", "holder_name": "A", "ifsc": "HDFC0001", "account_masked": "******1234", "verified": False, "created_at": now},
+        {
+            "id": "b1",
+            "holder_name": "A",
+            "ifsc": "HDFC0001",
+            "account_masked": "******1234",
+            "verified": False,
+            "created_at": now,
+        },
     ]
-    result = await ov.save_application_draft(payload.model_copy(update={"application_id": "p1", "account_number": "1234567890", "ifsc": "hdfc0001"}), current, conn)
+    result = await ov.save_application_draft(
+        payload.model_copy(update={"application_id": "p1", "account_number": "1234567890", "ifsc": "hdfc0001"}),
+        current,
+        conn,
+    )
     assert result["bank_account"]["id"] == "b1"
 
 
@@ -606,7 +752,17 @@ async def test_phase2_organizer_submit_and_payout(monkeypatch):
     with pytest.raises(HTTPException):
         await ov.submit_application(app_id, current, conn)
 
-    profile = {"id": app_id, "user_id": "other", "legal_name": "A", "business_type": "INDIVIDUAL", "state": "Gujarat", "pan_masked": "PAN", "gstin_masked": None, "verification_status": "DRAFT", "trust_tier": "TIER_1"}
+    profile = {
+        "id": app_id,
+        "user_id": "other",
+        "legal_name": "A",
+        "business_type": "INDIVIDUAL",
+        "state": "Gujarat",
+        "pan_masked": "PAN",
+        "gstin_masked": None,
+        "verification_status": "DRAFT",
+        "trust_tier": "TIER_1",
+    }
     conn.fetchrow.return_value = profile
     with pytest.raises(HTTPException) as exc:
         await ov.submit_application(app_id, current, conn)
@@ -650,6 +806,7 @@ async def test_phase2_organizer_submit_and_payout(monkeypatch):
 # ORGANIZER ADMIN
 # ---------------------------------------------------------------------------
 
+
 @pytest.mark.asyncio
 async def test_phase2_organizer_admin_workspace_claim_release_and_review(monkeypatch):
     conn = conn_mock()
@@ -657,8 +814,32 @@ async def test_phase2_organizer_admin_workspace_claim_release_and_review(monkeyp
     admin = {"id": uuid.uuid4(), "roles": ["admin"]}
     now = datetime.now(timezone.utc)
 
-    profile = {"id": oid, "user_id": uuid.uuid4(), "legal_name": "Acme", "business_type": "INDIVIDUAL", "state": "Gujarat", "pan_masked": "PAN", "gstin_masked": None, "verification_status": "SUBMITTED", "trust_tier": None, "reviewer_id": None, "created_at": now, "updated_at": now, "claimed_at": None, "claim_expires_at": None}
-    bank = {"id": uuid.uuid4(), "holder_name": "Acme", "ifsc": "HDFC0001", "account_masked": "******1234", "account_hash": "hash", "verified": False, "created_at": now, "updated_at": now}
+    profile = {
+        "id": oid,
+        "user_id": uuid.uuid4(),
+        "legal_name": "Acme",
+        "business_type": "INDIVIDUAL",
+        "state": "Gujarat",
+        "pan_masked": "PAN",
+        "gstin_masked": None,
+        "verification_status": "SUBMITTED",
+        "trust_tier": None,
+        "reviewer_id": None,
+        "created_at": now,
+        "updated_at": now,
+        "claimed_at": None,
+        "claim_expires_at": None,
+    }
+    bank = {
+        "id": uuid.uuid4(),
+        "holder_name": "Acme",
+        "ifsc": "HDFC0001",
+        "account_masked": "******1234",
+        "account_hash": "hash",
+        "verified": False,
+        "created_at": now,
+        "updated_at": now,
+    }
     conn.fetchrow.side_effect = [profile, bank]
     conn.fetch.return_value = []
     monkeypatch.setattr(oa, "check_duplicate_collisions", AsyncMock(return_value=[]))
@@ -672,18 +853,37 @@ async def test_phase2_organizer_admin_workspace_claim_release_and_review(monkeyp
     with pytest.raises(HTTPException):
         await oa.claim_organizer_case(oid, admin, conn)
 
-    conn.fetchrow.return_value = {"id": oid, "verification_status": "APPROVED", "reviewer_id": None, "claim_expires_at": None}
+    conn.fetchrow.return_value = {
+        "id": oid,
+        "verification_status": "APPROVED",
+        "reviewer_id": None,
+        "claim_expires_at": None,
+    }
     with pytest.raises(HTTPException) as exc:
         await oa.claim_organizer_case(oid, admin, conn)
     assert exc.value.status_code == 400
 
-    conn.fetchrow.return_value = {"id": oid, "verification_status": "SUBMITTED", "reviewer_id": uuid.uuid4(), "claim_expires_at": now + timedelta(minutes=5)}
+    conn.fetchrow.return_value = {
+        "id": oid,
+        "verification_status": "SUBMITTED",
+        "reviewer_id": uuid.uuid4(),
+        "claim_expires_at": now + timedelta(minutes=5),
+    }
     with pytest.raises(HTTPException) as exc:
         await oa.claim_organizer_case(oid, admin, conn)
     assert exc.value.status_code == 409
 
-    claimed = {"id": oid, "reviewer_id": admin["id"], "claimed_at": now, "claim_expires_at": now + timedelta(minutes=30), "verification_status": "IN_REVIEW"}
-    conn.fetchrow.side_effect = [{"id": oid, "verification_status": "SUBMITTED", "reviewer_id": None, "claim_expires_at": None}, claimed]
+    claimed = {
+        "id": oid,
+        "reviewer_id": admin["id"],
+        "claimed_at": now,
+        "claim_expires_at": now + timedelta(minutes=30),
+        "verification_status": "IN_REVIEW",
+    }
+    conn.fetchrow.side_effect = [
+        {"id": oid, "verification_status": "SUBMITTED", "reviewer_id": None, "claim_expires_at": None},
+        claimed,
+    ]
     result = await oa.claim_organizer_case(oid, admin, conn)
     assert result["status"] == "IN_REVIEW"
 
@@ -697,22 +897,40 @@ async def test_phase2_organizer_admin_workspace_claim_release_and_review(monkeyp
         await oa.release_organizer_case(oid, other_admin, conn)
     assert exc.value.status_code == 403
 
-    conn.fetchrow.side_effect = [{"id": oid, "verification_status": "IN_REVIEW", "reviewer_id": admin["id"]}, {"id": oid, "verification_status": "SUBMITTED"}]
+    conn.fetchrow.side_effect = [
+        {"id": oid, "verification_status": "IN_REVIEW", "reviewer_id": admin["id"]},
+        {"id": oid, "verification_status": "SUBMITTED"},
+    ]
     result = await oa.release_organizer_case(oid, admin, conn)
     assert result["status"] == "SUBMITTED"
 
     doc_id = uuid.uuid4()
     for status in (ReviewStatus.REJECTED, ReviewStatus.CHANGES_REQUESTED):
         with pytest.raises(HTTPException):
-            await oa.review_document(doc_id, oa.DocumentReviewRequest(review_status=status, reviewer_comment=" "), admin, conn)
+            await oa.review_document(
+                doc_id, oa.DocumentReviewRequest(review_status=status, reviewer_comment=" "), admin, conn
+            )
     conn.fetchrow.side_effect = None
     conn.fetchrow.return_value = None
     with pytest.raises(HTTPException):
         await oa.review_document(doc_id, oa.DocumentReviewRequest(review_status=ReviewStatus.APPROVED), admin, conn)
 
-    reviewed = {"id": doc_id, "case_id": oid, "doc_type": "PAN", "version": 1, "review_status": "APPROVED", "reviewer_comment": None, "reviewed_at": now}
-    conn.fetchrow.side_effect = [{"id": doc_id, "case_id": oid, "doc_type": "PAN", "version": 1, "review_status": "PENDING"}, reviewed]
-    result = await oa.review_document(doc_id, oa.DocumentReviewRequest(review_status=ReviewStatus.APPROVED), admin, conn)
+    reviewed = {
+        "id": doc_id,
+        "case_id": oid,
+        "doc_type": "PAN",
+        "version": 1,
+        "review_status": "APPROVED",
+        "reviewer_comment": None,
+        "reviewed_at": now,
+    }
+    conn.fetchrow.side_effect = [
+        {"id": doc_id, "case_id": oid, "doc_type": "PAN", "version": 1, "review_status": "PENDING"},
+        reviewed,
+    ]
+    result = await oa.review_document(
+        doc_id, oa.DocumentReviewRequest(review_status=ReviewStatus.APPROVED), admin, conn
+    )
     assert result["document"]["id"] == str(doc_id)
 
 
@@ -724,52 +942,101 @@ async def test_phase2_organizer_admin_decisions_directory_and_account_actions(mo
 
     # Pydantic rejects arbitrary enum values before the router is entered;
     # exercise the router's non-final decision guard with a valid enum value.
-    conn.fetchrow.return_value = {"id": oid, "user_id": "u1", "legal_name": "Acme", "verification_status": "SUBMITTED", "trust_tier": None}
+    conn.fetchrow.return_value = {
+        "id": oid,
+        "user_id": "u1",
+        "legal_name": "Acme",
+        "verification_status": "SUBMITTED",
+        "trust_tier": None,
+    }
     with pytest.raises(HTTPException) as exc:
-        await oa.make_verification_decision(oid, oa.VerificationDecisionRequest(decision=VerificationStatus.PENDING), admin, conn)
+        await oa.make_verification_decision(
+            oid, oa.VerificationDecisionRequest(decision=VerificationStatus.PENDING), admin, conn
+        )
     assert exc.value.status_code == 400
 
-    conn.fetchrow.return_value = {"id": oid, "user_id": "u1", "legal_name": "Acme", "verification_status": "SUBMITTED", "trust_tier": None}
+    conn.fetchrow.return_value = {
+        "id": oid,
+        "user_id": "u1",
+        "legal_name": "Acme",
+        "verification_status": "SUBMITTED",
+        "trust_tier": None,
+    }
     with pytest.raises(HTTPException):
-        await oa.make_verification_decision(oid, oa.VerificationDecisionRequest(decision=VerificationStatus.REJECTED), admin, conn)
+        await oa.make_verification_decision(
+            oid, oa.VerificationDecisionRequest(decision=VerificationStatus.REJECTED), admin, conn
+        )
     with pytest.raises(HTTPException):
-        await oa.make_verification_decision(oid, oa.VerificationDecisionRequest(decision=VerificationStatus.CHANGES_REQUESTED), admin, conn)
+        await oa.make_verification_decision(
+            oid, oa.VerificationDecisionRequest(decision=VerificationStatus.CHANGES_REQUESTED), admin, conn
+        )
 
     conn.fetchrow.return_value = None
     with pytest.raises(HTTPException):
-        await oa.make_verification_decision(oid, oa.VerificationDecisionRequest(decision=VerificationStatus.APPROVED), admin, conn)
+        await oa.make_verification_decision(
+            oid, oa.VerificationDecisionRequest(decision=VerificationStatus.APPROVED), admin, conn
+        )
 
-    conn.fetchrow.return_value = {"id": oid, "user_id": "u1", "legal_name": "Acme", "verification_status": "APPROVED", "trust_tier": "TIER_1"}
+    conn.fetchrow.return_value = {
+        "id": oid,
+        "user_id": "u1",
+        "legal_name": "Acme",
+        "verification_status": "APPROVED",
+        "trust_tier": "TIER_1",
+    }
     with pytest.raises(HTTPException):
-        await oa.make_verification_decision(oid, oa.VerificationDecisionRequest(decision=VerificationStatus.APPROVED), admin, conn)
+        await oa.make_verification_decision(
+            oid, oa.VerificationDecisionRequest(decision=VerificationStatus.APPROVED), admin, conn
+        )
 
     for decision, kwargs in [
         (VerificationStatus.APPROVED, {}),
         (VerificationStatus.REJECTED, {"rejection_reason": "bad docs"}),
         (VerificationStatus.CHANGES_REQUESTED, {"comments": "Please fix"}),
     ]:
-        conn.fetchrow.return_value = {"id": oid, "user_id": "u1", "legal_name": "Acme", "verification_status": "SUBMITTED", "trust_tier": None}
+        conn.fetchrow.return_value = {
+            "id": oid,
+            "user_id": "u1",
+            "legal_name": "Acme",
+            "verification_status": "SUBMITTED",
+            "trust_tier": None,
+        }
         conn.fetchval.side_effect = ["PAN", "GST", "BANK"]
         monkeypatch.setattr(oa, "register_case_fingerprints", AsyncMock())
-        result = await oa.make_verification_decision(oid, oa.VerificationDecisionRequest(decision=decision, **kwargs), admin, conn)
+        result = await oa.make_verification_decision(
+            oid, oa.VerificationDecisionRequest(decision=decision, **kwargs), admin, conn
+        )
         assert result["new_status"] == decision.value
 
     conn.fetchval.side_effect = None
     conn.fetchval.return_value = 5
     conn.fetch.return_value = []
-    result = await oa.list_organizers(q="Acme", status="approved", tier="tier_1", limit=5, offset=2, current_admin=admin, conn=conn)
+    result = await oa.list_organizers(
+        q="Acme", status="approved", tier="tier_1", limit=5, offset=2, current_admin=admin, conn=conn
+    )
     assert result["total"] == 5
 
     conn.fetchrow.return_value = None
     with pytest.raises(HTTPException):
         await oa.suspend_organizer(oid, oa.AccountActionRequest(reason="valid reason"), admin, conn)
-    conn.fetchrow.return_value = {"id": oid, "user_id": "u1", "legal_name": "Acme", "verification_status": VerificationStatus.SUSPENDED.value}
+    conn.fetchrow.return_value = {
+        "id": oid,
+        "user_id": "u1",
+        "legal_name": "Acme",
+        "verification_status": VerificationStatus.SUSPENDED.value,
+    }
     with pytest.raises(HTTPException):
         await oa.suspend_organizer(oid, oa.AccountActionRequest(reason="valid reason"), admin, conn)
 
     conn.fetchrow.side_effect = [
         {"id": oid, "user_id": "u1", "legal_name": "Acme", "verification_status": "APPROVED"},
-        {"id": oid, "legal_name": "Acme", "verification_status": "SUSPENDED", "suspension_reason": "valid reason", "updated_at": datetime.now(timezone.utc)},
+        {
+            "id": oid,
+            "legal_name": "Acme",
+            "verification_status": "SUSPENDED",
+            "suspension_reason": "valid reason",
+            "updated_at": datetime.now(timezone.utc),
+        },
     ]
     result = await oa.suspend_organizer(oid, oa.AccountActionRequest(reason="valid reason"), admin, conn)
     assert result["status"] == "SUSPENDED"
@@ -797,6 +1064,7 @@ async def test_phase2_organizer_admin_decisions_directory_and_account_actions(mo
 # SEATS
 # ---------------------------------------------------------------------------
 
+
 @pytest.mark.asyncio
 async def test_phase2_seats_layout_zone_terms_and_lock_branches(monkeypatch):
     assert seats.display_layout("movie", "concert") == "cinema"
@@ -808,7 +1076,14 @@ async def test_phase2_seats_layout_zone_terms_and_lock_branches(monkeypatch):
     with pytest.raises(HTTPException):
         await seats.get_show_terms_endpoint("s1", conn)
     now = datetime.now(timezone.utc)
-    conn.fetchrow.return_value = {"show_id": "s1", "event_title": "Movie", "venue_name": "Hall", "start_time": now, "show_terms": None, "event_terms": "terms"}
+    conn.fetchrow.return_value = {
+        "show_id": "s1",
+        "event_title": "Movie",
+        "venue_name": "Hall",
+        "start_time": now,
+        "show_terms": None,
+        "event_terms": "terms",
+    }
     result = await seats.get_show_terms_endpoint("s1", conn)
     assert result["show_id"] == "s1"
 
@@ -817,28 +1092,47 @@ async def test_phase2_seats_layout_zone_terms_and_lock_branches(monkeypatch):
     conn.fetchrow.return_value = None
     with pytest.raises(HTTPException):
         await seats.lock_zone("s1", seats.ZoneLockRequest(zone_id="z", quantity=1), user(), conn)
-    conn.fetchrow.return_value = {"id": "z", "name": "Gold", "price": Decimal("10"), "total_capacity": 10, "booked_count": 2, "locked_count": 3}
+    conn.fetchrow.return_value = {
+        "id": "z",
+        "name": "Gold",
+        "price": Decimal("10"),
+        "total_capacity": 10,
+        "booked_count": 2,
+        "locked_count": 3,
+    }
     monkeypatch.setattr(seats.manager, "broadcast", AsyncMock())
     result = await seats.lock_zone("s1", seats.ZoneLockRequest(zone_id="z", quantity=2), user(), conn)
     assert result["total_price"] == 20.0
 
     conn.fetchrow.return_value = None
-    assert await seats.release_zone("s1", seats.ZoneLockRequest(zone_id="z", quantity=1), user(), conn) == {"released": True}
+    assert await seats.release_zone("s1", seats.ZoneLockRequest(zone_id="z", quantity=1), user(), conn) == {
+        "released": True
+    }
     conn.fetchrow.return_value = {"id": "z", "total_capacity": 10, "booked_count": 2, "locked_count": 1}
-    assert await seats.release_zone("s1", seats.ZoneLockRequest(zone_id="z", quantity=1), user(), conn) == {"released": True}
+    assert await seats.release_zone("s1", seats.ZoneLockRequest(zone_id="z", quantity=1), user(), conn) == {
+        "released": True
+    }
 
     with pytest.raises(HTTPException):
         await seats.lock_seats("s1", seats.LockRequest(seat_ids=[]), user(), conn)
 
     conn.execute.side_effect = None
     conn.execute.return_value = "UPDATE 1"
-    monkeypatch.setattr(seats, "get_show_pricing", AsyncMock(return_value={"dynamic": False, "multiplier": Decimal("1"), "reasons": [], "change_pct": 0}))
+    monkeypatch.setattr(
+        seats,
+        "get_show_pricing",
+        AsyncMock(return_value={"dynamic": False, "multiplier": Decimal("1"), "reasons": [], "change_pct": 0}),
+    )
     result = await seats.lock_seats("s1", seats.LockRequest(seat_ids=["a"]), user(), conn)
     assert result["locked"] == ["a"]
 
     conn.execute.side_effect = None
     conn.execute.return_value = "UPDATE 1"
-    monkeypatch.setattr(seats, "get_show_pricing", AsyncMock(return_value={"dynamic": True, "multiplier": Decimal("1.25"), "reasons": [], "change_pct": 25}))
+    monkeypatch.setattr(
+        seats,
+        "get_show_pricing",
+        AsyncMock(return_value={"dynamic": True, "multiplier": Decimal("1.25"), "reasons": [], "change_pct": 25}),
+    )
     result = await seats.lock_seats("s1", seats.LockRequest(seat_ids=["a"]), user(), conn)
     assert result["locked"] == ["a"]
 
@@ -858,16 +1152,35 @@ async def test_phase2_seats_layout_zone_terms_and_lock_branches(monkeypatch):
 async def test_phase2_seats_map_optional_auth_layout_json_pricing_and_websocket_disconnect(monkeypatch):
     conn = conn_mock()
     show_meta = {
-        "layout_type": "concert", "stage_position": None, "layout_config": "{\"rows\":2}",
-        "show_terms": None, "event_terms": None, "event_type": "concert"
+        "layout_type": "concert",
+        "stage_position": None,
+        "layout_config": '{"rows":2}',
+        "show_terms": None,
+        "event_terms": None,
+        "event_type": "concert",
     }
     conn.fetchrow.return_value = show_meta
     conn.fetch.side_effect = [
         [],
-        [{"show_seat_id": "a", "status": "available", "price": 100, "locked_price": None, "row_label": "A", "seat_number": 1, "seat_type": "standard", "is_mine": False}],
+        [
+            {
+                "show_seat_id": "a",
+                "status": "available",
+                "price": 100,
+                "locked_price": None,
+                "row_label": "A",
+                "seat_number": 1,
+                "seat_type": "standard",
+                "is_mine": False,
+            }
+        ],
         [{"id": "z", "polygon_coords": "[1,2]", "name": "Gold"}],
     ]
-    monkeypatch.setattr(seats, "get_show_pricing", AsyncMock(return_value={"dynamic": True, "multiplier": Decimal("1.2"), "reasons": ["busy"], "change_pct": 20}))
+    monkeypatch.setattr(
+        seats,
+        "get_show_pricing",
+        AsyncMock(return_value={"dynamic": True, "multiplier": Decimal("1.2"), "reasons": ["busy"], "change_pct": 20}),
+    )
     monkeypatch.setattr(seats, "apply_multiplier", lambda p, m: Decimal(str(p)) * m)
     monkeypatch.setattr(seats, "resolve_show_terms", lambda **k: ("terms", "hash", False))
     result = await seats.get_seat_map("s1", conn, None)
@@ -877,8 +1190,27 @@ async def test_phase2_seats_map_optional_auth_layout_json_pricing_and_websocket_
 
     # Bad JSON layout and locked-price path.
     conn.fetchrow.return_value = {**show_meta, "layout_config": "bad-json", "layout_type": None, "event_type": "movie"}
-    conn.fetch.side_effect = [[], [{"show_seat_id": "a", "status": "locked", "price": 100, "locked_price": 80, "row_label": "A", "seat_number": 1, "seat_type": "standard", "is_mine": True}], []]
-    monkeypatch.setattr(seats, "get_show_pricing", AsyncMock(return_value={"dynamic": True, "multiplier": Decimal("1.2"), "reasons": [], "change_pct": 20}))
+    conn.fetch.side_effect = [
+        [],
+        [
+            {
+                "show_seat_id": "a",
+                "status": "locked",
+                "price": 100,
+                "locked_price": 80,
+                "row_label": "A",
+                "seat_number": 1,
+                "seat_type": "standard",
+                "is_mine": True,
+            }
+        ],
+        [],
+    ]
+    monkeypatch.setattr(
+        seats,
+        "get_show_pricing",
+        AsyncMock(return_value={"dynamic": True, "multiplier": Decimal("1.2"), "reasons": [], "change_pct": 20}),
+    )
     result = await seats.get_seat_map("s1", conn, None)
     assert result["layout_type"] == "cinema"
     assert result["seats"][0]["price"] == 80
@@ -891,9 +1223,11 @@ async def test_phase2_seats_map_optional_auth_layout_json_pricing_and_websocket_
     await seats.seat_ws("s1", ws)
     seats.manager.disconnect.assert_called_once()
 
+
 # ---------------------------------------------------------------------------
 # FINAL PHASE-2 LINE COVERAGE GAPS
 # ---------------------------------------------------------------------------
+
 
 @pytest.mark.asyncio
 async def test_phase2_auth_verify_token_reuses_valid_session(monkeypatch):
@@ -1080,7 +1414,9 @@ async def test_phase2_organizer_admin_directory_serializes_row_dates(monkeypatch
     }
     conn.fetchval.return_value = 1
     conn.fetch.return_value = [row]
-    result = await oa.list_organizers(q="", status="", tier="", limit=10, offset=0, current_admin=user("admin", ["admin"]), conn=conn)
+    result = await oa.list_organizers(
+        q="", status="", tier="", limit=10, offset=0, current_admin=user("admin", ["admin"]), conn=conn
+    )
     assert result["organizers"][0]["id"] == str(row["id"])
     assert result["organizers"][0]["user_id"] == str(row["user_id"])
     assert result["organizers"][0]["created_at"] == now.isoformat()
@@ -1272,10 +1608,15 @@ async def test_phase2_seats_connection_manager_and_map_edge_branches(monkeypatch
         },
         {"id": "u1"},
     ]
-    monkeypatch.setattr(seats, "get_show_pricing", AsyncMock(return_value={"dynamic": False, "multiplier": Decimal("1"), "reasons": [], "change_pct": 0}))
+    monkeypatch.setattr(
+        seats,
+        "get_show_pricing",
+        AsyncMock(return_value={"dynamic": False, "multiplier": Decimal("1"), "reasons": [], "change_pct": 0}),
+    )
     result = await seats.get_seat_map("s1", conn, HTTPAuthorizationCredentials(scheme="Bearer", credentials="token"))
     assert result["layout_type"] == "theatre"
     assert result["zones"][0]["polygon_coords"] == "{bad-json"
+
 
 @pytest.mark.asyncio
 async def test_phase2_bookings_create_seat_records_terms_acceptance(monkeypatch):

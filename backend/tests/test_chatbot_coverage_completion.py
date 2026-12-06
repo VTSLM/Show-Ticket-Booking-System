@@ -5,9 +5,7 @@ main chatbot test suite. They mock model/database/tool boundaries and do not
 modify production code.
 """
 
-import asyncio
 import json
-import os
 from types import SimpleNamespace
 from unittest.mock import AsyncMock, MagicMock
 
@@ -19,6 +17,7 @@ from services import chatbot
 # ---------------------------------------------------------------------------
 # Small test helpers
 # ---------------------------------------------------------------------------
+
 
 class AsyncAcquire:
     def __init__(self, conn):
@@ -65,6 +64,7 @@ def response_stream(*events):
     async def gen():
         for event in events:
             yield event
+
     return gen()
 
 
@@ -92,6 +92,7 @@ def clean_chat_env(monkeypatch):
 # ---------------------------------------------------------------------------
 # Configuration / metrics / utility branches
 # ---------------------------------------------------------------------------
+
 
 def test_max_tokens_invalid_value_uses_default(monkeypatch):
     monkeypatch.setenv("CHAT_MAX_TOKENS", "not-an-int")
@@ -293,7 +294,7 @@ def test_pricing_invalid_json_returns_empty_dict(monkeypatch):
     "raw,expected",
     [
         ('{"openai": {"gpt-x": {"input_per_1m": 1, "output_per_1m": 2}}}', True),
-        ('[]', False),
+        ("[]", False),
         ('"hello"', False),
         ("null", False),
     ],
@@ -459,6 +460,7 @@ def test_finish_metrics_with_first_text(monkeypatch):
 # Reply logging
 # ---------------------------------------------------------------------------
 
+
 @pytest.mark.asyncio
 async def test_write_reply_log_awaits_async_execute(monkeypatch):
     conn = MagicMock()
@@ -538,6 +540,7 @@ async def test_schedule_reply_log_creates_task(monkeypatch):
 # Tool execution
 # ---------------------------------------------------------------------------
 
+
 @pytest.mark.asyncio
 async def test_run_calls_success_and_serializes_result(monkeypatch):
     seen = {}
@@ -587,6 +590,7 @@ async def test_run_calls_converts_tool_exception_to_tool_failed(monkeypatch):
 # ---------------------------------------------------------------------------
 # Simple lookup replies: all branches
 # ---------------------------------------------------------------------------
+
 
 @pytest.mark.parametrize(
     "tool_name,result",
@@ -742,6 +746,7 @@ def test_simple_lookup_wishlist_empty_and_items():
 # Show-card replies
 # ---------------------------------------------------------------------------
 
+
 @pytest.mark.parametrize(
     "tool_name,result",
     [
@@ -807,6 +812,7 @@ def test_function_calls_filters_non_function_outputs():
 # OpenAI non-streaming answer branches
 # ---------------------------------------------------------------------------
 
+
 @pytest.mark.asyncio
 async def test_answer_returns_fallback_when_model_only_returns_function_call(
     monkeypatch,
@@ -823,13 +829,15 @@ async def test_answer_returns_fallback_when_model_only_returns_function_call(
     monkeypatch.setattr(
         chatbot,
         "_run_calls",
-        AsyncMock(return_value=[
-            {
-                "type": "function_call_output",
-                "call_id": "c",
-                "output": json.dumps({"events": []}),
-            }
-        ]),
+        AsyncMock(
+            return_value=[
+                {
+                    "type": "function_call_output",
+                    "call_id": "c",
+                    "output": json.dumps({"events": []}),
+                }
+            ]
+        ),
     )
     monkeypatch.setattr(chatbot, "_schedule_reply_log", MagicMock())
 
@@ -846,10 +854,7 @@ async def test_answer_returns_empty_output_fallback(monkeypatch):
     monkeypatch.setattr(chatbot, "_get_client", lambda: client)
     monkeypatch.setattr(chatbot, "_schedule_reply_log", MagicMock())
 
-    assert (
-        await chatbot.answer("hi", [], {}, None, Pool())
-        == chatbot.FALLBACK_REPLY
-    )
+    assert await chatbot.answer("hi", [], {}, None, Pool()) == chatbot.FALLBACK_REPLY
 
 
 @pytest.mark.asyncio
@@ -915,18 +920,13 @@ async def test_answer_handles_bad_simple_lookup_output(monkeypatch):
     )
     monkeypatch.setattr(chatbot, "_schedule_reply_log", MagicMock())
 
-    assert (
-        await chatbot.answer("bookings", [], {}, None, Pool())
-        == "Fallback model response"
-    )
+    assert await chatbot.answer("bookings", [], {}, None, Pool()) == "Fallback model response"
 
 
 @pytest.mark.asyncio
 async def test_answer_preserves_assistant_unavailable(monkeypatch):
     client = MagicMock()
-    client.responses.create = AsyncMock(
-        side_effect=chatbot.AssistantUnavailable("already unavailable")
-    )
+    client.responses.create = AsyncMock(side_effect=chatbot.AssistantUnavailable("already unavailable"))
 
     monkeypatch.setattr(chatbot, "_get_client", lambda: client)
     monkeypatch.setattr(chatbot, "_schedule_reply_log", MagicMock())
@@ -939,15 +939,19 @@ async def test_answer_preserves_assistant_unavailable(monkeypatch):
 # OpenAI streaming answer branches
 # ---------------------------------------------------------------------------
 
+
 @pytest.mark.asyncio
 async def test_answer_stream_text_and_incomplete(monkeypatch):
     client = MagicMock()
 
-    final = resp([], usage=SimpleNamespace(
-        input_tokens=10,
-        output_tokens=5,
-        total_tokens=15,
-    ))
+    final = resp(
+        [],
+        usage=SimpleNamespace(
+            input_tokens=10,
+            output_tokens=5,
+            total_tokens=15,
+        ),
+    )
 
     events = [
         SimpleNamespace(
@@ -960,9 +964,7 @@ async def test_answer_stream_text_and_incomplete(monkeypatch):
         ),
     ]
 
-    client.responses.create = AsyncMock(
-        return_value=response_stream(*events)
-    )
+    client.responses.create = AsyncMock(return_value=response_stream(*events))
 
     monkeypatch.setattr(chatbot, "_get_client", lambda: client)
     monkeypatch.setattr(chatbot, "_schedule_reply_log", MagicMock())
@@ -1444,6 +1446,7 @@ async def test_answer_stream_max_tool_rounds_fallback(monkeypatch):
 # Gemini / Ollama chat-completions branches
 # ---------------------------------------------------------------------------
 
+
 @pytest.mark.asyncio
 async def test_chat_stream_usage_only_chunk_is_recorded(monkeypatch):
     client = MagicMock()
@@ -1520,9 +1523,7 @@ async def test_chat_stream_finish_reason_length_sets_truncated(monkeypatch):
         usage=None,
     )
 
-    client.chat.completions.create = AsyncMock(
-        return_value=response_stream(chunk)
-    )
+    client.chat.completions.create = AsyncMock(return_value=response_stream(chunk))
 
     metrics = chatbot._new_metrics("reply-length")
 
@@ -1586,7 +1587,7 @@ async def test_chat_stream_tool_call_with_default_id_and_extra_content(monkeypat
         usage=None,
     )
 
-    final = SimpleNamespace(
+    _final = SimpleNamespace(
         choices=[
             SimpleNamespace(
                 finish_reason=None,
@@ -1955,7 +1956,7 @@ async def test_chat_stream_loop_exhaustion_after_tool_call(monkeypatch):
     """Exercise the for-loop exhaustion branch without changing production code."""
     client = MagicMock()
 
-    tool_chunk = SimpleNamespace(
+    _tool_chunk = SimpleNamespace(
         choices=[
             SimpleNamespace(
                 finish_reason=None,
@@ -2220,6 +2221,7 @@ async def test_chat_stream_tool_round_limit_fallback(monkeypatch):
 # Error / done helpers
 # ---------------------------------------------------------------------------
 
+
 @pytest.mark.parametrize(
     "exc,expected_reason,expected_message",
     [
@@ -2254,6 +2256,7 @@ def test_done_variants(monkeypatch):
 # ---------------------------------------------------------------------------
 # Provider-aware answer / answer_stream dispatch
 # ---------------------------------------------------------------------------
+
 
 @pytest.mark.asyncio
 async def test_answer_uses_chat_provider_and_joins_deltas(monkeypatch):
@@ -2331,6 +2334,7 @@ async def test_answer_stream_chat_provider_delegates(monkeypatch):
         {"type": "done", "reply_id": "r"},
     ]
 
+
 # ---------------------------------------------------------------------------
 # Final branch-completion tests
 # ---------------------------------------------------------------------------
@@ -2358,11 +2362,14 @@ def test_is_rate_limited_handles_missing_openai_import(monkeypatch):
 
 
 def test_simple_lookup_login_required():
-    assert chatbot._simple_lookup_reply(
-        "my bookings",
-        "get_my_bookings",
-        {"error": "login_required"},
-    ) == "Please [log in](/auth/login) to see your bookings and wishlist."
+    assert (
+        chatbot._simple_lookup_reply(
+            "my bookings",
+            "get_my_bookings",
+            {"error": "login_required"},
+        )
+        == "Please [log in](/auth/login) to see your bookings and wishlist."
+    )
 
 
 def test_simple_lookup_booking_list_without_view_all_link():
@@ -2587,10 +2594,7 @@ async def test_answer_stream_max_round_with_existing_text_skips_fallback(monkeyp
         )
     )
 
-    assert not any(
-        e.get("type") == "delta" and e.get("text") == chatbot.FALLBACK_REPLY
-        for e in result
-    )
+    assert not any(e.get("type") == "delta" and e.get("text") == chatbot.FALLBACK_REPLY for e in result)
     assert result[-1]["type"] == "done"
 
 
@@ -2826,9 +2830,7 @@ async def test_chat_stream_includes_upcoming_show_cards(monkeypatch):
 @pytest.mark.asyncio
 async def test_chat_stream_exception_yields_error_event(monkeypatch):
     client = MagicMock()
-    client.chat.completions.create = AsyncMock(
-        side_effect=RuntimeError("chat backend failed")
-    )
+    client.chat.completions.create = AsyncMock(side_effect=RuntimeError("chat backend failed"))
 
     monkeypatch.setenv("CHAT_PROVIDER", "ollama")
     monkeypatch.setattr(chatbot, "_schedule_reply_log", MagicMock())
