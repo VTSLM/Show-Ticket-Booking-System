@@ -9,6 +9,7 @@ import EventPoster from "@/components/EventPoster";
 import ShowCarousel from "@/components/ShowCarousel";
 import { useLocation } from "@/contexts/LocationContext";
 import { NEARBY_RADIUS_KM, formatDistance } from "@/lib/geo";
+import { useVoiceSearch } from "@/lib/voiceSearch";
 import {
   RecentlyViewedItem,
   clearRecentlyViewed,
@@ -310,6 +311,12 @@ export default function BrowsePage() {
     setDropdownOpen(false);
   };
 
+  // Mic button: speak a search, it runs like picking a suggestion
+  const voice = useVoiceSearch({
+    onResult: (text) => selectSuggestion(text),
+    onError: (message) => toast.error(message),
+  });
+
   const clearSearchOnly = () => {
     setSearchInput("");
     setFilters((prev) => ({ ...prev, search: "" }));
@@ -549,10 +556,14 @@ export default function BrowsePage() {
               🔍
             </span>
             <input
-              style={{ paddingLeft: "2.6rem", paddingRight: "2.4rem" }}
+              style={{ paddingLeft: "2.6rem", paddingRight: voice.supported ? "5.4rem" : "2.4rem" }}
               className="input w-full"
               aria-label="Search movies, venues, genres, or cities"
-              placeholder="Search for Movies, Events, Plays, Venues, or Genres..."
+              placeholder={
+                voice.listening
+                  ? "Listening… speak now"
+                  : "Search for Movies, Events, Plays, Venues, or Genres..."
+              }
               value={searchInput}
               onFocus={() => setDropdownOpen(true)}
               onChange={(e) => {
@@ -569,9 +580,27 @@ export default function BrowsePage() {
                 type="button"
                 aria-label="Clear search"
                 onClick={clearSearchOnly}
-                className="absolute inset-y-0 right-3 flex items-center text-sm text-slate-400 hover:text-white"
+                className={`absolute inset-y-0 flex items-center text-sm text-slate-400 hover:text-white ${
+                  voice.supported ? "right-11" : "right-3"
+                }`}
               >
                 ✕
+              </button>
+            )}
+            {voice.supported && (
+              <button
+                type="button"
+                onClick={voice.toggle}
+                aria-label={voice.listening ? "Stop listening" : "Search by voice"}
+                aria-pressed={voice.listening}
+                title={voice.listening ? "Stop listening" : "Search by voice"}
+                className={`absolute inset-y-0 right-2 flex w-8 items-center justify-center rounded-full text-base transition ${
+                  voice.listening
+                    ? "animate-pulse text-red-400"
+                    : "text-slate-400 hover:text-white"
+                }`}
+              >
+                🎤
               </button>
             )}
 

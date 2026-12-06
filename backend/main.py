@@ -19,6 +19,7 @@ from routers.bookings import router as bookings_router
 from routers.cancellations import router as cancellations_router
 from routers.tickets import router as tickets_router, email_paid_booking_ticket
 from routers.reviews import router as reviews_router
+from routers.review_author_requests import router as review_author_requests_router
 from routers.support import router as support_router
 from routers.profile import router as profile_router
 from routers.verification_documents import router as verification_documents_router
@@ -34,6 +35,7 @@ from routers.manager_analytics import router as manager_analytics_router
 from routers.ticket_transfers import router as ticket_transfers_router
 from routers.recommendations import router as recommendations_router
 from routers.payment_admin import router as payment_admin_router
+from services.review_reminder_service import send_due_review_reminders
 from services.ticket_transfer import expire_pending_transfers
 from services.payment_recovery import run_payment_recovery
 from services.transfer_demo_payments import reconcile_pending
@@ -64,6 +66,9 @@ async def _cleanup_expired_locks():
                 await expire_pending_transfers(conn)
                 await reconcile_pending(conn)
                 await deliver_pending(conn)
+                sent = await send_due_review_reminders(conn)
+                if sent:
+                    print(f"[review-reminder] Sent {sent} reminder(s)")
         except Exception as e:
             print(f"[seat-cleanup] error: {e}")
 
@@ -160,6 +165,7 @@ app.include_router(bookings_router)
 app.include_router(cancellations_router)
 app.include_router(tickets_router)
 app.include_router(reviews_router)
+app.include_router(review_author_requests_router)
 app.include_router(support_router)
 app.include_router(profile_router)
 app.include_router(verification_documents_router)

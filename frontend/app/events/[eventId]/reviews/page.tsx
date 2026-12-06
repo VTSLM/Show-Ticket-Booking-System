@@ -6,6 +6,7 @@ import { useParams, useRouter } from "next/navigation";
 import toast from "react-hot-toast";
 import { useAuth } from "@/contexts/AuthContext";
 import AiReviewSummaryCard from "@/components/AiReviewSummary";
+import { AuthorRequestsPanel, RequestAuthorForm } from "@/components/AuthorRequests";
 import {
   reviewsApi,
   formatCriticRating,
@@ -175,6 +176,8 @@ function ReviewCard({
   const [replyTo, setReplyTo] = useState<string | null>(null); // id of the thread being replied to
   const [replyText, setReplyText] = useState("");
   const [showReport, setShowReport] = useState(false);
+  const [showAuthorRequest, setShowAuthorRequest] = useState(false);
+  const [requestSent, setRequestSent] = useState(false);
   const [reportReason, setReportReason] = useState<ReportReason>("spam");
   const [reportDetails, setReportDetails] = useState("");
 
@@ -441,6 +444,19 @@ function ReviewCard({
             {review.has_reported ? "🚩 Reported" : "🚩 Report"}
           </button>
         )}
+        {!isMine && (
+          <button
+            onClick={() => {
+              if (!token) return toast.error("Log in to send a request to the author");
+              if (requestSent) return;
+              setShowAuthorRequest((v) => !v);
+            }}
+            disabled={requestSent}
+            className="text-slate-500 hover:text-blue-300 disabled:cursor-default disabled:hover:text-slate-500"
+          >
+            {requestSent ? "✉️ Request sent" : "✉️ Ask the author"}
+          </button>
+        )}
         {canManage && (
           <span className="ml-auto flex gap-4">
             <button onClick={() => onEdit(review)} className="text-slate-400 hover:text-white">
@@ -452,6 +468,18 @@ function ReviewCard({
           </span>
         )}
       </div>
+
+      {showAuthorRequest && !requestSent && token && (
+        <RequestAuthorForm
+          reviewId={review.id}
+          token={token}
+          onSent={() => {
+            setRequestSent(true);
+            setShowAuthorRequest(false);
+          }}
+          onCancel={() => setShowAuthorRequest(false)}
+        />
+      )}
 
       {showReport && !review.has_reported && (
         <form
@@ -1308,6 +1336,8 @@ export default function EventReviewsPage() {
           </button>
         </form>
       )}
+
+      <AuthorRequestsPanel eventId={eventId} token={token} />
 
       <div className="mt-6 space-y-4">
         {loading ? (
