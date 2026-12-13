@@ -11,6 +11,7 @@
     "test:mutation": "stryker run"
   },
   "dependencies": {
+    "@react-three/fiber": "^8.18.0",
     "@types/leaflet": "^1.9.12",
     "axios": "^1.7.7",
     "clsx": "^2.1.1",
@@ -22,7 +23,8 @@
     "react-dom": "^18",
     "react-hook-form": "^7.51.5",
     "react-hot-toast": "^2.4.1",
-    "recharts": "^3.10.1"
+    "recharts": "^3.10.1",
+    "three": "^0.170.0"
   },
   "devDependencies": {
     "@playwright/test": "^1.65.0",
@@ -33,6 +35,7 @@
     "@types/node": "^20",
     "@types/react": "^18",
     "@types/react-dom": "^18",
+    "@types/three": "^0.170.0",
     "@vitejs/plugin-react": "^4.7.0",
     "autoprefixer": "^10.4.19",
     "eslint": "^8",

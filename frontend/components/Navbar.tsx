@@ -75,6 +75,7 @@ export default function Navbar() {
       title: "Explore",
       links: [
         { href: "/browse", label: "Browse Shows" },
+        { href: "/for-you", label: "✨ For You" },
         { href: "/critics/lists", label: "Critic Lists" },
         { href: "/help", label: "Help" },
       ],

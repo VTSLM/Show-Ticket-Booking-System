@@ -187,6 +187,8 @@ export interface RecommendedEvent {
   match?: string[];
   reason?: string | null;
   recent_bookings?: number;
+  /** Match score of a personal pick (higher = closer match); absent on trending events. */
+  score?: number;
 }
 
 export interface RecommendationsResponse {

@@ -548,6 +548,8 @@ def card(event: dict) -> dict:
         **({"match": event["match"]} if "match" in event else {}),
         **({"reason": event.get("reason")} if "match" in event else {}),
         **({"recent_bookings": event["recent_bookings"]} if "recent_bookings" in event else {}),
+        # match score of a personal pick; /for-you places closer matches nearer the core
+        **({"score": event["score"]} if "score" in event else {}),
     }
 
 
